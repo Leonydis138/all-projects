@@ -112,6 +112,7 @@ class EvidenceIn(BaseModel):
     acquisition_method: str
     license: str
     submitted_by: str
+    idempotency_key: Optional[str] = None
 
 
 @app.get("/health")
