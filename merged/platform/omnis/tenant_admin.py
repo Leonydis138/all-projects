@@ -46,6 +46,7 @@ class TenantAdminStore:
 
     @staticmethod
     def _lock_tenant(cur, tenant: str) -> None:
+        cur.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant,))
         cur.execute("SELECT status FROM omnis.tenant WHERE tenant_id = %s FOR UPDATE", (tenant,))
         row = cur.fetchone()
         if not row or row["status"] != "active":
@@ -55,6 +56,7 @@ class TenantAdminStore:
         tenant = self._uuid(tenant_id)
         with self._connect() as db:
             with db.cursor() as cur:
+                cur.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant,))
                 cur.execute(
                     """SELECT p.principal_id, p.email, p.display_name, p.status AS principal_status,
                               m.role, m.status AS membership_status, m.created_at
