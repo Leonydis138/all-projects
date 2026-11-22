@@ -394,7 +394,7 @@ def update_tenant_member(principal_id: str, body: TenantMemberUpdateIn,
         raise HTTPException(403, "only an owner may assign the owner role")
     try:
         result = _tenant_admin_store().update_member(
-            principal.tenant_id, principal_id, body.role, body.status, principal.principal_id, audit
+            principal.tenant_id, principal_id, body.role, body.status, principal.principal_id, principal.role, audit
         )
         return {"member": result}
     except TenantAdminError as exc:
