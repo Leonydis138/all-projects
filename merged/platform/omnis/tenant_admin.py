@@ -116,7 +116,7 @@ class TenantAdminStore:
                 "display_name": display_name, "role": role, "status": "active"}
 
     def update_member(self, tenant_id: str, principal_id: str, role: str, status: str,
-                      actor_id: str, audit_log) -> dict[str, Any]:
+                      actor_id: str, actor_role: str, audit_log) -> dict[str, Any]:
         tenant, member, actor = self._uuid(tenant_id), self._uuid(principal_id), self._uuid(actor_id)
         if role not in {"owner", "admin", "operator", "analyst", "reader"}:
             raise TenantAdminError("role is invalid")
