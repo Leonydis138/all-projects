@@ -67,7 +67,13 @@ async def audit_api_requests(request: Request, call_next):
         "/v1/identity/me",
         "/v1/tenant/evidence",
         "/v1/tenant/evidence/verify",
+        "/v1/tenant/members",
+        "/v1/tenant/credentials",
+        "/v1/tenant/source/fetch",
+        "/v1/tenant/source/attestation-key",
     }
+    if path.startswith("/v1/tenant/members/") or path.startswith("/v1/tenant/credentials/"):
+        tenant_auth_paths.add(path)
     if path in tenant_auth_paths:
         authorization = request.headers.get("authorization", "")
         scheme, _, token = authorization.partition(" ")
