@@ -122,7 +122,7 @@ def health():
     except Exception:
         audit_valid = False
     try:
-        evidence_status = evidence.verify()
+        evidence_status = evidence.health() if hasattr(evidence, "health") else evidence.verify()
         if not isinstance(evidence_status, dict) or not isinstance(evidence_status.get("valid"), bool):
             evidence_status = {"valid": False, "reason": "invalid_verifier_response"}
     except Exception:
