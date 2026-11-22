@@ -356,6 +356,118 @@ def verify_tenant_evidence(principal: Principal = Depends(tenant_identity)) -> d
     return tenant_evidence.verify(principal.tenant_id)
 
 
+
+def _tenant_admin_store() -> TenantAdminStore:
+    if tenant_admin is None:
+        raise HTTPException(503, "tenant administration is not configured")
+    return tenant_admin
+
+
+@app.get("/v1/tenant/members")
+def list_tenant_members(principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("members:manage"):
+        raise HTTPException(403, "tenant role lacks members:manage")
+    return {"members": _tenant_admin_store().list_members(principal.tenant_id)}
+
+
+@app.post("/v1/tenant/members")
+def add_tenant_member(body: TenantMemberIn, principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("members:manage"):
+        raise HTTPException(403, "tenant role lacks members:manage")
+    if body.role == "owner" and principal.role != "owner":
+        raise HTTPException(403, "only an owner may assign the owner role")
+    try:
+        result = _tenant_admin_store().add_member(
+            principal.tenant_id, body.email, body.display_name, body.role, principal.principal_id, audit
+        )
+        return {"member": result}
+    except TenantAdminError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.patch("/v1/tenant/members/{principal_id}")
+def update_tenant_member(principal_id: str, body: TenantMemberUpdateIn,
+                         principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("members:manage"):
+        raise HTTPException(403, "tenant role lacks members:manage")
+    if body.role == "owner" and principal.role != "owner":
+        raise HTTPException(403, "only an owner may assign the owner role")
+    try:
+        result = _tenant_admin_store().update_member(
+            principal.tenant_id, principal_id, body.role, body.status, principal.principal_id, audit
+        )
+        return {"member": result}
+    except TenantAdminError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.post("/v1/tenant/credentials")
+def issue_tenant_credential(body: TenantCredentialIn,
+                            principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("credentials:manage"):
+        raise HTTPException(403, "tenant role lacks credentials:manage")
+    try:
+        return _tenant_admin_store().issue_credential(
+            principal.tenant_id, body.principal_id, body.label, body.expires_in_days,
+            principal.principal_id, audit,
+        )
+    except TenantAdminError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.delete("/v1/tenant/credentials/{credential_id}")
+def revoke_tenant_credential(credential_id: str,
+                             principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("credentials:manage"):
+        raise HTTPException(403, "tenant role lacks credentials:manage")
+    try:
+        return _tenant_admin_store().revoke_credential(
+            principal.tenant_id, credential_id, principal.principal_id, audit
+        )
+    except TenantAdminError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.get("/v1/tenant/source/attestation-key")
+def get_tenant_source_attestation_key(principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("identity:read"):
+        raise HTTPException(403, "tenant role lacks identity:read")
+    try:
+        return public_key_document()
+    except SourceConfigurationError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/v1/tenant/source/fetch")
+def fetch_tenant_source(body: SourceFetchIn,
+                        principal: Principal = Depends(tenant_identity)) -> dict:
+    if not principal.allows("evidence:write") or not principal.allows("governance:execute"):
+        raise HTTPException(403, "tenant role lacks source acquisition permissions")
+    if tenant_evidence is None:
+        raise HTTPException(503, "PostgreSQL tenant evidence is not configured")
+    try:
+        gated("tenant.source.fetch", {"tenant_id": principal.tenant_id,
+                                      "source_uri": body.source_uri}, actor=principal.principal_id)
+        record, acquisition = acquire_and_attest(
+            body.source_uri, body.license,
+            os.environ.get("OMNIS_SOURCE_FETCHER_ID", "omnis-source-fetcher"),
+        )
+        stored = tenant_evidence.append_with_audit(
+            record, principal.tenant_id, principal.principal_id, audit
+        )
+        return {"record": stored, "acquisition": acquisition}
+    except SourcePolicyError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except SourceConfigurationError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except SourceUnavailable as exc:
+        raise HTTPException(502, str(exc)) from exc
+    except EvidenceIntegrityError:
+        return JSONResponse(status_code=503, content={"detail": "tenant_evidence_integrity_error"})
+    except EvidenceValidationError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
 @app.get("/v1/catalog", dependencies=[Depends(auth)])
 def get_catalog() -> dict:
     return catalog.load()
