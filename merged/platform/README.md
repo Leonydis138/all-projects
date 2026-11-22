@@ -28,9 +28,13 @@ uvicorn omnis.api:app --host 127.0.0.1 --port 8080
 
 Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
 the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,
-apply the migrations in `migrations/` using a database-owner/migration role, then set
-`OMNIS_DATABASE_URL` to a PostgreSQL DSN for a dedicated runtime role with SELECT and
-INSERT privileges only. The runtime never runs schema migrations automatically.
+apply migrations 001 and 002 (and migration 003 before enabling PostgreSQL audit)
+using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
+DSN for a dedicated runtime role with schema USAGE and SELECT/INSERT privileges only.
+Remote connections require certificate and hostname verification (`sslmode=verify-full`);
+configure the provider CA as the libpq root certificate. The runtime never runs schema
+migrations automatically. Export and verify existing SQLite evidence before switching;
+setting the PostgreSQL URL does not automatically copy the SQLite records.
 
 PostgreSQL adapter integration tests run when `OMNIS_TEST_DATABASE_URL` is set.
 The API reports unavailable integrations honestly; it does not substitute fabricated
