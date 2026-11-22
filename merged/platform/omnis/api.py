@@ -13,6 +13,7 @@ from . import __version__, assistant, catalog, config, governance, inventory, ma
 from .audit import audit
 from .decision import Rule, default_engine
 from .evidence import EvidenceLedger, EvidenceValidationError
+from .postgres_evidence import PostgresEvidenceLedger
 from .protocols import AEON, Context
 from .recommend import Recommender
 
@@ -20,7 +21,8 @@ sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
 engine = default_engine()
 aeon = AEON()
-evidence = EvidenceLedger(os.environ.get("OMNIS_EVIDENCE_DB", str(config.PLATFORM_DIR / "var" / "evidence.sqlite3")))
+evidence = (PostgresEvidenceLedger(config.DATABASE_URL) if config.DATABASE_URL else
+            EvidenceLedger(os.environ.get("OMNIS_EVIDENCE_DB", str(config.PLATFORM_DIR / "var" / "evidence.sqlite3"))))
 STATIC = Path(__file__).parent / "static"
 
 
