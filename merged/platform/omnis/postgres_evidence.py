@@ -30,7 +30,7 @@ class PostgresEvidenceLedger:
             from psycopg.rows import dict_row
         except ImportError as exc:
             raise RuntimeError("PostgreSQL storage requires psycopg; install platform requirements") from exc
-        return psycopg.connect(self.dsn, row_factory=dict_row)
+        return psycopg.connect(self.dsn, row_factory=dict_row, sslmode="verify-full", connect_timeout=5, options="-c statement_timeout=10000")
 
     @staticmethod
     def _record(row: dict[str, Any]) -> dict[str, Any]:
@@ -44,7 +44,8 @@ class PostgresEvidenceLedger:
             **payload,
             "previous_hash": row["previous_hash"],
             "record_hash": row["record_hash"],
-            "source_authenticity": row.get("source_authenticity", "unverified"),
+            # The authenticity field is not yet hash-committed; never trust its mutable column.
+            "source_authenticity": "unverified",
         }
 
     def append(self, record: dict[str, Any]) -> dict[str, Any]:
@@ -54,6 +55,7 @@ class PostgresEvidenceLedger:
         with self._connect() as db:
             with db.cursor() as cur:
                 # Serialize appends across processes so two writers cannot fork the chain.
+                cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext('omnis.evidence'))")
                 cur.execute("SELECT record_hash FROM omnis.evidence ORDER BY sequence DESC LIMIT 1")
                 previous = cur.fetchone()
@@ -93,6 +95,28 @@ class PostgresEvidenceLedger:
                     )
                 rows = cur.fetchall()
         return [self._record(row) for row in reversed(rows)]
+
+    def health(self) -> dict[str, Any]:
+        """Bounded latest-record probe; full-chain verification remains explicit."""
+        try:
+            with self._connect() as db:
+                with db.cursor() as cur:
+                    cur.execute("""SELECT sequence, record_json, previous_hash, record_hash
+                                   FROM omnis.evidence ORDER BY sequence DESC LIMIT 1""")
+                    row = cur.fetchone()
+            if row is None:
+                return {"valid": True, "checked": 0, "head": "0" * 64}
+            record = row["record_json"]
+            if isinstance(record, str):
+                record = json.loads(record)
+            if not isinstance(record, dict):
+                raise ValueError("record is not an object")
+            expected = hashlib.sha256(_canonical({"record": record, "previous_hash": row["previous_hash"]})).hexdigest()
+            valid = expected == row["record_hash"]
+            return {"valid": valid, "checked": 1, "head": row["record_hash"] if valid else None,
+                    **({} if valid else {"failed_sequence": row["sequence"], "reason": "hash_mismatch"})}
+        except Exception:
+            return {"valid": False, "checked": 0, "reason": "storage_error"}
 
     def verify(self) -> dict[str, Any]:
         previous_hash = "0" * 64
