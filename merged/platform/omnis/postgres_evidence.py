@@ -65,6 +65,22 @@ class PostgresEvidenceLedger:
                 # Serialize appends across processes so two writers cannot fork the chain.
                 cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext('omnis.evidence'))")
+                if clean.get("idempotency_key"):
+                    cur.execute(
+                        """SELECT sequence, record_json, previous_hash, record_hash
+                           FROM omnis.evidence WHERE idempotency_key = %s""",
+                        (clean["idempotency_key"],),
+                    )
+                    existing = cur.fetchone()
+                    if existing:
+                        stored = existing["record_json"]
+                        if isinstance(stored, str):
+                            stored = json.loads(stored)
+                        if _canonical(stored) != _canonical(clean):
+                            raise EvidenceValidationError(
+                                "idempotency_key was already used for a different evidence record"
+                            )
+                        return self._record(existing)
                 cur.execute("SELECT record_hash FROM omnis.evidence ORDER BY sequence DESC LIMIT 1")
                 previous = cur.fetchone()
                 previous_hash = previous["record_hash"] if previous else "0" * 64
@@ -72,12 +88,12 @@ class PostgresEvidenceLedger:
                 cur.execute(
                     """INSERT INTO omnis.evidence
                        (source_uri, content_sha256, acquired_at, acquisition_method,
-                        declared_license, submitted_by, record_json, previous_hash, record_hash)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
+                        declared_license, submitted_by, record_json, previous_hash, record_hash, idempotency_key)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s)
                        RETURNING sequence""",
                     (clean["source_uri"], clean["content_sha256"], stamp,
                      clean["acquisition_method"], clean["license"], clean["submitted_by"],
-                     payload_json, previous_hash, digest),
+                     payload_json, previous_hash, digest, clean.get("idempotency_key")),
                 )
                 sequence = cur.fetchone()["sequence"]
         return {"sequence": sequence, **clean, "previous_hash": previous_hash,
