@@ -238,6 +238,22 @@ class TenantEvidenceIn(BaseModel):
     license: str
     idempotency_key: Optional[str] = None
 
+class TenantMemberIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    display_name: str = Field(min_length=1, max_length=160)
+    role: str = "reader"
+
+
+class TenantMemberUpdateIn(BaseModel):
+    role: str
+    status: str = "active"
+
+
+class TenantCredentialIn(BaseModel):
+    principal_id: str
+    label: str = Field(min_length=1, max_length=100)
+    expires_in_days: int = Field(default=90, ge=1, le=365)
+
 
 @app.get("/health")
 def health():
