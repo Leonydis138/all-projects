@@ -32,6 +32,8 @@ def _validate(record: dict[str, Any]) -> dict[str, Any]:
     missing = [key for key in required if not isinstance(record.get(key), str) or not record[key].strip()]
     if missing:
         raise EvidenceValidationError("required non-empty fields: " + ", ".join(missing))
+    if any("\x00" in record[key] for key in required):
+        raise EvidenceValidationError("evidence fields must not contain NUL characters")
     if not _SHA256.fullmatch(record["content_sha256"]):
         raise EvidenceValidationError("content_sha256 must be a lowercase SHA-256 hex digest")
     parsed = urlsplit(record["source_uri"])
@@ -112,6 +114,23 @@ class EvidenceLedger:
                            "previous_hash": row["previous_hash"], "record_hash": row["record_hash"],
                            "source_authenticity": "unverified"})
         return result
+
+    def health(self) -> dict[str, Any]:
+        """Bounded latest-record probe; full-chain verification remains explicit."""
+        try:
+            with self._connect() as db:
+                row = db.execute("SELECT * FROM evidence ORDER BY sequence DESC LIMIT 1").fetchone()
+            if row is None:
+                return {"valid": True, "checked": 0, "head": "0" * 64}
+            record = json.loads(row["record_json"])
+            if not isinstance(record, dict):
+                raise ValueError("record is not an object")
+            expected = hashlib.sha256(_canonical({"record": record, "previous_hash": row["previous_hash"]})).hexdigest()
+            valid = expected == row["record_hash"]
+            return {"valid": valid, "checked": 1, "head": row["record_hash"] if valid else None,
+                    **({} if valid else {"failed_sequence": row["sequence"], "reason": "hash_mismatch"})}
+        except (OSError, sqlite3.Error, TypeError, ValueError):
+            return {"valid": False, "checked": 0, "reason": "storage_error"}
 
     def verify(self) -> dict[str, Any]:
         previous_hash = "0" * 64
