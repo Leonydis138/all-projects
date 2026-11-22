@@ -133,6 +133,8 @@ class TenantAdminStore:
                 current = cur.fetchone()
                 if not current:
                     raise TenantAdminError("tenant membership not found")
+                if current["role"] == "owner" and actor_role != "owner":
+                    raise TenantAdminError("only an owner may modify another owner's membership")
                 if current["role"] == "owner" and (role != "owner" or status != "active"):
                     cur.execute(
                         """SELECT count(*) AS owners FROM omnis.tenant_membership
