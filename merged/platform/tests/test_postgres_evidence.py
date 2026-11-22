@@ -24,6 +24,7 @@ def postgres_dsn():
     with psycopg.connect(DSN, autocommit=True) as db:
         db.execute((migration_dir / "001_evidence_and_audit.sql").read_text(encoding="utf-8"))
         db.execute((migration_dir / "002_ledger_immutability.sql").read_text(encoding="utf-8"))
+        db.execute((migration_dir / "004_evidence_idempotency.sql").read_text(encoding="utf-8"))
     return DSN
 
 
@@ -85,3 +86,17 @@ def test_postgres_ledger_rejects_update_delete_and_truncate(postgres_dsn):
                     db.execute(statement, (row["sequence"],))
                 else:
                     db.execute(statement)
+
+
+def test_postgres_evidence_idempotency(postgres_dsn):
+    from omnis.evidence import EvidenceValidationError
+    from omnis.postgres_evidence import PostgresEvidenceLedger
+
+    ledger = PostgresEvidenceLedger(postgres_dsn)
+    key = "retry-" + uuid4().hex
+    first = ledger.append({**_record("idempotent"), "idempotency_key": key})
+    retry = ledger.append({**_record("idempotent"), "idempotency_key": key})
+    assert retry["sequence"] == first["sequence"]
+    assert retry["record_hash"] == first["record_hash"]
+    with pytest.raises(EvidenceValidationError, match="different evidence record"):
+        ledger.append({**_record("different"), "idempotency_key": key})
