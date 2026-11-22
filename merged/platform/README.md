@@ -13,8 +13,9 @@ A catalogue entry is not a claim that a project is fully integrated or productio
 - Project inventory and source catalogue.
 - Statistical and mathematical endpoints.
 - Optional external-model assistant (requires an explicitly configured provider key).
-- Persistent SQLite evidence ledger with append-only hash chaining.
-- Evidence integrity verification that explicitly does not claim source authenticity.
+- Append-only evidence ledger with hash-chain verification.
+- SQLite remains the default evidence store; PostgreSQL is selected only when
+  `OMNIS_DATABASE_URL` is explicitly configured.
 
 ## Run
 
@@ -25,8 +26,17 @@ python -m pytest -q
 uvicorn omnis.api:app --host 127.0.0.1 --port 8080
 ```
 
-Set `OMNIS_API_TOKEN` to protect API routes. Set `OMNIS_EVIDENCE_DB` to select a persistent
-evidence database path. The API reports unavailable integrations honestly; it does not
-substitute fabricated data when credentials or source systems are absent.
+Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
+the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,
+apply the migrations in `migrations/` using a database-owner/migration role, then set
+`OMNIS_DATABASE_URL` to a PostgreSQL DSN for a dedicated runtime role with SELECT and
+INSERT privileges only. The runtime never runs schema migrations automatically.
 
-See [OMNIS research and integration roadmap](OMNIS-RESEARCH-AND-INTEGRATION.md).
+PostgreSQL adapter integration tests run when `OMNIS_TEST_DATABASE_URL` is set.
+The API reports unavailable integrations honestly; it does not substitute fabricated
+data when credentials or source systems are absent.
+
+Evidence hash verification checks integrity of the retained chain. It does not prove
+source authenticity or independently detect deletion of a final suffix without an
+external checkpoint. The audit-event PostgreSQL schema is prepared, but the runtime
+audit log remains in-process until its adapter is implemented.
