@@ -33,9 +33,12 @@ class TenantAdminStore:
     def _connect(self):
         if self.connect_factory:
             return self.connect_factory()
-        from psycopg.rows import dict_row
-        from .postgres_connection import connect_postgres
-        return connect_postgres(self.dsn, dict_row, statement_timeout_ms=8000)
+        try:
+            from psycopg.rows import dict_row
+            from .postgres_connection import connect_postgres
+            return connect_postgres(self.dsn, dict_row, statement_timeout_ms=8000)
+        except Exception as exc:
+            raise TenantAdminUnavailable("tenant administration storage is unavailable") from exc
 
     @staticmethod
     def _uuid(value: str) -> str:
@@ -93,10 +96,6 @@ class TenantAdminStore:
                     principal_id = str(principal["principal_id"])
                     if principal["status"] != "active":
                         raise TenantAdminError("principal is disabled")
-                    cur.execute(
-                        "UPDATE omnis.principal SET display_name = %s WHERE principal_id = %s",
-                        (display_name, principal_id),
-                    )
                 cur.execute(
                     """INSERT INTO omnis.tenant_membership (tenant_id, principal_id, role, status)
                        VALUES (%s, %s, %s, 'active')
