@@ -50,7 +50,7 @@ def _validate(record: dict[str, Any]) -> dict[str, Any]:
     if idempotency_key is not None:
         if not isinstance(idempotency_key, str) or not idempotency_key.strip():
             raise EvidenceValidationError("idempotency_key must be a non-empty string when provided")
-        if "\\x00" in idempotency_key:
+        if "\x00" in idempotency_key:
             raise EvidenceValidationError("idempotency_key must not contain NUL characters")
         clean["idempotency_key"] = idempotency_key.strip()
     return clean
