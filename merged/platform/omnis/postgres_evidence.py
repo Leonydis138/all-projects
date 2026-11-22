@@ -30,7 +30,15 @@ class PostgresEvidenceLedger:
             from psycopg.rows import dict_row
         except ImportError as exc:
             raise RuntimeError("PostgreSQL storage requires psycopg; install platform requirements") from exc
-        return psycopg.connect(self.dsn, row_factory=dict_row, sslmode="verify-full", connect_timeout=5, options="-c statement_timeout=10000")
+        from psycopg.conninfo import conninfo_to_dict
+        params = conninfo_to_dict(self.dsn)
+        host = (params.get("host") or "").strip()
+        local_hosts = {"localhost", "127.0.0.1", "::1"}
+        # Loopback CI/dev databases may not offer TLS; every non-local host must
+        # authenticate its certificate and hostname to prevent MITM credential theft.
+        sslmode = "disable" if host in local_hosts or host.startswith("/") else "verify-full"
+        return psycopg.connect(self.dsn, row_factory=dict_row, sslmode=sslmode,
+                               connect_timeout=5, options="-c statement_timeout=10000")
 
     @staticmethod
     def _record(row: dict[str, Any]) -> dict[str, Any]:
