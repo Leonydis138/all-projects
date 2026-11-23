@@ -79,8 +79,8 @@ class TenantAdminStore:
             raise TenantAdminError("email address is invalid")
         if not 1 <= len(display_name) <= 160:
             raise TenantAdminError("display_name must contain 1-160 characters")
-        if role not in {"admin", "operator", "analyst", "reader"}:
-            raise TenantAdminError("new memberships may be assigned admin, operator, analyst, or reader")
+        if role not in {"owner", "admin", "operator", "analyst", "reader"}:
+            raise TenantAdminError("role is invalid")
         with self._connect() as db:
             with db.cursor() as cur:
                 self._lock_tenant(cur, tenant)
