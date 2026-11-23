@@ -582,3 +582,105 @@ def test_tenant_admin_overview_rejects_reader(monkeypatch):
         headers={"Authorization": f"Bearer {TOKEN}", "X-OMNIS-Tenant": tenant},
     )
     assert response.status_code == 403
+
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("owner", {"tenant:manage", "members:manage", "credentials:manage",
+                   "evidence:read", "evidence:write", "audit:read",
+                   "governance:execute", "decision_rules:manage", "assistant:use",
+                   "usage:read"}),
+        ("admin", {"members:manage", "credentials:manage", "evidence:read",
+                   "evidence:write", "audit:read", "governance:execute",
+                   "decision_rules:manage", "assistant:use", "usage:read"}),
+        ("operator", {"evidence:read", "evidence:write", "governance:execute",
+                      "decision_rules:read", "assistant:use", "usage:read"}),
+        ("analyst", {"evidence:read", "audit:read", "governance:execute",
+                     "decision_rules:read", "assistant:use", "usage:read"}),
+        ("reader", {"evidence:read", "decision_rules:read", "assistant:use",
+                    "usage:read"}),
+    ],
+)
+def test_role_permission_matrix_is_explicit_and_least_privilege(role, expected):
+    principal = Principal(
+        "a3d7a1b4-1b2c-4d5e-8f90-123456789abc",
+        "1a2b3c4d-5e6f-4789-8abc-123456789abc",
+        "user@example.test", "Test User", role, TOKEN[:32],
+    )
+    assert principal.permissions == expected
+    assert principal.allows("identity:read")
+    assert not principal.allows("tenant:manage") if role != "owner" else principal.allows("tenant:manage")
+    if role not in {"owner", "admin"}:
+        assert not principal.allows("members:manage")
+        assert not principal.allows("credentials:manage")
+    if role not in {"owner", "admin", "analyst"}:
+        assert not principal.allows("audit:read")
+
+
+def test_database_authentication_cannot_reuse_credential_in_another_tenant():
+    from omnis.identity import authenticate_api_key
+
+    tenant_a = "a3d7a1b4-1b2c-4d5e-8f90-123456789abc"
+    tenant_b = "b3d7a1b4-1b2c-4d5e-8f90-123456789abc"
+    statements = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query, params):
+            statements.append((" ".join(query.split()), params))
+
+        def fetchone(self):
+            return None
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    with pytest.raises(InvalidCredential):
+        authenticate_api_key(
+            TOKEN, tenant_b, dsn="postgresql://unused", pepper=PEPPER,
+            connect_factory=Connection,
+        )
+
+    assert statements[0] == (
+        "SELECT set_config('omnis.tenant_id', %s, true)", (tenant_b,)
+    )
+    lookup_sql, lookup_params = statements[1]
+    assert "c.tenant_id = %s" in lookup_sql
+    assert "t.tenant_id = %s" in lookup_sql
+    assert lookup_params == (digest_api_key(TOKEN, PEPPER), tenant_b, tenant_b, TOKEN[:32])
+    assert tenant_a not in lookup_params
+
+
+def test_legacy_global_token_is_not_accepted_by_tenant_identity(monkeypatch):
+    from fastapi.testclient import TestClient
+    from omnis import api, config
+
+    tenant = "a3d7a1b4-1b2c-4d5e-8f90-123456789abc"
+    monkeypatch.setattr(config, "API_TOKEN", "legacy-only-token")
+
+    def reject_tenant_credential(token, tenant_id):
+        raise InvalidCredential("invalid credential or inactive tenant membership")
+
+    monkeypatch.setattr(api, "authenticate_api_key", reject_tenant_credential)
+    response = TestClient(api.app).get(
+        "/v1/identity/me",
+        headers={
+            "Authorization": "Bearer legacy-only-token",
+            "X-OMNIS-Tenant": tenant,
+        },
+    )
+    assert response.status_code == 401
