@@ -19,7 +19,7 @@ from .decision import Rule, default_engine
 from .evidence import EvidenceLedger, EvidenceValidationError
 from .postgres_evidence import EvidenceIntegrityError, PostgresEvidenceLedger
 from .postgres_tenant_evidence import PostgresTenantEvidenceLedger
-from .tenant_admin import TenantAdminError, TenantAdminStore
+from .tenant_admin import TenantAdminError, TenantAdminStore, TenantAdminUnavailable
 from .protocols import AEON, Context
 from .recommend import Recommender
 from .identity import IdentityUnavailable, InvalidCredential, Principal, authenticate_api_key
@@ -367,7 +367,10 @@ def _tenant_admin_store() -> TenantAdminStore:
 def list_tenant_members(principal: Principal = Depends(tenant_identity)) -> dict:
     if not principal.allows("members:manage"):
         raise HTTPException(403, "tenant role lacks members:manage")
-    return {"members": _tenant_admin_store().list_members(principal.tenant_id)}
+    try:
+        return {"members": _tenant_admin_store().list_members(principal.tenant_id)}
+    except TenantAdminUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.post("/v1/tenant/members")
@@ -383,6 +386,8 @@ def add_tenant_member(body: TenantMemberIn, principal: Principal = Depends(tenan
         return {"member": result}
     except TenantAdminError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except TenantAdminUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.patch("/v1/tenant/members/{principal_id}")
@@ -413,6 +418,8 @@ def issue_tenant_credential(body: TenantCredentialIn,
         )
     except TenantAdminError as exc:
         raise HTTPException(422, str(exc)) from exc
+    except TenantAdminUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.delete("/v1/tenant/credentials/{credential_id}")
@@ -426,6 +433,8 @@ def revoke_tenant_credential(credential_id: str,
         )
     except TenantAdminError as exc:
         raise HTTPException(404, str(exc)) from exc
+    except TenantAdminUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.get("/v1/tenant/source/attestation-key")
