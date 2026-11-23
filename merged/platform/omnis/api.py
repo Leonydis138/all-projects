@@ -404,6 +404,8 @@ def update_tenant_member(principal_id: str, body: TenantMemberUpdateIn,
         return {"member": result}
     except TenantAdminError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except TenantAdminUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.post("/v1/tenant/credentials")
