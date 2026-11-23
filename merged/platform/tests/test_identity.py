@@ -675,10 +675,10 @@ def test_database_authentication_cannot_reuse_credential_in_another_tenant():
             connect_factory=Connection,
         )
 
-    assert statements[0] == (
+    assert statements[-2] == (
         "SELECT set_config('omnis.tenant_id', %s, true)", (tenant_b,)
     )
-    lookup_sql, lookup_params = statements[1]
+    lookup_sql, lookup_params = statements[-1]
     assert "c.tenant_id = %s" in lookup_sql
     assert "t.tenant_id = %s" in lookup_sql
     assert lookup_params == (digest_api_key(TOKEN, PEPPER), tenant_b, tenant_b, TOKEN[:32])
