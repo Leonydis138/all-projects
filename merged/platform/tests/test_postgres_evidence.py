@@ -330,3 +330,41 @@ def test_tenant_evidence_table_enforces_rls_and_immutability(postgres_dsn):
                 "UPDATE omnis.tenant_evidence SET submitted_by = 'tampered' WHERE tenant_id = %s AND sequence = %s",
                 (tenant, row["sequence"]),
             )
+
+
+def test_tenant_admin_member_lifecycle_and_credential_revocation(postgres_dsn):
+    from omnis.identity import InvalidCredential, authenticate_api_key
+    from omnis.postgres_audit import PostgresAuditLog
+    from omnis.tenant_admin import TenantAdminError, TenantAdminStore
+
+    marker = uuid4().hex
+    tenant, owner = _create_tenant_owner(postgres_dsn, "admin-" + marker)
+    pepper = "integration-test-pepper-that-is-at-least-32-characters"
+    audit = PostgresAuditLog(postgres_dsn)
+    admin = TenantAdminStore(postgres_dsn, pepper)
+
+    with pytest.raises(TenantAdminError, match="last active tenant owner"):
+        admin.update_member(tenant, owner, "admin", "active", owner, "owner", audit)
+
+    member = admin.add_member(
+        tenant, "member-" + marker + "@example.test", "Tenant Member", "reader", owner, audit
+    )
+    issued = admin.issue_credential(
+        tenant, member["principal_id"], "integration-test", 30, owner, audit
+    )
+    authenticated = authenticate_api_key(
+        issued["api_token_once"], tenant, dsn=postgres_dsn, pepper=pepper
+    )
+    assert authenticated.principal_id == member["principal_id"]
+    assert authenticated.role == "reader"
+
+    admin.revoke_credential(tenant, issued["credential_id"], owner, audit)
+    with pytest.raises(InvalidCredential):
+        authenticate_api_key(
+            issued["api_token_once"], tenant, dsn=postgres_dsn, pepper=pepper
+        )
+
+    admin.update_member(tenant, member["principal_id"], "owner", "active", owner, "owner", audit)
+    admin.update_member(tenant, owner, "admin", "active", owner, "owner", audit)
+    assert {item["role"] for item in admin.list_members(tenant)} == {"owner", "admin"}
+    assert audit.verify() is True
