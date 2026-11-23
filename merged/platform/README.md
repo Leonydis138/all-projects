@@ -115,10 +115,10 @@ are high-entropy `omnis_live_...` tokens; only keyed HMAC-SHA256 digests are sto
 Set `OMNIS_API_KEY_PEPPER` to a separate secret containing at least 32 characters.
 The authenticated identity, membership administration, credential lifecycle, tenant evidence, and tenant source acquisition routes require both a tenant credential and an explicit `X-OMNIS-Tenant` UUID header. Tenant operations are role-gated, row-level secured where supported by PostgreSQL, and audited against the authenticated principal ID.
 
-This is a staged rollout: tenant credentials are accepted only by `/v1/identity/me`, `/v1/tenant/*` membership/credential routes, `/v1/tenant/evidence`, and `/v1/tenant/source/*`. The legacy global evidence, governance, and other business endpoints continue to use `OMNIS_API_TOKEN`; they are not tenant-isolated. Do not expose tenant credentials to those routes until their storage, idempotency, authorization, and audit queries enforce tenant boundaries. The migration creates no users,
-tenants, or credentials automatically; provision them through a separate trusted
-database-owner process. The runtime database role receives SELECT-only access to
-identity tables.
+This is a staged rollout: tenant credentials are accepted only by `/v1/identity/me`, `/v1/tenant/*` membership/credential routes, `/v1/tenant/evidence`, and `/v1/tenant/source/*`. The legacy global evidence, governance, and other business endpoints continue to use `OMNIS_API_TOKEN`; they are not tenant-isolated. Do not expose tenant credentials to those routes until their storage, idempotency, authorization, and audit queries enforce tenant boundaries. The migrations create no users, tenants, or credentials automatically; provision
+them through a separate trusted provisioning connection. The runtime role receives
+only the explicit table privileges documented in `migrations/README.md`; forced RLS
+is enabled for tenant, membership, credential, and tenant-evidence rows.
 
 
 To create the first tenant and owner credential, use the separate owner-only
@@ -129,7 +129,7 @@ manager immediately. Never use the provisioning DSN as the runtime database URL.
 
 ## Tenant-scoped evidence API
 
-After applying migrations 006 and 007, tenant credentials can use:
+After applying migrations 006 through 008, tenant credentials can use:
 
 - `POST /v1/tenant/evidence` — append evidence as the authenticated principal.
 - `GET /v1/tenant/evidence` — list only the selected tenant's evidence.
