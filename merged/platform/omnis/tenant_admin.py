@@ -50,7 +50,8 @@ class TenantAdminStore:
     @staticmethod
     def _lock_tenant(cur, tenant: str) -> None:
         cur.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant,))
-        cur.execute("SELECT status FROM omnis.tenant WHERE tenant_id = %s FOR UPDATE", (tenant,))
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"omnis.tenant_admin:{tenant}",))
+        cur.execute("SELECT status FROM omnis.tenant WHERE tenant_id = %s", (tenant,))
         row = cur.fetchone()
         if not row or row["status"] != "active":
             raise TenantAdminError("tenant is unavailable")
