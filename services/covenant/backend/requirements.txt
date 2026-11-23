@@ -142,7 +142,7 @@ isort==5.13.2
 flake8==7.0.0
 mypy==1.8.0
 pylint==4.0.9
-bandit==1.7.7
+bandit==1.9.4
 
 # Documentation
 mkdocs==1.5.3
