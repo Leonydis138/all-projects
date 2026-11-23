@@ -1,6 +1,6 @@
 # Build from the merged/ folder:  docker build -f platform/Dockerfile -t omnis merged/
 # Author: Juan-Louw Greyling <juanlouw.greyling@gmail.com>
-FROM python:3.12-slim
+FROM python:3.15-slim
 WORKDIR /app
 COPY platform/requirements.txt platform/requirements.txt
 RUN pip install --no-cache-dir -r platform/requirements.txt
