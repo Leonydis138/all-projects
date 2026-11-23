@@ -17,7 +17,7 @@ psycopg2-binary==2.9.11
 databases[postgresql]==0.8.0
 
 # Advanced ORM
-sqlmodel==0.0.16
+sqlmodel==0.0.50
 tortoise-orm==0.20.0
 
 # Caching & Message Queue
