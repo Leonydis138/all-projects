@@ -315,6 +315,15 @@ def test_tenant_evidence_table_enforces_rls_and_immutability(postgres_dsn):
             "SELECT count(*) FROM pg_policies WHERE schemaname = 'omnis' AND tablename = 'tenant_evidence'"
         ).fetchone()[0]
         assert policies == 1
+        identity_flags = db.execute(
+            """SELECT relname, relrowsecurity, relforcerowsecurity
+               FROM pg_class
+               WHERE oid IN ('omnis.tenant'::regclass,
+                             'omnis.tenant_membership'::regclass,
+                             'omnis.api_credential'::regclass)"""
+        ).fetchall()
+        assert len(identity_flags) == 3
+        assert all(row[1] and row[2] for row in identity_flags)
 
     from omnis.postgres_audit import PostgresAuditLog
     from omnis.postgres_tenant_evidence import PostgresTenantEvidenceLedger
