@@ -89,7 +89,7 @@ python-socketio==5.18.1
 
 # Task Queue
 celery[redis]==5.3.6
-kombu==5.3.5
+kombu==5.7.0
 
 # Distributed Computing
 dask[complete]==2024.2.1
