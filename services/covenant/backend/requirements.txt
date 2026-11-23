@@ -81,7 +81,7 @@ graphql-core==3.2.12
 # gRPC
 grpcio==1.62.0
 grpcio-tools==1.62.0
-protobuf==6.33.5
+protobuf==7.36.2
 
 # WebSockets
 websockets==12.0
