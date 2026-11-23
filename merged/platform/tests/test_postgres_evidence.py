@@ -249,10 +249,12 @@ def _create_tenant_owner(dsn: str, marker: str) -> tuple[str, str]:
     import psycopg
 
     with psycopg.connect(dsn) as db:
-        tenant = db.execute(
-            "INSERT INTO omnis.tenant (slug, display_name) VALUES (%s, %s) RETURNING tenant_id",
-            ("t-" + marker[:40], "Tenant " + marker[:20]),
-        ).fetchone()[0]
+        tenant = uuid4()
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (str(tenant),))
+        db.execute(
+            "INSERT INTO omnis.tenant (tenant_id, slug, display_name) VALUES (%s, %s, %s)",
+            (tenant, "t-" + marker[:40], "Tenant " + marker[:20]),
+        )
         principal = db.execute(
             "INSERT INTO omnis.principal (email, display_name) VALUES (%s, %s) RETURNING principal_id",
             (marker + "@example.test", "Owner " + marker[:20]),
