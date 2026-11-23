@@ -194,7 +194,7 @@ pytest-cov==4.1.0
 pytest-mock==3.12.0
 pytest-xdist==3.5.0
 hypothesis==6.98.1
-faker==22.6.0
+faker==40.54.0
 factory-boy==3.3.0
 locust==2.20.1
 pytest-benchmark==4.0.0
