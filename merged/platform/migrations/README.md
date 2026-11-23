@@ -46,7 +46,27 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migration 006, grant the runtime role read-only access to identity records: `GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.api_credential TO omnis_app;`. After migration 007, grant `SELECT, INSERT` on `omnis.tenant_evidence` and `USAGE, SELECT` on its identity sequence (`omnis.tenant_evidence_sequence_seq`) to the runtime role, for example: `GRANT SELECT, INSERT ON omnis.tenant_evidence TO omnis_app; GRANT USAGE, SELECT ON SEQUENCE omnis.tenant_evidence_sequence_seq TO omnis_app;`. After migration 008, grant only the identity operations required for tenant administration: `GRANT SELECT ON omnis.tenant TO omnis_app; GRANT SELECT, INSERT, UPDATE ON omnis.tenant_membership, omnis.api_credential TO omnis_app; GRANT SELECT, INSERT, UPDATE ON omnis.principal TO omnis_app;`. Do not grant DELETE, TRUNCATE, or ownership. `tenant`, `tenant_membership`, and `api_credential` enforce forced RLS. Every identity/admin transaction must set the transaction-local `omnis.tenant_id`; credential authentication does this before lookup. The principal table remains a shared global identity directory keyed by normalized email; the application exposes tenant membership only through tenant-filtered queries. Do not grant UPDATE, DELETE, TRUNCATE, or ownership. The tenant evidence table uses forced RLS; each application transaction sets the trusted tenant context with `set_config('omnis.tenant_id', tenant_uuid, true)`. The application role must not have BYPASSRLS. Tenant credentials may access only `/v1/identity/me` and the tenant-scoped `/v1/tenant/evidence` routes; other business routes still use the legacy shared token.
+After migrations 006-008, grant the non-owner runtime role only the operations required by the application:
+
+```sql
+GRANT SELECT ON omnis.tenant TO omnis_app;
+GRANT SELECT, INSERT, UPDATE ON omnis.tenant_membership, omnis.api_credential TO omnis_app;
+GRANT SELECT, INSERT, UPDATE ON omnis.principal TO omnis_app;
+GRANT SELECT, INSERT ON omnis.tenant_evidence TO omnis_app;
+GRANT USAGE, SELECT ON SEQUENCE omnis.tenant_evidence_sequence_seq TO omnis_app;
+```
+
+Do not grant DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. Migration
+008 enables and forces RLS on `tenant`, `tenant_membership`, and
+`api_credential`. Each identity/admin transaction must set the transaction-local
+`omnis.tenant_id`; authentication sets it before credential lookup. The API
+credential policy permits visibility only where its principal has a membership in
+the selected tenant. The `principal` table is a shared global identity directory
+keyed by normalized email and is intentionally not tenant-filtered at the SQL layer;
+application queries must not expose the global directory. Tenant evidence also
+uses forced RLS and the same transaction-local tenant context. The provisioning
+command sets the tenant context before creating the tenant, membership, and initial
+credential, so a separate provisioning role does not need BYPASSRLS.
 
 The application uses a lightweight latest-event audit health probe. Full-chain integrity verification remains available through the audit verification operation and should be run as a deliberate integrity check rather than on every load-balancer probe. Hash chains do not prove source authenticity or actor identity, and cannot detect deletion of a final suffix without an independently retained checkpoint.
 
