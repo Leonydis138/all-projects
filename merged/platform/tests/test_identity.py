@@ -625,6 +625,7 @@ def test_database_authentication_cannot_reuse_credential_in_another_tenant():
     tenant_a = "a3d7a1b4-1b2c-4d5e-8f90-123456789abc"
     tenant_b = "b3d7a1b4-1b2c-4d5e-8f90-123456789abc"
     statements = []
+    current_lookup = {"params": None}
 
     class Cursor:
         def __enter__(self):
@@ -634,9 +635,22 @@ def test_database_authentication_cannot_reuse_credential_in_another_tenant():
             return False
 
         def execute(self, query, params):
-            statements.append((" ".join(query.split()), params))
+            normalized = " ".join(query.split())
+            statements.append((normalized, params))
+            if "FROM omnis.api_credential" in normalized:
+                current_lookup["params"] = params
 
         def fetchone(self):
+            params = current_lookup["params"]
+            if params and params[1] == tenant_a and params[2] == tenant_a:
+                return {
+                    "tenant_id": tenant_a,
+                    "principal_id": "1a2b3c4d-5e6f-4789-8abc-123456789abc",
+                    "email": "user@example.test",
+                    "display_name": "Test User",
+                    "role": "operator",
+                    "token_prefix": TOKEN[:32],
+                }
             return None
 
     class Connection:
@@ -648,6 +662,12 @@ def test_database_authentication_cannot_reuse_credential_in_another_tenant():
 
         def cursor(self):
             return Cursor()
+
+    authenticated = authenticate_api_key(
+        TOKEN, tenant_a, dsn="postgresql://unused", pepper=PEPPER,
+        connect_factory=Connection,
+    )
+    assert authenticated.tenant_id == tenant_a
 
     with pytest.raises(InvalidCredential):
         authenticate_api_key(
