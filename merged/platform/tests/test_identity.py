@@ -588,18 +588,18 @@ def test_tenant_admin_overview_rejects_reader(monkeypatch):
 @pytest.mark.parametrize(
     ("role", "expected"),
     [
-        ("owner", {"tenant:manage", "members:manage", "credentials:manage",
-                   "evidence:read", "evidence:write", "audit:read",
+        ("owner", {"identity:read", "tenant:manage", "members:manage", "credentials:manage",
+                   "evidence:read", "evidence:write", "audit:read", "decision_rules:read",
                    "governance:execute", "decision_rules:manage", "assistant:use",
                    "usage:read"}),
-        ("admin", {"members:manage", "credentials:manage", "evidence:read",
-                   "evidence:write", "audit:read", "governance:execute",
+        ("admin", {"identity:read", "members:manage", "credentials:manage", "evidence:read",
+                   "evidence:write", "audit:read", "decision_rules:read", "governance:execute",
                    "decision_rules:manage", "assistant:use", "usage:read"}),
-        ("operator", {"evidence:read", "evidence:write", "governance:execute",
+        ("operator", {"identity:read", "evidence:read", "evidence:write", "governance:execute",
                       "decision_rules:read", "assistant:use", "usage:read"}),
-        ("analyst", {"evidence:read", "audit:read", "governance:execute",
+        ("analyst", {"identity:read", "evidence:read", "audit:read", "governance:execute",
                      "decision_rules:read", "assistant:use", "usage:read"}),
-        ("reader", {"evidence:read", "decision_rules:read", "assistant:use",
+        ("reader", {"identity:read", "evidence:read", "decision_rules:read", "assistant:use",
                     "usage:read"}),
     ],
 )
@@ -611,7 +611,7 @@ def test_role_permission_matrix_is_explicit_and_least_privilege(role, expected):
     )
     assert principal.permissions == expected
     assert principal.allows("identity:read")
-    assert not principal.allows("tenant:manage") if role != "owner" else principal.allows("tenant:manage")
+    assert principal.allows("tenant:manage") is (role == "owner")
     if role not in {"owner", "admin"}:
         assert not principal.allows("members:manage")
         assert not principal.allows("credentials:manage")
