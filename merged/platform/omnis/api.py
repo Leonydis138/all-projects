@@ -59,7 +59,7 @@ async def audit_api_requests(request: Request, call_next):
     if not path.startswith("/v1/") or (path == "/v1/audit" and request.method == "GET"):
         return await call_next(request)
 
-    # Tenant credentials are accepted only by tenant-aware identity and evidence routes.
+    # Tenant credentials are accepted only by explicitly tenant-aware routes.
     # All other resource stores remain behind the legacy single-tenant token.
     principal = None
     identity_error = None
