@@ -2,7 +2,7 @@ fastapi>=0.165.0
 uvicorn>=0.54.0
 pydantic>=2
 httpx>=0.28.1
-numpy>=1.26
+numpy>=2.5.5
 # Optional PostgreSQL runtime adapter; SQLite remains the default.
 psycopg[binary]>=3.3.9
 # optional: research analyzers from circuit-lower-bounds
