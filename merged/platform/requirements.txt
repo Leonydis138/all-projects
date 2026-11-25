@@ -7,7 +7,7 @@ numpy>=1.26
 psycopg[binary]>=3.3.9
 # optional: research analyzers from circuit-lower-bounds
 scipy>=1.11
-statsmodels>=0.14
+statsmodels>=0.15.0
 # needed by the merged COVENANT package imports
 cryptography>=50.0.2
 pytest>=8
