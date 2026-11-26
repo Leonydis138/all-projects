@@ -214,7 +214,7 @@ fun OmnisApp() {
             try {
                 val normalized = baseUrl.trim().trimEnd('/')
                 val parsed = android.net.Uri.parse(normalized)
-                require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null) {
+                require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null && parsed.query == null && parsed.fragment == null) {
                     "Use a valid HTTPS server URL. Plain HTTP is disabled."
                 }
                 require(credential.isNotBlank()) { "Enter your tenant API credential." }
