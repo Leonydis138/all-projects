@@ -7,6 +7,7 @@ applies the platform migrations and uses a non-superuser, non-BYPASSRLS role.
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -49,6 +50,7 @@ MIGRATIONS = (
     "018_tenant_engineering_jobs.sql",
     "019_tenant_engineering_validation_evidence.sql",
     "020_engineering_validation_parent_lock.sql",
+    "021_tenant_validation_nonce_registry.sql",
 )
 
 
@@ -90,6 +92,9 @@ def assistant_rls_dsn():
         db.execute(f"GRANT SELECT, INSERT ON omnis.tenant_usage_event TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}")
+        db.execute(f"GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO {TEST_ROLE}")
+        db.execute(f"GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO {TEST_ROLE}")
+        db.execute(f"GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT ON omnis.tenant_usage_policy TO {TEST_ROLE}")
     return DSN
 
@@ -725,3 +730,101 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
                     "DELETE FROM omnis.tenant_engineering_validation WHERE tenant_id=%s",
                     (tenant_a,),
                 )
+
+ 
+def test_validation_nonce_is_tenant_scoped_atomic_and_one_time(assistant_rls_dsn):
+    import hashlib
+
+    marker = uuid4().hex
+    tenant_a, actor_a, _, tenant_b, actor_b, _ = _seed_two_tenants(
+        assistant_rls_dsn, marker
+    )
+    attempt_id = str(uuid4())
+    audience = "omnis-validation-collector"
+    raw_nonce = uuid4().hex + uuid4().hex
+    nonce_digest = hashlib.sha256(raw_nonce.encode("ascii")).hexdigest()
+
+    # Scheduler provisions only the digest, bound to tenant, attempt, and audience.
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
+        db.execute(
+            """INSERT INTO omnis.tenant_validation_nonce
+               (nonce_sha256, tenant_id, attempt_id, audience, expires_at)
+               VALUES (%s, %s, %s, %s, now() + interval '5 minutes')""",
+            (nonce_digest, tenant_a, attempt_id, audience),
+        )
+
+    # Collector can consume the capability exactly once.
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
+        assert db.execute(
+            "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
+            (tenant_a, attempt_id, audience, nonce_digest),
+        ).fetchone()[0] is True
+        assert db.execute(
+            "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
+            (tenant_a, attempt_id, audience, nonce_digest),
+        ).fetchone()[0] is False
+
+    # A different tenant, attempt, or audience cannot consume the same capability.
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_b,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_b,))
+        assert db.execute(
+            "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
+            (tenant_a, attempt_id, audience, nonce_digest),
+        ).fetchone()[0] is False
+
+    # Expired nonces fail closed even if never consumed.
+    expired_attempt = str(uuid4())
+    expired_nonce = hashlib.sha256((raw_nonce + "expired").encode("ascii")).hexdigest()
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
+        db.execute(
+            """INSERT INTO omnis.tenant_validation_nonce
+               (nonce_sha256, tenant_id, attempt_id, audience, issued_at, expires_at)
+               VALUES (%s, %s, %s, %s, now() - interval '10 minutes', now() - interval '1 minute')""",
+            (expired_nonce, tenant_a, expired_attempt, audience),
+        )
+        assert db.execute(
+            "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
+            (tenant_a, expired_attempt, audience, expired_nonce),
+        ).fetchone()[0] is False
+
+
+def test_validation_nonce_concurrent_replay_has_one_winner(assistant_rls_dsn):
+    import hashlib
+
+    marker = uuid4().hex
+    tenant_id, actor_id, *_ = _seed_two_tenants(assistant_rls_dsn, marker)
+    attempt_id = str(uuid4())
+    audience = "omnis-validation-collector"
+    nonce_digest = hashlib.sha256(uuid4().hex.encode("ascii")).hexdigest()
+
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_id,))
+        db.execute(
+            """INSERT INTO omnis.tenant_validation_nonce
+               (nonce_sha256, tenant_id, attempt_id, audience, expires_at)
+               VALUES (%s, %s, %s, %s, now() + interval '5 minutes')""",
+            (nonce_digest, tenant_id, attempt_id, audience),
+        )
+
+    def consume(_):
+        with _runtime_connection(assistant_rls_dsn) as db:
+            db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+            db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_id,))
+            return db.execute(
+                "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
+                (tenant_id, attempt_id, audience, nonce_digest),
+            ).fetchone()[0]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(consume, range(8)))
+
+    assert outcomes.count(True) == 1
+    assert outcomes.count(False) == 7

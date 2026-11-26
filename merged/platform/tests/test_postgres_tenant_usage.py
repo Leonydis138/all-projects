@@ -45,6 +45,7 @@ MIGRATIONS = (
     "018_tenant_engineering_jobs.sql",
     "019_tenant_engineering_validation_evidence.sql",
     "020_engineering_validation_parent_lock.sql",
+    "021_tenant_validation_nonce_registry.sql",
 )
 
 
