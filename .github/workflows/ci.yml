@@ -76,6 +76,12 @@ jobs:
                   test_files = list(candidate.rglob("test_*.py")) + list(candidate.rglob("*_test.py"))
                   if not test_files:
                       raise SystemExit(f"{path}: test marked available but no pytest files exist")
+              if kind == "android":
+                  gradle_files = list(candidate.glob("build.gradle")) + list(candidate.glob("build.gradle.kts")) + list(candidate.glob("app/build.gradle")) + list(candidate.glob("app/build.gradle.kts"))
+                  if not gradle_files:
+                      raise SystemExit(f"{path}: Android capability declared without Gradle build files")
+                  if validation["test"] == "available" and not (candidate / "app/src/test").is_dir():
+                      raise SystemExit(f"{path}: Android tests marked available but app/src/test is missing")
           print(f"Validated {len(projects)} catalog entries and explicit test/build states.")
           PY
       - id: matrix
@@ -118,9 +124,13 @@ jobs:
                       if not any((directory / name).is_file() for name in manifests):
                           raise SystemExit(f"{item['path']}: test-capable Python project has no dependency manifest")
                       selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
+                  elif kind == "android":
+                      pass  # Android tests are executed by CircleCI's Android executor.
                   else:
                       raise SystemExit(f"{item['path']}: unsupported test-capable project kind {kind}")
               if validation["build"] == "available":
+                  if kind == "android":
+                      continue  # Android assembly is performed by CircleCI's Android executor.
                   if kind not in {"node", "expo", "pnpm"} or package is None:
                       raise SystemExit(f"{item['path']}: available build currently requires a Node package manifest")
                   if "build" not in package.get("scripts", {}):
@@ -237,9 +247,9 @@ jobs:
                   wrapper = directory / "gradlew"
                   if wrapper.is_file():
                       print(f"ANDROID BUILD AVAILABLE: {item['path']}")
+                  elif item["validation"]["build"] == "available":
+                      print(f"ANDROID BUILD DELEGATED TO CIRCLECI: {item['path']}")
                   else:
-                      if item["validation"]["build"] != "deferred":
-                          raise SystemExit(f"{item['path']}: no Gradle wrapper but build is not marked deferred")
                       print(f"ANDROID BUILD DEFERRED: {item['path']} (no checked-in Gradle wrapper)")
           PY
           python - <<'PY'
