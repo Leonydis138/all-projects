@@ -83,6 +83,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Add streaming assistant responses with cancellation and bounded context, preserving tenant isolation and server-side usage accounting.
 - [ ] Implement a governed engineering workspace with inspect → plan → diff → validate → human approval → apply; never execute model-generated code directly in the running service.
 - [x] Add a durable tenant-scoped engineering proposal ledger with immutable content digests and auditable human approval/rejection.
+- [x] Add append-only, tenant-scoped validation evidence storage bound to proposal and patch SHA-256 digests; keep writes unavailable to the public API role.
 - [ ] Attach per-task validation output, security findings, and evidence references to each engineering proposal.
 - [ ] Add connector health and operator-visible capability discovery for configured integrations, with explicit unavailable states.
 
