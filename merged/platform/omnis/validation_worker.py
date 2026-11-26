@@ -337,7 +337,8 @@ class DockerValidationRunner:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     exit_code = process.wait(timeout=5)
-                stdout = bytes(collected["stdout"]).decode("utf-8", errors="replace")\n                stderr = bytes(collected["stderr"]).decode("utf-8", errors="replace")
+                stdout = bytes(collected["stdout"]).decode("utf-8", errors="replace")
+                stderr = bytes(collected["stderr"]).decode("utf-8", errors="replace")
                 if timed_out or output_limited:
                     status = "blocked"
                     exit_code = 124 if timed_out else 125
@@ -369,7 +370,8 @@ class DockerValidationRunner:
             "timed_out": timed_out,
             "output_limited": output_limited,
             "duration_ms": round((time.monotonic() - started_clock) * 1000),
-            "stdout": stdout,\n            "stderr": stderr,
+            "stdout": stdout,
+            "stderr": stderr,
         }
         # Return evidence only. Persistence and PostgreSQL JSONB digesting are
         # intentionally separate responsibilities and are not implied here.
