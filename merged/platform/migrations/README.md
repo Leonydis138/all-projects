@@ -70,7 +70,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-017, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-020, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
