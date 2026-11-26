@@ -1,380 +1,91 @@
 <!DOCTYPE html>
-<!-- Author: Juan-Louw Greyling <juanlouw.greyling@gmail.com> -->
+<!-- Author: Juan-Louw Greyling -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OMNIS Console</title>
+<meta name="color-scheme" content="dark light">
+<title>OMNIS · Control Plane</title>
 <style>
-:root{--bg:#070b14;--panel:#0d1424;--line:#1b2a4a;--text:#d7e3ff;--mute:#7f93bd;--neon:#00b8ff;--ok:#2ee59d;--bad:#ff5d73}
-@media (prefers-color-scheme:light){:root{--bg:#f3f7ff;--panel:#fff;--line:#c9d8f5;--text:#0b1a38;--mute:#52668f;--neon:#0077c8;--ok:#0a9b64;--bad:#c4263f}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
-header{display:flex;gap:12px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-h1{font-size:18px;margin:0;color:var(--neon);letter-spacing:.14em}#st{color:var(--mute);font-size:13px;flex:1}
-input,select,textarea,button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
-button{cursor:pointer;border-color:var(--neon);color:var(--neon)}button:hover{background:var(--neon);color:var(--bg)}
-nav{display:flex;gap:6px;padding:10px 20px;flex-wrap:wrap}nav button.on{background:var(--neon);color:var(--bg)}
-.tenant-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:14px 0}
-.tenant-panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
-.tenant-panel h3{margin:0 0 10px;color:var(--neon);font-size:14px;letter-spacing:.06em}
-.tenant-panel input,.tenant-panel textarea{width:100%;margin:3px 0 8px}
-.tenant-panel button{margin:3px}
-.tenant-list{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
-.tenant-list button{text-align:left;overflow-wrap:anywhere}
-.tenant-list button.selected{background:var(--neon);color:var(--bg)}
-#tenant_messages{display:flex;flex-direction:column;gap:8px;max-height:380px;overflow:auto;margin:10px 0}
-.tenant-message{border:1px solid var(--line);border-radius:10px;padding:9px;white-space:pre-wrap;overflow-wrap:anywhere}
-.tenant-message.user{border-color:var(--neon)}
-.tenant-message.assistant{border-color:var(--ok)}
-#tenant_chat{min-height:70px}
-main{padding:0 20px 40px;max-width:1100px;margin:auto}section{display:none}section.on{display:block}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}.card b{color:var(--neon)}
-.tag{display:inline-block;font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:2px 4px 2px 0}
-pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;max-height:340px}
-label{display:block;color:var(--mute);font-size:13px;margin:10px 0 4px}textarea{width:100%;min-height:90px;font-family:ui-monospace,monospace}
-.ok{color:var(--ok)}.bad{color:var(--bad)}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+:root{color-scheme:dark;--bg:#080d18;--surface:#101a2d;--surface2:#14223b;--line:#263957;--text:#e4ecfb;--muted:#91a4c4;--accent:#53d6ff;--good:#5ee3ad;--warn:#ffc56d;--bad:#ff7889;--shadow:0 18px 55px #0005}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% -20%,#153a5d 0,transparent 38%),var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,Segoe UI,sans-serif}
+button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}
+header{min-height:68px;display:flex;align-items:center;gap:14px;padding:14px clamp(14px,3vw,38px);border-bottom:1px solid var(--line);background:#091120dd;position:sticky;top:0;z-index:5;backdrop-filter:blur(14px)}
+.logo{font-weight:900;letter-spacing:.22em;color:var(--accent);font-size:17px}.sub{color:var(--muted);font-size:12px}.spacer{flex:1}.status{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}.dot{width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 12px currentColor}.dot.good{background:var(--good)}.dot.bad{background:var(--bad)}
+button{border:1px solid #3e6388;background:#142945;color:var(--text);border-radius:9px;padding:9px 13px;transition:.16s}button:hover{border-color:var(--accent);transform:translateY(-1px)}button:disabled{transform:none}button.primary{background:linear-gradient(120deg,#087fac,#2155a4);border-color:#4acfff;color:white;font-weight:700}button.ghost{background:transparent}button.danger{border-color:#8e4553;color:#ff9aaa}
+input,textarea,select{width:100%;background:#080f1e;border:1px solid var(--line);border-radius:9px;color:var(--text);padding:10px;outline:none}input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px #53d6ff1a}textarea{min-height:105px;resize:vertical;font-family:ui-monospace,monospace;font-size:12px}label{display:block;color:var(--muted);font-size:12px;margin:12px 0 5px}
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:calc(100vh - 68px)}aside{padding:20px 13px;border-right:1px solid var(--line);background:#0a1220aa}nav{display:grid;gap:5px;position:sticky;top:86px}nav button{text-align:left;border-color:transparent;background:transparent;color:var(--muted);display:flex;gap:10px;align-items:center}nav button.active{background:#152b48;border-color:#285477;color:#fff}nav button .ico{width:22px;color:var(--accent);font-size:16px}
+main{padding:clamp(18px,3vw,38px);max-width:1500px;width:100%;margin:0 auto}.view{display:none}.view.active{display:block}.eyebrow{font-size:10px;letter-spacing:.2em;color:var(--accent);font-weight:800}.heading{font-size:clamp(25px,3vw,36px);letter-spacing:-.04em;line-height:1.13;margin:7px 0}.lead{color:var(--muted);max-width:780px;margin:9px 0 23px}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:13px}.panel{grid-column:span 6;min-width:0;background:linear-gradient(155deg,#111e33,#0e182a);border:1px solid var(--line);border-radius:15px;padding:17px;box-shadow:var(--shadow)}.panel.third{grid-column:span 4}.panel.full{grid-column:1/-1}.panel h2,.panel h3{font-size:14px;margin:0 0 5px}.panel p{color:var(--muted);font-size:12px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 22px}.metric{background:#101a2d;border:1px solid var(--line);border-radius:13px;padding:13px}.metric .value{font-size:23px;font-weight:800;letter-spacing:-.04em}.metric .label{color:var(--muted);font-size:11px}.metric .hint{font-size:10px;color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:0 0 auto}.row .grow{flex:1 1 180px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.output{margin-top:12px;min-height:42px;max-height:380px;overflow:auto;background:#080f1b;border:1px solid var(--line);border-radius:9px;padding:11px;color:#bfd4f5;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}.empty{color:var(--muted)}.success{color:var(--good)}.error{color:var(--bad)}.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:10px}.badge.good{color:var(--good);border-color:#27634f}.badge.warn{color:var(--warn);border-color:#6b5535}.badge.bad{color:var(--bad);border-color:#70404a}
+.field{margin:10px 0}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.chat{height:340px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;background:#080f1b;display:flex;flex-direction:column;gap:9px}.bubble{max-width:88%;padding:10px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}.bubble.user{align-self:flex-end;background:#123c57;border:1px solid #286a8b}.bubble.assistant{align-self:flex-start;background:#15233a;border:1px solid #314b6e}.bubble.system{align-self:center;color:var(--muted);font-size:11px}
+table{border-collapse:collapse;width:100%;font-size:12px}td,th{text-align:left;padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:600}
+footer{padding:24px;color:var(--muted);font-size:11px;text-align:center;border-top:1px solid var(--line)}
+.notice{border:1px solid #6b5535;background:#241c11;color:#ffd89b;border-radius:10px;padding:11px 13px;font-size:12px;margin:14px 0}
+@media(max-width:900px){.layout{grid-template-columns:1fr}aside{position:sticky;top:65px;z-index:4;padding:7px 10px;border-right:0;border-bottom:1px solid var(--line);overflow:auto}nav{display:flex;position:static;width:max-content}nav button{white-space:nowrap;padding:7px 10px}.grid .panel,.grid .panel.third{grid-column:span 12}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){header{padding:11px 13px}.sub{display:none}main{padding:17px 12px}.metrics{gap:7px}.metric{padding:10px}.metric .value{font-size:19px}.two{grid-template-columns:1fr}.status #healthLabel{display:none}}
 </style>
 </head>
 <body>
-<header><h1>OMNIS</h1><span id="st">connecting…</span>
-<input id="tok" type="password" placeholder="API token (if required)" size="18"></header>
-<nav id="nav"></nav>
+<header><div><div class="logo">OMNIS</div><div class="sub">UNIFIED INTELLIGENCE · CONTROL PLANE</div></div><div class="spacer"></div><div class="status"><span id="healthDot" class="dot"></span><span id="healthLabel">Checking API</span></div><button class="ghost" id="refreshTop">↻ Refresh</button></header>
+<div class="layout"><aside><nav>
+<button class="active" data-view="overview"><span class="ico">◈</span>Overview</button>
+<button data-view="projects"><span class="ico">▦</span>Project inventory</button>
+<button data-view="assistant"><span class="ico">✳</span>AI workspace</button>
+<button data-view="governance"><span class="ico">⬡</span>COVENANT</button>
+<button data-view="internet"><span class="ico">◎</span>Internet & evidence</button>
+<button data-view="audit"><span class="ico">⌁</span>Audit & integrity</button>
+<button data-view="settings"><span class="ico">⚙</span>Connection</button>
+</nav><div style="margin:25px 8px 0"><div class="eyebrow">SYSTEM DESIGN</div><p class="hint">Real services only<br>Free local inference<br>Governed operations<br>Verifiable evidence</p></div></aside>
 <main>
-<section id="catalog"><p id="tot"></p><div class="grid" id="cards"></div></section>
-<section id="govern"><label>Action (JSON) – checked against the ten COVENANT commandments</label>
-<textarea id="g_in">{"mission":"PRIMARY_MISSION","auditable":true,"data_provenance":true,"harm":0,"intent":"neutral"}</textarea>
-<p><button onclick="call('/v1/govern',{action:JSON.parse(v('g_in'))},'g_out')">Evaluate</button></p><pre id="g_out"></pre></section>
-<section id="decide"><label>Context (JSON)</label><textarea id="d_in">{"risk_level": 8}</textarea>
-<div class="row"><button onclick="call('/v1/decide',{context:JSON.parse(v('d_in'))},'d_out')">Decide</button>
-<button onclick="get('/v1/decision/rules','d_out')">List rules</button></div><pre id="d_out"></pre></section>
-<section id="protocols"><div class="row"><select id="p_tone"><option>happy</option><option>relaxed</option><option>frustrated</option><option>anxious</option><option>confident</option><option>neutral</option></select>
-<button onclick="call('/v1/protocols/respond',{emotional_tone:v('p_tone')},'p_out')">Respond</button></div><pre id="p_out"></pre></section>
-<section id="stats"><div class="row">A conv <input id="ca" value="50" size="5"> / n <input id="na" value="1000" size="6">
-B conv <input id="cb" value="70" size="5"> / n <input id="nb" value="1000" size="6">
-<button onclick="call('/v1/stats/ab',{conv_a:+v('ca'),n_a:+v('na'),conv_b:+v('cb'),n_b:+v('nb')},'s_out')">Bayesian A/B</button></div><pre id="s_out"></pre></section>
-<section id="assistant"><label>Message (governed local Ollama chat – no paid inference API)</label>
-<p><button onclick="get('/v1/assistant/provider','a_out')">Model / runtime status</button></p>
-<textarea id="a_in">What can this platform do?</textarea><p><button onclick="call('/v1/assistant',{message:v('a_in')},'a_out')">Send</button></p><pre id="a_out">Provider metadata is available above. Inference runs on the configured self-hosted Ollama instance.</pre></section>
-<section id="research">
-<h2>Controlled internet source acquisition</h2>
-<p>Fetch real HTTPS sources into the evidence ledger. Only exact hosts in <code>OMNIS_SOURCE_ALLOWLIST</code> are accepted; redirects, query strings, fragments, non-public IPs, and responses over 2 MiB are rejected. A platform-signed fetch observation is recorded; this does not certify the publisher's claims or licence.</p>
-<label>HTTPS source URL</label><input id="src_uri" type="url" placeholder="https://docs.example.org/path" style="width:100%">
-<label>Declared licence / terms basis</label><input id="src_license" maxlength="256" value="unspecified" style="width:100%">
-<div class="row"><button onclick="call('/v1/source/fetch',{source_uri:v('src_uri'),license:v('src_license')},'src_out')">Fetch and attest source</button>
-<button onclick="get('/v1/source/attestation-key','src_out')">Read attestation key</button>
-<button onclick="get('/v1/evidence/verify','src_out')">Verify evidence chain</button></div>
-<pre id="src_out">Configure OMNIS_SOURCE_ALLOWLIST and OMNIS_PROVENANCE_PRIVATE_KEY_B64 on the server before acquisition is enabled.</pre>
-</section>
-<section id="audit"><p><button onclick="get('/v1/audit','au_out')">Refresh</button></p><pre id="au_out"></pre></section>
-<section id="tenant">
-  <div class="tenant-panel">
-    <h3>TENANT SESSION</h3>
-    <div class="row">
-      <div style="flex:2;min-width:220px"><label>Tenant API credential (kept in memory only)</label><input id="tenant_token" type="password" autocomplete="off" placeholder="omnis_live_…"></div>
-      <div style="flex:1;min-width:220px"><label>Tenant UUID</label><input id="tenant_id" autocomplete="off" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></div>
-      <div><label>&nbsp;</label><button id="tenant_connect">Connect</button><button id="tenant_disconnect">Disconnect</button></div>
-    </div>
-    <p id="tenant_status">Not connected. Tenant credentials are never saved by this console.</p>
-    <div id="tenant_identity"></div>
-  </div>
-  <div class="tenant-panel" id="tenant_admin_dashboard" hidden>
-    <div class="row" style="justify-content:space-between"><h3>ADMINISTRATION OVERVIEW</h3><button id="tenant_overview_refresh">Refresh overview</button></div>
-     <button id="tenant_integrity_verify">Verify evidence and audit integrity</button><pre id="tenant_integrity_status">Run a verification to inspect both tenant hash chains.</pre>
-    <div class="tenant-layout">
-      <div class="tenant-panel"><span class="tag">TENANT</span><h3 id="tenant_overview_name">—</h3><p id="tenant_overview_slug"></p><p id="tenant_overview_state"></p></div>
-      <div class="tenant-panel"><span class="tag">MEMBERS</span><h3 id="tenant_overview_members">—</h3><p id="tenant_overview_owners"></p></div>
-      <div class="tenant-panel"><span class="tag">CREDENTIALS</span><h3 id="tenant_overview_credentials">—</h3><p>Active credentials only; revoked and expired credentials are excluded from the active count.</p></div>
-    </div>
-    <h3>ONBOARDING CHECKLIST</h3><div id="tenant_onboarding_checklist" class="tenant-list"></div>
-  </div>
-  <div class="tenant-layout" id="tenant_admin_workspace" hidden>
-    <div class="tenant-panel"><h3>MEMBERSHIP ADMINISTRATION</h3>
-      <button id="tenant_members_refresh">Refresh members</button><div id="tenant_members" class="tenant-list"></div>
-      <div id="tenant_member_editor" hidden><label>Invite or reactivate by email</label><input id="tenant_member_email" type="email" autocomplete="off" placeholder="person@example.com">
-        <label>Display name</label><input id="tenant_member_name" autocomplete="off" placeholder="Full name">
-        <label>Role</label><select id="tenant_member_role"><option value="reader">Reader</option><option value="analyst">Analyst</option><option value="operator">Operator</option><option value="admin">Admin</option><option value="owner">Owner</option></select>
-        <button id="tenant_member_add">Add member</button></div></div>
-    <div class="tenant-panel"><h3>CREDENTIAL LIFECYCLE</h3><button id="tenant_credentials_refresh">Refresh credentials</button>
-      <div id="tenant_credentials" class="tenant-list"></div><div id="tenant_credential_editor" hidden>
-        <label>Issue credential to active member</label><select id="tenant_credential_member"></select>
-        <label>Credential label</label><input id="tenant_credential_label" value="console-issued" maxlength="100">
-        <label>Expires in days (1–365)</label><input id="tenant_credential_days" type="number" min="1" max="365" value="90">
-        <button id="tenant_credential_issue">Issue credential</button><pre id="tenant_credential_once" hidden></pre></div>
-      <p class="tag">Raw tokens are displayed once only. Copy to a secret manager; they cannot be retrieved later.</p></div>
-  </div>
-  <div class="tenant-layout">
-    <div class="tenant-panel"><h3>USAGE · CURRENT MONTH</h3><button id="tenant_usage_refresh">Refresh usage</button><pre id="tenant_usage">Connect to load tenant usage.</pre></div>
-    <div class="tenant-panel"><h3>TENANT AUDIT</h3><button id="tenant_audit_refresh">Refresh audit</button><button id="tenant_audit_verify">Verify chain</button><pre id="tenant_audit">Connect with audit:read permission.</pre></div>
-    <div class="tenant-panel"><h3>DECISION RULES</h3><button id="tenant_rules_refresh">Refresh rules</button><div id="tenant_rules" class="tenant-list"></div>
-      <div id="tenant_rule_editor" hidden><label>New rule (JSON)</label><textarea id="tenant_rule_json">{"name":"High risk review","field":"risk_level","op":"gte","value":8,"action":"require_review","priority":100}</textarea><button id="tenant_rule_create">Create rule</button></div>
-    </div>
-    <div class="tenant-panel"><h3>TENANT EVIDENCE</h3><button id="tenant_evidence_refresh">List records</button><button id="tenant_evidence_verify">Verify ledger</button><pre id="tenant_evidence">Connect with evidence:read permission.</pre></div>
-    <div class="tenant-panel"><h3>GOVERNED OPERATIONS</h3><label>Decision context (JSON)</label><textarea id="tenant_decision_context">{"risk_level":8}</textarea><button id="tenant_decide">Run tenant decision</button>
-      <label>AEON emotional tone</label><select id="tenant_tone"><option>neutral</option><option>happy</option><option>relaxed</option><option>frustrated</option><option>anxious</option><option>confident</option></select><button id="tenant_protocol">Run AEON response</button><pre id="tenant_operations">Requires governance:execute.</pre></div>
-  </div>
-  <div class="tenant-layout">
-    <div class="tenant-panel"><h3>ASSISTANT CONVERSATIONS</h3><div class="row"><input id="tenant_conversation_title" placeholder="New conversation title"><button id="tenant_conversation_create">New</button></div><div id="tenant_conversations" class="tenant-list"></div></div>
-    <div class="tenant-panel" style="grid-column:span 2">
-      <h3 id="tenant_chat_title">TENANT ASSISTANT · SELF-HOSTED OLLAMA</h3><div id="tenant_messages"></div>
-      <label>Message</label><textarea id="tenant_chat" placeholder="Message the tenant assistant…"></textarea>
-      <button id="tenant_send">Send message</button><pre id="tenant_chat_status"></pre>
-    </div>
-  </div>
-</section>
-</main>
+<section id="overview" class="view active">
+<div class="eyebrow">OPERATIONS / LIVE SYSTEM</div><h1 class="heading">One platform.<br>Every capability.</h1><p class="lead">A unified cockpit for the OMNIS platform: inspect real project inventory, run governed decisions, work with a self-hosted free model, acquire approved internet sources, and verify the evidence trail.</p>
+<div class="metrics"><div class="metric"><div class="label">API STATUS</div><div class="value" id="mHealth">—</div><div class="hint" id="mVersion">Not yet checked</div></div><div class="metric"><div class="label">PROJECTS</div><div class="value" id="mProjects">—</div><div class="hint">Live catalogue result</div></div><div class="metric"><div class="label">SOURCE FILES</div><div class="value" id="mFiles">—</div><div class="hint">Catalogued file count</div></div><div class="metric"><div class="label">LOCAL MODEL</div><div class="value" id="mModel">—</div><div class="hint" id="mModelHint">Runtime not checked</div></div></div>
+<div class="grid">
+<div class="panel"><h2>Platform readiness</h2><p>Live health endpoint and configured provider metadata. Readiness does not imply the model is currently reachable.</p><div id="healthOut" class="output empty">Checking actual API state…</div></div>
+<div class="panel"><h2>Quick actions</h2><p>Run capabilities against the connected OMNIS API.</p><div class="actions"><button class="primary" data-go="assistant">Open AI workspace</button><button data-go="projects">Inspect catalog</button><button data-go="internet">Acquire a source</button><button data-go="audit">Verify integrity</button></div></div>
+<div class="panel full"><h2>Architecture at a glance</h2><div class="row"><span class="badge">COVENANT governance</span><span class="badge">AEON protocols</span><span class="badge">Ollama / free inference</span><span class="badge">HTTPS allowlist</span><span class="badge">SQLite / PostgreSQL</span><span class="badge">Append-only evidence</span></div><p>Capabilities are surfaced only where the backend has an implemented route. Unconfigured integrations remain unavailable; this interface does not generate sample records or synthetic health values.</p></div>
+</div></section>
+<section id="projects" class="view"><div class="eyebrow">DISCOVERY / CATALOG</div><h1 class="heading">Project inventory</h1><p class="lead">Live project catalogue and repository analysis exposed by OMNIS. Search the returned inventory locally without inventing project records.</p><div class="panel full"><div class="row"><input class="grow" id="projectSearch" placeholder="Filter returned projects by path, language or summary"><button class="primary" id="loadProjects">Load live catalog</button></div><div id="projectSummary" class="hint" style="margin-top:12px">No catalog fetched yet.</div><div id="projectTable" style="overflow:auto;margin-top:10px"></div></div></section>
+<section id="assistant" class="view"><div class="eyebrow">INTELLIGENCE / SELF-HOSTED</div><h1 class="heading">AI workspace</h1><p class="lead">Converse with the configured local model. No paid hosted inference API is used. The model must already be installed and reachable by the OMNIS server.</p><div class="grid"><div class="panel full"><div class="row"><h2 style="margin-right:auto">Inference runtime</h2><button id="modelStatus">Check runtime</button><span id="modelBadge" class="badge warn">Not checked</span></div><div id="modelOut" class="output empty">No runtime status fetched.</div></div><div class="panel full"><div id="chatLog" class="chat" aria-live="polite"><div class="bubble system">Conversation exists only in this browser tab and is not persisted by this console.</div></div><label for="chatInput">Message</label><textarea id="chatInput" placeholder="Ask OMNIS to explain a system, review a design, or help with engineering…"></textarea><div class="actions"><button id="clearChat" class="ghost">Clear conversation</button><button id="sendChat" class="primary">Send to local model</button></div><div id="chatStatus" class="hint" role="status"></div></div></div></section>
+<section id="governance" class="view"><div class="eyebrow">POLICY / DECISION ENGINE</div><h1 class="heading">COVENANT</h1><p class="lead">Evaluate a real action through OMNIS policy checks. Governance decisions are audited by the API; the assistant cannot silently bypass this route.</p><div class="grid"><div class="panel"><h2>Governance evaluation</h2><label>Action attributes (JSON)</label><textarea id="govInput">{"mission":"PRIMARY_MISSION","auditable":true,"data_provenance":true,"harm":0,"intent":"neutral"}</textarea><button id="govRun" class="primary">Evaluate action</button><pre id="govOut" class="output empty">No policy evaluation run.</pre></div><div class="panel"><h2>Decision engine</h2><label>Decision context (JSON)</label><textarea id="decisionInput">{"risk_level":8}</textarea><button id="decisionRun" class="primary">Evaluate decision</button><pre id="decisionOut" class="output empty">No decision run.</pre></div><div class="panel full"><h2>Adaptive protocol</h2><div class="row"><select id="tone" class="grow"><option>neutral</option><option>happy</option><option>relaxed</option><option>frustrated</option><option>anxious</option><option>confident</option></select><button id="protocolRun" class="primary">Run AEON response</button></div><pre id="protocolOut" class="output empty">No protocol run.</pre></div></div></section>
+<section id="internet" class="view"><div class="eyebrow">EXTERNAL DATA / PROVENANCE</div><h1 class="heading">Internet & evidence</h1><p class="lead">Acquire a real HTTPS source through OMNIS's restrictive outbound connector. Every accepted fetch is hashed and signed into the evidence ledger.</p><div class="notice">Network access is intentionally constrained: exact server allowlist hostnames, HTTPS on port 443, public DNS addresses, no redirects, no URL credentials/query/fragment, and a 2 MiB response cap. A fetch attestation records what the configured fetcher observed; it does not prove that publisher claims or licence assertions are true.</div><div class="grid"><div class="panel full"><label>Source URL</label><input id="sourceUrl" type="url" placeholder="https://docs.example.org/research/paper"><div class="two"><div><label>Declared licence / terms basis</label><input id="sourceLicense" value="unspecified" maxlength="256"></div><div><label>Acquisition status</label><div id="sourceReady" class="output empty">Check server-side allowlist and signing key.</div></div></div><div class="actions"><button id="sourceFetch" class="primary">Fetch & attest source</button><button id="sourceKey">Read public attestation key</button></div><pre id="sourceOut" class="output empty">No source has been acquired in this session.</pre></div></div></section>
+<section id="audit" class="view"><div class="eyebrow">TRUST / INTEGRITY</div><h1 class="heading">Audit & integrity</h1><p class="lead">Inspect the live audit chain and append-only evidence ledger. Cryptographic chain validity proves integrity of stored sequence, not truth of source claims.</p><div class="grid"><div class="panel"><h2>Evidence ledger</h2><div class="actions"><button id="evidenceList">List records</button><button id="evidenceVerify" class="primary">Verify chain</button></div><pre id="evidenceOut" class="output empty">No integrity check run.</pre></div><div class="panel"><h2>API audit log</h2><button id="auditRefresh" class="primary">Load audit history</button><pre id="auditOut" class="output empty">No audit query run.</pre></div></div></section>
+<section id="settings" class="view"><div class="eyebrow">SESSION / CONFIGURATION</div><h1 class="heading">Connection settings</h1><p class="lead">Configure the OMNIS API endpoint and bearer credential. Values are held in memory only and are cleared when the page is reloaded or disconnected.</p><div class="grid"><div class="panel"><h2>API endpoint</h2><label>Base URL (same-origin is the secure default)</label><input id="baseUrl" type="url" placeholder="https://omnis.example.com"><p class="hint">Leave blank to use the current origin. For a remote UI, enable CORS on the server only for your exact UI origin.</p><label>Global API token</label><input id="apiToken" type="password" autocomplete="off" placeholder="OMNIS_API_TOKEN"><div class="actions"><button id="testConnection" class="primary">Test connection</button><button id="disconnect" class="danger">Disconnect & clear</button></div><div id="connectionOut" class="output empty">Not connected yet.</div></div><div class="panel"><h2>Privacy and runtime policy</h2><p>• Tokens are not written to localStorage, cookies or URLs.</p><p>• Chat is held in tab memory and is not stored by the console.</p><p>• No API key or provider credential is sent to the browser other than the bearer token used to access the protected OMNIS endpoints.</p><p>• Free inference uses the configured self-hosted Ollama runtime; this console does not install models or provision compute.</p><p>• Internet acquisition is server-side, allowlisted, bounded and evidence-attested.</p></div></div></section>
+<footer>OMNIS CONTROL PLANE · LIVE DATA ONLY · UNAVAILABLE MEANS UNAVAILABLE</footer></main></div>
 <script>
-const $=id=>document.getElementById(id),v=id=>$(id).value;
-const tabs=['catalog','govern','decide','protocols','stats','assistant','research','audit','tenant'];
-$('nav').innerHTML=tabs.map(t=>`<button data-t="${t}">${t}</button>`).join('');
-$('nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tabs.forEach(x=>{$(x).classList.toggle('on',x===t)});
- [...$('nav').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t==='catalog')loadCatalog();if(t==='tenant'&&tenantSession)refreshTenantWorkspace()};
-const hdr=()=>({'Content-Type':'application/json',...(v('tok')?{Authorization:'Bearer '+v('tok')}:{})});
-async function show(r,out){const t=await r.text();let j;try{j=JSON.stringify(JSON.parse(t),null,2)}catch{j=t}
- $(out).textContent=r.status+' '+(r.ok?'OK':'ERROR')+'\n'+j;$(out).className=r.ok?'ok':'bad'}
-const call=async(p,b,o)=>{try{show(await fetch(p,{method:'POST',headers:hdr(),body:JSON.stringify(b)}),o)}catch(e){$(o).textContent=e}};
-const get=async(p,o)=>show(await fetch(p,{headers:hdr()}),o);
-const kb=n=>n>1e6?(n/1e6).toFixed(1)+' MB':(n/1e3).toFixed(0)+' KB';
-async function loadCatalog(){const r=await fetch('/v1/catalog',{headers:hdr()});if(!r.ok){$('tot').textContent='catalog: HTTP '+r.status;return}
- const d=await r.json(),t=d.totals;$('tot').textContent=`${d.projects.length} projects · ${t.files} files · ${kb(t.bytes)} · ${t['loc:Python']||0} Python / ${t['loc:TypeScript']||0} TypeScript lines`;
- $('cards').innerHTML=d.projects.map(p=>`<div class="card"><b>${p.path.split('/').pop()}</b><br><span style="color:var(--mute)">${p.summary}</span><br>
- ${Object.entries(p.languages||{}).slice(0,3).map(([k,n])=>`<span class="tag">${k} ${n}</span>`).join('')}
- <br><small>${(p.platform_features||[]).map(f=>`<span class="tag">${f}</span>`).join('')}</small></div>`).join('')}
-
-let tenantSession=null, selectedTenantConversation=null, tenantRulesCache=[], tenantMembersCache=[];
-const tenantEl=id=>$('tenant_'+id);
-const tenantHeaders=()=>({
-  Authorization:'Bearer '+(tenantSession?.token||''),
-  'X-OMNIS-Tenant':tenantSession?.tenant||'',
-  'Content-Type':'application/json'
-});
-async function tenantRequest(path,method='GET',body){
-  if(!tenantSession)throw new Error('Connect a tenant credential first');
-  const r=await fetch(path,{method,headers:tenantHeaders(),...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const raw=await r.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw}}
-  if(!r.ok)throw new Error('HTTP '+r.status+': '+(data.detail||raw||r.statusText));
-  return data;
-}
-function tenantStatus(message,bad=false){tenantEl('status').textContent=message;tenantEl('status').className=bad?'bad':'ok'}
-function tenantPre(id,value){tenantEl(id).textContent=typeof value==='string'?value:JSON.stringify(value,null,2)}
-function tenantNode(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=String(txt);return n}
-async function connectTenant(){
-  const token=tenantEl('token').value.trim(),tenant=tenantEl('id').value.trim();
-  if(!token||!tenant){tenantStatus('Both tenant credential and tenant UUID are required.',true);return}
-  tenantSession={token,tenant,permissions:[]};selectedTenantConversation=null;
-  try{
-    const me=await tenantRequest('/v1/identity/me');
-    tenantSession.permissions=me.permissions||[];tenantSession.role=me.role;tenantEl('member_role').querySelector('option[value="owner"]').hidden=me.role!=='owner';
-    tenantEl('identity').textContent=me.display_name+' · '+me.email+' · '+me.role+' · '+me.tenant_id;
-    tenantStatus('Authenticated · '+me.permissions.join(', '));
-    await refreshTenantWorkspace();
-  }catch(e){tenantSession=null;tenantEl('identity').textContent='';tenantStatus(e.message,true)}
-}
-function disconnectTenant(){
-  tenantSession=null;selectedTenantConversation=null;
-  tenantEl('token').value='';tenantEl('id').value='';tenantEl('identity').textContent='';tenantEl('credential_once').textContent='';tenantEl('credential_once').hidden=true;
-  tenantEl('conversations').replaceChildren();tenantEl('messages').replaceChildren();
-  tenantEl('members').replaceChildren();tenantEl('credentials').replaceChildren();
-  tenantEl('admin_dashboard').hidden=true;tenantEl('admin_workspace').hidden=true;tenantEl('member_editor').hidden=true;tenantEl('credential_editor').hidden=true;
-  ['usage','audit','evidence','integrity_status','operations','chat_status','credential_once'].forEach(id=>{tenantEl(id).textContent='';});
-  tenantEl('credential_once').hidden=true;tenantEl('rules').replaceChildren();
-  tenantStatus('Disconnected. Tenant credentials and displayed tenant data cleared from this page session.');
-}
-async function refreshTenantWorkspace(){
-  if(!tenantSession)return;
-  await Promise.allSettled([loadTenantUsage(),loadTenantAudit(),loadTenantRules(),loadTenantConversations(),loadTenantEvidence()]);
-  const canMembers=tenantSession.permissions.includes('members:manage');
-  const canCredentials=tenantSession.permissions.includes('credentials:manage');
-  tenantEl('admin_workspace').hidden=!canMembers&&!canCredentials;
-  tenantEl('member_editor').hidden=!canMembers;
-  tenantEl('credential_editor').hidden=!canCredentials;
-  if(canMembers)await loadTenantMembers();
-  if(canCredentials)await loadTenantCredentials();
-  const canAdmin=tenantSession.permissions.includes('tenant:manage');
-  tenantEl('admin_dashboard').hidden=!canAdmin;
-  if(canAdmin)await loadTenantAdminOverview();
-}
-async function loadTenantAdminOverview(){
-  try{
-    const data=await tenantRequest('/v1/tenant/admin/overview'),o=data.overview;
-    tenantEl('overview_name').textContent=o.display_name;
-    tenantEl('overview_slug').textContent='Slug: '+o.slug+' · Created: '+o.created_at;
-    tenantEl('overview_state').textContent='Status: '+o.status;
-    tenantEl('overview_members').textContent=o.active_member_count+' active / '+o.member_count+' total';
-    tenantEl('overview_owners').textContent=o.active_owner_count+' active owner(s)';
-    tenantEl('overview_credentials').textContent=o.active_credential_count+' active / '+o.credential_count+' total';
-    const steps=[
-      ['Tenant active',o.status==='active','Tenant status must be active before members can authenticate.'],
-      ['Owner access protected',o.active_owner_count>0,'Keep at least one active owner; the API prevents removal of the last active owner.'],
-      ['Team membership established',o.active_member_count>1,'Add team members with the minimum role they need.'],
-      ['Tenant credential issued',o.active_credential_count>0,'Issue a time-limited credential to each active member and store it in a secret manager.'],
-      ['Credential hygiene',true,'Review expiry and revoke credentials immediately when access is no longer required.']
-    ];
-    const host=tenantEl('onboarding_checklist');host.replaceChildren();
-    for(const [label,done,detail] of steps){const row=tenantNode('div','tenant-message');row.append(tenantNode('strong',done?'ok':'', (done?'✓ ':'○ ')+label));row.append(tenantNode('small','',detail));host.append(row)}
-  }catch(e){tenantStatus('Administration overview: '+e.message,true)}
-}
-async function loadTenantMembers(){
-  const host=tenantEl('members');host.replaceChildren();
-  try{
-    const data=await tenantRequest('/v1/tenant/members');tenantMembersCache=data.members||[];
-    const memberSelect=tenantEl('credential_member');memberSelect.replaceChildren();
-    for(const member of tenantMembersCache){
-      if(member.membership_status==='active'&&member.principal_status==='active'){const option=document.createElement('option');option.value=member.principal_id;option.textContent=member.email+' · '+member.role;memberSelect.append(option)}
-      const row=tenantNode('div','tenant-message');
-      row.append(tenantNode('strong','',member.display_name+' · '+member.email));
-      row.append(tenantNode('small','',member.principal_id+' · '+member.membership_status));
-      const role=document.createElement('select');
-      ['reader','analyst','operator','admin',...(tenantSession.role==='owner'?['owner']:[])].forEach(value=>{const opt=document.createElement('option');opt.value=value;opt.textContent=value;role.append(opt)});role.value=member.role;
-      const status=document.createElement('select');['active','suspended'].forEach(value=>{const opt=document.createElement('option');opt.value=value;opt.textContent=value;status.append(opt)});status.value=member.membership_status;
-      const save=tenantNode('button','','Save');save.type='button';
-      save.addEventListener('click',async()=>{try{await tenantRequest('/v1/tenant/members/'+encodeURIComponent(member.principal_id),'PATCH',{role:role.value,status:status.value});tenantStatus('Membership updated.');await loadTenantMembers();await loadTenantCredentials()}catch(e){tenantStatus(e.message,true)}});
-      if(member.role==='owner'&&tenantSession.role!=='owner'){role.disabled=true;status.disabled=true;save.disabled=true;}
-      row.append(role,status,save);host.append(row);
-    }
-    if(!tenantMembersCache.length)host.append(tenantNode('span','','No members found.'));
-  }catch(e){host.append(tenantNode('span','bad',e.message))}
-}
-async function addTenantMember(){
-  try{const body={email:tenantEl('member_email').value.trim(),display_name:tenantEl('member_name').value.trim(),role:tenantEl('member_role').value};
-    await tenantRequest('/v1/tenant/members','POST',body);tenantEl('member_email').value='';tenantEl('member_name').value='';
-    tenantStatus('Member added or reactivated. Issue a new credential separately.');await loadTenantMembers();
-  }catch(e){tenantStatus(e.message,true)}
-}
-async function loadTenantCredentials(){
-  const host=tenantEl('credentials');host.replaceChildren();
-  try{const data=await tenantRequest('/v1/tenant/credentials');
-    for(const credential of (data.credentials||[])){
-      const row=tenantNode('div','tenant-message');
-      row.append(tenantNode('strong','',credential.label+' · '+credential.email));
-      row.append(tenantNode('small','',credential.credential_id+' · created '+credential.created_at+' · expires '+credential.expires_at+' · '+(credential.revoked_at?'revoked':'active')));
-      if(!credential.revoked_at){const revoke=tenantNode('button','','Revoke');revoke.type='button';
-        revoke.addEventListener('click',async()=>{if(!confirm('Revoke this credential immediately?'))return;try{await tenantRequest('/v1/tenant/credentials/'+encodeURIComponent(credential.credential_id),'DELETE');tenantStatus('Credential revoked.');await loadTenantCredentials()}catch(e){tenantStatus(e.message,true)}});row.append(revoke)}
-      host.append(row);
-    }
-    if(!(data.credentials||[]).length)host.append(tenantNode('span','','No credentials issued.'));
-  }catch(e){host.append(tenantNode('span','bad',e.message))}
-}
-async function issueTenantCredential(){
-  try{const principal_id=tenantEl('credential_member').value;if(!principal_id)throw new Error('Select an active member first.');
-    const expires_in_days=Number(tenantEl('credential_days').value);
-    const data=await tenantRequest('/v1/tenant/credentials','POST',{principal_id,label:tenantEl('credential_label').value.trim(),expires_in_days});
-    tenantEl('credential_once').hidden=false;tenantPre('credential_once','COPY THIS TOKEN NOW — IT WILL NOT BE SHOWN AGAIN\n'+data.api_token_once+'\nCredential ID: '+data.credential_id+'\nExpires: '+data.expires_at);
-    tenantStatus('Credential issued. Store the token securely before closing this page.');await loadTenantCredentials();
-  }catch(e){tenantStatus(e.message,true)}
-}
-async function loadTenantUsage(){try{tenantPre('usage',await tenantRequest('/v1/tenant/usage'))}catch(e){tenantPre('usage',e.message)}}
-async function loadTenantAudit(){try{tenantPre('audit',await tenantRequest('/v1/tenant/audit'))}catch(e){tenantPre('audit',e.message)}}
-async function verifyTenantAudit(){try{tenantPre('audit',await tenantRequest('/v1/tenant/audit/verify'))}catch(e){tenantPre('audit',e.message)}}
-async function loadTenantEvidence(){try{tenantPre('evidence',await tenantRequest('/v1/tenant/evidence'))}catch(e){tenantPre('evidence',e.message)}}
-async function verifyTenantEvidence(){try{tenantPre('evidence',await tenantRequest('/v1/tenant/evidence/verify'))}catch(e){tenantPre('evidence',e.message)}}
-async function verifyTenantIntegrity(){
-  if(!tenantSession||!tenantSession.permissions.includes('tenant:manage')||
-     !tenantSession.permissions.includes('evidence:read')||!tenantSession.permissions.includes('audit:read')){
-    tenantPre('integrity_status','Owner permissions are required for the combined integrity check.');
-    return;
-  }
-  tenantPre('integrity_status','Verifying tenant evidence and audit chains…');
-  const checks=await Promise.allSettled([
-    tenantRequest('/v1/tenant/evidence/verify'),
-    tenantRequest('/v1/tenant/audit/verify')
-  ]);
-  const describe=(name,result)=>{
-    if(result.status==='rejected')return name+': UNAVAILABLE · '+result.reason.message;
-    const value=result.value||{};
-    if(value.valid===true)return name+': VALID · '+value.checked+' records checked';
-    if(value.reason==='storage_error'||value.reason==='verification_timeout')return name+': UNAVAILABLE · '+value.reason+' ('+(value.checked||0)+' checked)';
-    return name+': INVALID · '+(value.reason||'integrity verification failed')+' ('+(value.checked||0)+' checked)';
-  };
-  tenantPre('integrity_status','Verification time: '+new Date().toISOString()+'\n'+
-    describe('Evidence ledger',checks[0])+'\n'+describe('Audit chain',checks[1]));
-}
-async function runTenantDecision(){try{const context=JSON.parse(tenantEl('decision_context').value);tenantPre('operations',await tenantRequest('/v1/tenant/decide','POST',{context,attributes:{}}))}catch(e){tenantPre('operations',e.message)}}
-async function runTenantProtocol(){try{tenantPre('operations',await tenantRequest('/v1/tenant/protocols/respond','POST',{emotional_tone:tenantEl('tone').value,attributes:{}}))}catch(e){tenantPre('operations',e.message)}}
-async function loadTenantRules(){
-  const host=tenantEl('rules');host.replaceChildren();
-  try{
-    const data=await tenantRequest('/v1/tenant/decision-rules');tenantRulesCache=data.rules||[];
-    tenantEl('rule_editor').hidden=!tenantSession.permissions.includes('decision_rules:manage');
-    if(!tenantRulesCache.length){host.append(tenantNode('span','', 'No tenant rules configured.'));return}
-    for(const rule of tenantRulesCache){
-      const line=tenantNode('div','tenant-message',rule.name+' · '+rule.field+' '+rule.op+' '+JSON.stringify(rule.value)+' → '+rule.action);
-      line.append(tenantNode('small','', 'Priority '+rule.priority+' · '+(rule.enabled?'enabled':'disabled')));
-      if(tenantSession.permissions.includes('decision_rules:manage')){
-        const del=tenantNode('button','','Delete');del.type='button';del.addEventListener('click',async()=>{try{await tenantRequest('/v1/tenant/decision-rules/'+encodeURIComponent(rule.rule_id),'DELETE');await loadTenantRules()}catch(e){tenantStatus(e.message,true)}});
-        line.append(del);
-      }
-      host.append(line);
-    }
-  }catch(e){host.append(tenantNode('span','bad',e.message))}
-}
-async function createTenantRule(){
-  try{const body=JSON.parse(tenantEl('rule_json').value);await tenantRequest('/v1/tenant/decision-rules','POST',body);await loadTenantRules();tenantStatus('Decision rule created.')}
-  catch(e){tenantStatus(e.message,true)}
-}
-async function loadTenantConversations(){
-  const host=tenantEl('conversations');host.replaceChildren();
-  try{
-    const data=await tenantRequest('/v1/tenant/assistant/conversations');
-    for(const item of (data.conversations||[])){
-      const b=tenantNode('button',item.conversation_id===selectedTenantConversation?'selected':'',item.title+' · '+item.message_count+' messages');
-      b.type='button';b.addEventListener('click',()=>selectTenantConversation(item.conversation_id));host.append(b);
-    }
-    if(!data.conversations?.length)host.append(tenantNode('span','','No conversations yet.'));
-  }catch(e){host.append(tenantNode('span','bad',e.message))}
-}
-async function selectTenantConversation(id){
-  selectedTenantConversation=id;await loadTenantConversations();
-  try{
-    const data=await tenantRequest('/v1/tenant/assistant/conversations/'+encodeURIComponent(id));
-    tenantEl('chat_title').textContent=data.conversation.title;
-    const host=tenantEl('messages');host.replaceChildren();
-    for(const msg of (data.messages||[]))host.append(tenantNode('div','tenant-message '+msg.role,msg.role.toUpperCase()+'\n'+msg.content));
-    host.scrollTop=host.scrollHeight;
-  }catch(e){tenantPre('chat_status',e.message)}
-}
-async function createTenantConversation(){
-  try{
-    const title=tenantEl('conversation_title').value.trim()||'New conversation';
-    const data=await tenantRequest('/v1/tenant/assistant/conversations','POST',{title});
-    tenantEl('conversation_title').value='';
-    await loadTenantConversations();await selectTenantConversation(data.conversation.conversation_id);
-    tenantStatus('Conversation created.');
-  }catch(e){tenantStatus(e.message,true)}
-}
-async function sendTenantMessage(){
-  if(!selectedTenantConversation){tenantStatus('Create or select a conversation first.',true);return}
-  const message=tenantEl('chat').value.trim();if(!message)return;
-  tenantEl('chat').value='';tenantEl('send').disabled=true;tenantPre('chat_status','Sending…');
-  try{
-    const data=await tenantRequest('/v1/tenant/assistant/conversations/'+encodeURIComponent(selectedTenantConversation)+'/messages','POST',{message});
-    await selectTenantConversation(selectedTenantConversation);tenantPre('chat_status','Reply received.');
-    await Promise.allSettled([loadTenantUsage(),loadTenantAudit(),loadTenantConversations()]);
-  }catch(e){tenantPre('chat_status',e.message);tenantEl('chat').value=message}
-  finally{tenantEl('send').disabled=false}
-}
-tenantEl('overview_refresh').addEventListener('click',loadTenantAdminOverview);
-tenantEl('integrity_verify').addEventListener('click',verifyTenantIntegrity);
-tenantEl('members_refresh').addEventListener('click',loadTenantMembers);
-tenantEl('member_add').addEventListener('click',addTenantMember);
-tenantEl('credentials_refresh').addEventListener('click',loadTenantCredentials);
-tenantEl('credential_issue').addEventListener('click',issueTenantCredential);
-tenantEl('connect').addEventListener('click',connectTenant);
-tenantEl('disconnect').addEventListener('click',disconnectTenant);
-tenantEl('usage_refresh').addEventListener('click',loadTenantUsage);
-tenantEl('audit_refresh').addEventListener('click',loadTenantAudit);
-tenantEl('audit_verify').addEventListener('click',verifyTenantAudit);
-tenantEl('rules_refresh').addEventListener('click',loadTenantRules);
-tenantEl('evidence_refresh').addEventListener('click',loadTenantEvidence);
-tenantEl('evidence_verify').addEventListener('click',verifyTenantEvidence);
-tenantEl('decide').addEventListener('click',runTenantDecision);
-tenantEl('protocol').addEventListener('click',runTenantProtocol);
-tenantEl('rule_create').addEventListener('click',createTenantRule);
-tenantEl('conversation_create').addEventListener('click',createTenantConversation);
-tenantEl('send').addEventListener('click',sendTenantMessage);
-tenantEl('chat').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendTenantMessage()}});
-
-fetch('/health').then(async r=>{const h=await r.json();const healthy=r.ok&&h.status==='ok';const evidenceValid=Boolean(h.evidence_ledger&&h.evidence_ledger.valid);$('st').textContent=`v${h.version} · ${healthy?'healthy':'DEGRADED'} · audit chain ${h.audit_chain_valid?'valid':'BROKEN'} · evidence ledger ${evidenceValid?'valid':'BROKEN'} · assistant ${h.assistant_configured?'ready':'not configured'}`;$('st').className=healthy?'ok':'bad'}).catch(()=>{$('st').textContent='health status unavailable';$('st').className='bad'});
-tabs.forEach(x=>$(x).classList.remove('on'));$('catalog').classList.add('on');$('nav').children[0].classList.add('on');loadCatalog();
+(()=>{'use strict';
+const $=id=>document.getElementById(id),state={base:location.origin,token:'',catalog:null,chat:[],busy:false};
+const base=()=>state.base.replace(/\/+$/,'');const url=path=>base()+path;
+function show(id,value,kind=''){const el=$(id);if(!el)return;el.textContent=typeof value==='string'?value:JSON.stringify(value,null,2);el.classList.remove('empty','success','error');if(kind)el.classList.add(kind)}
+function busy(id,on,label){const b=$(id);if(!b)return;if(on){b.dataset.label=b.textContent;b.disabled=true;b.textContent=label}else{b.disabled=false;b.textContent=b.dataset.label||b.textContent}}
+async function req(path,{method='GET',body,auth=true,timeout=15000}={}){const c=new AbortController(),t=setTimeout(()=>c.abort(),timeout);try{const h={'Accept':'application/json'};if(body!==undefined)h['Content-Type']='application/json';if(auth&&state.token)h.Authorization='Bearer '+state.token;const r=await fetch(url(path),{method,headers:h,body:body===undefined?undefined:JSON.stringify(body),signal:c.signal,credentials:'omit',redirect:'error',cache:'no-store'});const raw=await r.text();let d;try{d=raw?JSON.parse(raw):{}}catch{d={detail:raw.slice(0,2000)}}if(!r.ok){const e=new Error((typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d)).slice(0,1000));e.status=r.status;throw e}return d}finally{clearTimeout(t)}}
+function error(e){return (e.name==='AbortError'?'Request timed out':e.message||String(e))+(e.status?' (HTTP '+e.status+')':'')}
+function go(id){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===id));if(id==='projects'&&!state.catalog)loadCatalog();if(id==='overview')refreshHealth()}
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>go(b.dataset.view)));document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
+async function refreshHealth(){const dot=$('healthDot'),label=$('healthLabel');dot.className='dot';label.textContent='Checking API';try{const h=await req('/health',{auth:false,timeout:6000});dot.className='dot '+(h.status==='ok'?'good':'bad');label.textContent='API '+h.status;$('mHealth').textContent=h.status.toUpperCase();$('mVersion').textContent='OMNIS '+(h.version||'version unknown');show('healthOut',h,h.status==='ok'?'success':'error')}catch(e){dot.className='dot bad';label.textContent='API unavailable';$('mHealth').textContent='OFFLINE';$('mVersion').textContent='Connection not established';show('healthOut',error(e),'error')}
+try{const p=await req('/v1/assistant/provider');$('mModel').textContent=p.model||'—';$('mModelHint').textContent='Configured · '+p.provider;show('modelOut',p);$('modelBadge').textContent=p.status||'Configured';$('modelBadge').className='badge good'}catch(e){$('mModel').textContent='—';$('mModelHint').textContent='Provider metadata unavailable';show('modelOut',error(e),'error');$('modelBadge').textContent='Unavailable';$('modelBadge').className='badge bad'}}
+async function loadCatalog(){busy('loadProjects',true,'Loading…');try{state.catalog=await req('/v1/catalog');renderCatalog();$('mProjects').textContent=state.catalog.projects?.length??'—';$('mFiles').textContent=state.catalog.totals?.files??'—'}catch(e){show('projectSummary','Catalog unavailable: '+error(e),'error');$('projectTable').replaceChildren()}finally{busy('loadProjects',false)}}
+function renderCatalog(){if(!state.catalog)return;const q=$('projectSearch').value.trim().toLowerCase(),all=state.catalog.projects||[],list=all.filter(p=>[p.path,p.summary,...Object.keys(p.languages||{})].join(' ').toLowerCase().includes(q));$('projectSummary').textContent=list.length+' / '+all.length+' projects returned by live API · '+JSON.stringify(state.catalog.totals||{});const table=document.createElement('table'),head=document.createElement('thead'),tr=document.createElement('tr');['Project path','Summary','Languages','Capabilities'].forEach(s=>{const th=document.createElement('th');th.textContent=s;tr.append(th)});head.append(tr);table.append(head);const body=document.createElement('tbody');list.forEach(p=>{const row=document.createElement('tr');[p.path,p.summary,Object.entries(p.languages||{}).map(([k,n])=>k+' '+n).join(', '),(p.platform_features||[]).join(', ')].forEach(s=>{const td=document.createElement('td');td.textContent=s||'—';row.append(td)});body.append(row)});table.append(body);$('projectTable').replaceChildren(table)}
+$('loadProjects').addEventListener('click',loadCatalog);$('projectSearch').addEventListener('input',renderCatalog);$('refreshTop').addEventListener('click',()=>{refreshHealth();if(state.catalog)loadCatalog()});
+$('testConnection').addEventListener('click',async()=>{state.base=$('baseUrl').value.trim();state.token=$('apiToken').value;busy('testConnection',true,'Testing…');await refreshHealth();show('connectionOut','Connection tested. Review the live API and provider status above.','success');busy('testConnection',false)});
+$('disconnect').addEventListener('click',()=>{state.base='';state.token='';$('apiToken').value='';$('baseUrl').value='';state.catalog=null;state.chat=[];$('chatLog').replaceChildren();show('connectionOut','Credentials and endpoint cleared from page memory.');refreshHealth()});
+function bubble(role,text){const d=document.createElement('div');d.className='bubble '+role;d.textContent=text;$('chatLog').append(d);$('chatLog').scrollTop=$('chatLog').scrollHeight}
+$('clearChat').addEventListener('click',()=>{state.chat=[];$('chatLog').replaceChildren();bubble('system','Conversation cleared. No messages were saved by this console.')});
+$('sendChat').addEventListener('click',async()=>{const message=$('chatInput').value.trim();if(!message||state.busy)return;state.busy=true;busy('sendChat',true,'Thinking…');$('chatInput').value='';bubble('user',message);$('chatStatus').textContent='Sending to configured self-hosted model…';const history=state.chat.slice(-20);try{const d=await req('/v1/assistant',{method:'POST',body:{message,history},timeout:120000});const reply=typeof d.reply==='string'?d.reply:JSON.stringify(d);bubble('assistant',reply);state.chat.push({role:'user',content:message},{role:'assistant',content:reply});state.chat=state.chat.slice(-20);$('chatStatus').textContent='Response received from OMNIS.'}catch(e){bubble('system','Inference unavailable: '+error(e));$('chatStatus').textContent='No response generated. Check Ollama availability and API configuration.'}finally{state.busy=false;busy('sendChat',false)}});
+$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))$('sendChat').click()});
+async function action(id,path,body,out,method='POST'){busy(id,true,'Working…');try{show(out,await req(path,{method,body}), 'success')}catch(e){show(out,error(e),'error')}finally{busy(id,false)}}
+$('govRun').addEventListener('click',()=>{try{action('govRun','/v1/govern',{action:JSON.parse($('govInput').value)},'govOut')}catch(e){show('govOut','Invalid JSON: '+e.message,'error')}});
+$('decisionRun').addEventListener('click',()=>{try{action('decisionRun','/v1/decide',{context:JSON.parse($('decisionInput').value)},'decisionOut')}catch(e){show('decisionOut','Invalid JSON: '+e.message,'error')}});
+$('protocolRun').addEventListener('click',()=>action('protocolRun','/v1/protocols/respond',{emotional_tone:$('tone').value},'protocolOut'));
+$('sourceFetch').addEventListener('click',()=>action('sourceFetch','/v1/source/fetch',{source_uri:$('sourceUrl').value.trim(),license:$('sourceLicense').value.trim()},'sourceOut'));
+$('sourceKey').addEventListener('click',()=>action('sourceKey','/v1/source/attestation-key',undefined,'sourceOut','GET'));
+$('evidenceList').addEventListener('click',()=>action('evidenceList','/v1/evidence',undefined,'evidenceOut','GET'));$('evidenceVerify').addEventListener('click',()=>action('evidenceVerify','/v1/evidence/verify',undefined,'evidenceOut','GET'));$('auditRefresh').addEventListener('click',()=>action('auditRefresh','/v1/audit',undefined,'auditOut','GET'));
+$('modelStatus').addEventListener('click',async()=>{try{const d=await req('/v1/assistant/provider');show('modelOut',d,'success');$('modelBadge').textContent=d.status;$('modelBadge').className='badge good'}catch(e){show('modelOut',error(e),'error');$('modelBadge').textContent='Unavailable';$('modelBadge').className='badge bad'}});
+$('sourceReady').textContent='The server confirms readiness only when the source allowlist and signing key are configured.';refreshHealth();
+})();
 </script>
-</body></html>
+</body>
+</html>
