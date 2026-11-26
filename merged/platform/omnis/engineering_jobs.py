@@ -46,8 +46,9 @@ class EngineeringJobStore:
     @staticmethod
     def _valid_git_ref(value: str) -> bool:
         """Reject malformed or dangerous Git refs before they reach a worker."""
-        if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 255
-                or value.startswith("/") or value.endswith("/") or value.endswith(".")
+        if (not isinstance(value, str)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}", value)
+                or value == "@" or value.startswith("/") or value.endswith("/") or value.endswith(".")
                 or value.endswith(".lock") or ".." in value or "@{" in value
                 or "//" in value or "\\" in value):
             return False
