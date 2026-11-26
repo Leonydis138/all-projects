@@ -107,10 +107,17 @@ def test_sites_served():
     assert "evidence ledger" in console.text.lower()
 
 
-def test_assistant_requires_key(monkeypatch):
-    from omnis import config
-    monkeypatch.setattr(config, "ANTHROPIC_API_KEY", "")
-    assert c.post("/v1/assistant", json={"message": "hi"}).status_code == 503
+def test_assistant_provider_uses_free_local_runtime_without_paid_key(monkeypatch):
+    monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:3b")
+    response = c.get("/v1/assistant/provider")
+    assert response.status_code == 200
+    assert response.json() == {
+        "provider": "ollama",
+        "model": "qwen2.5:3b",
+        "mode": "self_hosted",
+        "billing": "no hosted inference API",
+        "status": "configured",
+    }
 
 
 def test_token_auth(monkeypatch):
