@@ -52,6 +52,8 @@ MIGRATIONS = (
     "020_engineering_validation_parent_lock.sql",
     "021_tenant_validation_nonce_registry.sql",
     "022_verified_validation_attempt_idempotency.sql",
+        "023_tenant_validation_dispatch_ledger.sql",
+        "024_validation_dispatch_proposed_job_guard.sql",
 )
 
 
