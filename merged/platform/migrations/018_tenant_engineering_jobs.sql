@@ -80,3 +80,34 @@ CREATE POLICY tenant_engineering_job_decide ON omnis.tenant_engineering_job
     AND m.status='active' AND p.status='active' AND t.status='active'));
 
 REVOKE ALL ON omnis.tenant_engineering_job FROM PUBLIC;
+
+
+-- Proposal content and its digest are immutable. The only permitted UPDATE is
+-- one terminal human decision from proposed -> approved/rejected.
+CREATE OR REPLACE FUNCTION omnis.enforce_tenant_engineering_job_transition()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF OLD.tenant_id IS DISTINCT FROM NEW.tenant_id
+       OR OLD.proposal IS DISTINCT FROM NEW.proposal
+       OR OLD.proposal_sha256 IS DISTINCT FROM NEW.proposal_sha256
+       OR OLD.created_by IS DISTINCT FROM NEW.created_by
+       OR OLD.created_at IS DISTINCT FROM NEW.created_at
+       OR OLD.job_id IS DISTINCT FROM NEW.job_id
+       OR OLD.status <> 'proposed'
+       OR NEW.status NOT IN ('approved', 'rejected')
+       OR NEW.decided_by IS DISTINCT FROM nullif(current_setting('omnis.principal_id', true), '')::uuid
+       OR NEW.decided_at IS NULL
+       OR length(btrim(NEW.decision_note)) NOT BETWEEN 8 AND 1000
+    THEN
+        RAISE EXCEPTION 'invalid engineering job transition';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS tenant_engineering_job_transition ON omnis.tenant_engineering_job;
+CREATE TRIGGER tenant_engineering_job_transition
+BEFORE UPDATE ON omnis.tenant_engineering_job
+FOR EACH ROW EXECUTE FUNCTION omnis.enforce_tenant_engineering_job_transition();
