@@ -303,17 +303,13 @@ def validate_result(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, bytes],
-                  *, manifest_document: dict[str, Any]) -> dict[str, Any]:
-    """Verify worker signature and bind every result to the exact signed manifest."""
-    manifest = verify_document(
-        manifest_document, {}, expected_purpose="omnis-validation-manifest"
-    ) if False else None
-    # The scheduler signature is verified by verify_manifest at worker intake.
-    # Here, the caller supplies the already verified manifest payload in a private
-    # copy under manifest_document["payload"]; its digest is still recomputed.
-    if not isinstance(manifest_document, dict) or not isinstance(manifest_document.get("payload"), dict):
-        raise ValidationProtocolError("verified manifest document is required")
-    manifest_payload = manifest_document["payload"]
+                  *, manifest_document: dict[str, Any],
+                  trusted_scheduler_keys: Mapping[str, bytes]) -> dict[str, Any]:
+    """Verify both signatures and bind the worker result to the exact scheduler manifest."""
+    manifest_payload = verify_document(
+        manifest_document, trusted_scheduler_keys,
+        expected_purpose="omnis-validation-manifest",
+    )
     validate_manifest(manifest_payload)
     result = verify_document(
         document, trusted_worker_keys, expected_purpose="omnis-validation-result"
