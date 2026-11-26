@@ -29,14 +29,15 @@ def prepared_dispatch():
 
 
 class FakeLedger:
-    def __init__(self):
+    def __init__(self, dispatch=None):
         self.events = []
+        self.dispatch = dispatch or {}
         self.fail_mark_published = False
         self.fail_abandon = False
 
     def begin_publish(self, **kwargs):
         self.events.append(("begin_publish", kwargs))
-        return {"state": "publishing"}
+        return {**self.dispatch, "state": "publishing"}
 
     def mark_published(self, **kwargs):
         self.events.append(("mark_published", kwargs))
@@ -65,7 +66,7 @@ class FakeQueue:
 
 
 def test_publisher_sends_only_opaque_dispatch_metadata_and_persists_ack():
-    ledger, queue = FakeLedger(), FakeQueue()
+    dispatch = prepared_dispatch()\n    ledger, queue = FakeLedger(dispatch), FakeQueue()
     dispatch = prepared_dispatch()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
@@ -113,7 +114,7 @@ def test_broker_exception_abandons_attempt_and_never_retries():
 
 
 def test_invalid_broker_ack_is_treated_as_uncertain_and_abandoned():
-    ledger, queue = FakeLedger(), FakeQueue(message_id=" " * 3)
+    dispatch = prepared_dispatch()\n    ledger, queue = FakeLedger(dispatch), FakeQueue(message_id=" " * 3)
     dispatch = prepared_dispatch()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
@@ -148,7 +149,7 @@ def test_failed_ack_persistence_never_causes_a_second_publish():
 
 
 def test_abandonment_failure_reports_operator_reconciliation_required():
-    ledger, queue = FakeLedger(), FakeQueue(error=TimeoutError("unknown broker outcome"))
+    dispatch = prepared_dispatch()\n    ledger, queue = FakeLedger(dispatch), FakeQueue(error=TimeoutError("unknown broker outcome"))
     ledger.fail_abandon = True
     dispatch = prepared_dispatch()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
@@ -199,4 +200,21 @@ def test_publisher_rejects_tenant_scope_mismatch_before_side_effect():
         )
 
     assert ledger.events == []
+    assert queue.calls == []
+
+
+
+def test_publisher_rejects_caller_metadata_that_differs_from_persisted_row():
+    dispatch = prepared_dispatch()
+    ledger, queue = FakeLedger({**dispatch, "worker_id": "different-worker"}), FakeQueue()
+    publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
+
+    with pytest.raises(ValidationDispatchPublishError, match="persisted dispatch metadata"):
+        publisher.publish_prepared(
+            tenant_id=dispatch["tenant_id"],
+            principal_id=str(uuid4()),
+            dispatch=dispatch,
+        )
+
+    assert [event[0] for event in ledger.events] == ["begin_publish", "abandon"]
     assert queue.calls == []
