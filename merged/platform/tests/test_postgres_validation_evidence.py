@@ -59,7 +59,7 @@ def fixture():
     collector = PostgresValidationEvidenceCollector("postgresql://collector.invalid/db",
         trusted_scheduler_keys={scheduler_id: scheduler_pub}, trusted_worker_keys={worker_id: worker_pub},
         trusted_worker_ids={worker_id: "worker-east-01"}, allowed_profiles={"python-ci": profile},
-        expected_audience="omnis-collector")
+        expected_audience="omnis-collector", collector_principal_id=actor)
     return collector, manifest, result, tenant, job, actor
 
 def test_verified_result_is_inserted_and_audited():
@@ -67,7 +67,7 @@ def test_verified_result_is_inserted_and_audited():
     cursor, audit = Cursor(), Audit()
     collector._connect_factory = lambda: DB(cursor)
     saved = collector.record_verified_result(manifest_document=manifest, result_document=result,
-        tenant_id=tenant, job_id=job, actor_id=actor, audit_log=audit)
+        tenant_id=tenant, job_id=job, audit_log=audit)
     assert saved["status"] == "passed" and saved["idempotent_replay"] is False
     insert = next(item for item in cursor.statements if "INSERT INTO omnis.tenant_engineering_validation" in item[0])
     assert "public.digest" in insert[0]
