@@ -182,3 +182,10 @@ worker-key provisioning/rotation, and end-to-end integration tests. A queue
 redelivery must never replay the original manifest: create a new attempt and
 nonce whenever dispatch certainty is lost. The adapter and its unit tests do not claim that
 production dispatch or VM isolation has been deployed.
+
+
+The collector's trusted worker registry maps each Ed25519 key ID to one worker
+identity. Configure `expected_audience` as the same key-ID-to-worker-ID mapping;
+the verifier requires the signed manifest audience, trusted key identity, and
+result worker ID to agree. A shared pool audience is not accepted for this
+worker-targeted dispatch mode.
