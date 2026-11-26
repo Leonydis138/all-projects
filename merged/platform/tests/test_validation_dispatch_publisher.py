@@ -9,6 +9,7 @@ from omnis.validation_dispatch_publisher import (
     MESSAGE_SCHEMA,
     ValidationDispatchPublishError,
     ValidationDispatchPublisher,
+    parse_validation_dispatch_message,
 )
 
 
@@ -226,3 +227,59 @@ def test_publisher_rejects_caller_metadata_that_differs_from_persisted_row(field
 
     assert [event[0] for event in ledger.events] == ["begin_publish", "abandon"]
     assert queue.calls == []
+
+
+
+def test_dispatch_message_parser_accepts_only_exact_opaque_schema():
+    dispatch = prepared_dispatch()
+    message = {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": dispatch["tenant_id"],
+        "job_id": dispatch["job_id"],
+        "attempt_id": dispatch["attempt_id"],
+        "worker_id": dispatch["worker_id"],
+        "manifest_sha256": dispatch["manifest_sha256"],
+    }
+    parsed = parse_validation_dispatch_message(message)
+    assert parsed.to_dict() == message
+    with pytest.raises((AttributeError, TypeError)):
+        parsed.worker_id = "attacker-worker"
+
+
+@pytest.mark.parametrize("mutation", [
+    {"patch": "do not accept source code"},
+    {"signed_manifest": {"payload": {"nonce": "secret"}}},
+    {"command": "do not accept executable commands"},
+    {"credential": "do not accept secrets"},
+])
+def test_dispatch_message_parser_rejects_untrusted_extra_fields(mutation):
+    dispatch = prepared_dispatch()
+    message = {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": dispatch["tenant_id"],
+        "job_id": dispatch["job_id"],
+        "attempt_id": dispatch["attempt_id"],
+        "worker_id": dispatch["worker_id"],
+        "manifest_sha256": dispatch["manifest_sha256"],
+        **mutation,
+    }
+    with pytest.raises(ValueError, match="unsupported fields"):
+        parse_validation_dispatch_message(message)
+
+
+def test_dispatch_message_parser_rejects_missing_and_wrong_schema():
+    dispatch = prepared_dispatch()
+    message = {
+        "schema": "omnis-validation-dispatch-v0",
+        "tenant_id": dispatch["tenant_id"],
+        "job_id": dispatch["job_id"],
+        "attempt_id": dispatch["attempt_id"],
+        "worker_id": dispatch["worker_id"],
+        "manifest_sha256": dispatch["manifest_sha256"],
+    }
+    with pytest.raises(ValueError, match="schema"):
+        parse_validation_dispatch_message(message)
+    del message["worker_id"]
+    message["schema"] = MESSAGE_SCHEMA
+    with pytest.raises(ValueError, match="missing or unsupported"):
+        parse_validation_dispatch_message(message)
