@@ -45,6 +45,16 @@ def _keys():
     )
 
 
+def _allowed_profiles():
+    return {
+        "python-ci": {
+            "profile_version": "1.0.0",
+            "image_digest": "sha256:" + "b" * 64,
+            "command_sha256": hashlib.sha256(b"fixed-command-vector").hexdigest(),
+        }
+    }
+
+
 def _manifest_payload():
     return {
         "schema": MANIFEST_SCHEMA,
@@ -109,7 +119,7 @@ def test_manifest_signature_audience_and_one_time_nonce():
     with pytest.raises(ValidationProtocolError, match="nonce"):
         verify_manifest(
             document, scheduler_keys, expected_audience="validation-worker-pool-a",
-            consume_nonce=consume, now=NOW,
+            allowed_profiles=_allowed_profiles(), consume_nonce=consume, now=NOW,
         )
 
 
@@ -142,7 +152,7 @@ def test_manifest_rejects_wrong_audience_expiry_and_naive_clock():
     with pytest.raises(ValidationProtocolError, match="audience"):
         verify_manifest(
             document, scheduler_keys, expected_audience="different-worker",
-            consume_nonce=lambda *_: True, now=NOW,
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=NOW,
         )
     with pytest.raises(ValidationProtocolError, match="expired"):
         verify_manifest(
@@ -153,6 +163,18 @@ def test_manifest_rejects_wrong_audience_expiry_and_naive_clock():
         verify_manifest(
             document, scheduler_keys, expected_audience="validation-worker-pool-a",
             consume_nonce=lambda *_: True, now=datetime(2026, 11, 26, 12, 0),
+        )
+
+
+def test_manifest_rejects_profile_not_in_worker_allowlist():
+    scheduler, _, scheduler_keys, _ = _keys()
+    payload = _manifest_payload()
+    payload["profile_id"] = "arbitrary-shell"
+    document = sign_document(payload, scheduler, purpose="omnis-validation-manifest")
+    with pytest.raises(ValidationProtocolError, match="allowlist"):
+        verify_manifest(
+            document, scheduler_keys, expected_audience="validation-worker-pool-a",
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=NOW,
         )
 
 
