@@ -42,6 +42,9 @@ MIGRATIONS = (
     "015_tenant_audit_active_actor.sql",
     "016_tenant_evidence_and_rules_active_actor.sql",
     "017_tenant_lifecycle_storage_rls.sql",
+    "018_tenant_engineering_jobs.sql",
+    "019_tenant_engineering_validation_evidence.sql",
+    "020_engineering_validation_parent_lock.sql",
 )
 
 
