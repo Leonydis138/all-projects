@@ -331,3 +331,8 @@ token field. The tenant console calls only explicitly tenant-aware API routes.
 `GET /v1/tenant/assistant/conversations/{conversation_id}` returns one tenant's
 conversation metadata and up to 100 stored messages, subject to the authenticated
 tenant membership and `assistant:use` permission.
+
+
+## Operations and recovery
+
+See [OPERATIONS_RECOVERY.md](./OPERATIONS_RECOVERY.md) for encrypted PostgreSQL backup, isolated restore, role recreation, and post-restore global/tenant evidence and audit-chain verification. The runbook distinguishes documented steps from the still-required isolated recovery exercise.
