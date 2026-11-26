@@ -177,6 +177,70 @@ class PostgresValidationDispatchLedger:
             attempt_id=attempt_id, expected_state="publishing", next_state="published",
             timestamp_column="published_at", broker_message_id=broker_message_id)
 
+    def claim_for_worker(self, *, tenant_id: str, principal_id: str, worker_id: str,
+                         job_id: str, attempt_id: str, manifest_sha256: str) -> dict[str, Any]:
+        """Atomically claim a published attempt for its authenticated worker.
+
+        The caller must derive worker_id from a trusted workload-authentication
+        adapter (for example, verified mTLS identity), never from the queue body.
+        A failed identity/digest check raises inside the transaction and rolls
+        the state transition back. Only one consumer can move published -> running.
+        """
+        import json
+        tenant = self._uuid(tenant_id, "tenant_id")
+        principal = self._uuid(principal_id, "principal_id")
+        job = self._uuid(job_id, "job_id")
+        attempt = self._uuid(attempt_id, "attempt_id")
+        worker = self._worker(worker_id)
+        if not isinstance(manifest_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_sha256):
+            raise ValidationDispatchLedgerError("manifest_sha256 must be lowercase SHA-256 hex")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur, tenant, principal)
+                cur.execute(
+                    """UPDATE omnis.tenant_validation_dispatch
+                       SET state='running', started_at=%s
+                       WHERE tenant_id=%s AND job_id=%s AND attempt_id=%s
+                         AND worker_id=%s AND manifest_sha256=%s AND state='published'
+                       RETURNING tenant_id, job_id, attempt_id, worker_id,
+                                 manifest_sha256, signed_manifest, state""",
+                    (self._now(), tenant, job, attempt, worker, manifest_sha256),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise ValidationDispatchLedgerError(
+                        "dispatch is unavailable, already claimed, or not assigned to this worker"
+                    )
+                document = row["signed_manifest"]
+                if isinstance(document, str):
+                    try:
+                        document = json.loads(document)
+                    except (TypeError, ValueError) as exc:
+                        raise ValidationDispatchLedgerError("persisted signed manifest is malformed") from exc
+                if not isinstance(document, Mapping) or not isinstance(document.get("payload"), Mapping):
+                    raise ValidationDispatchLedgerError("persisted signed manifest is malformed")
+                payload = document["payload"]
+                digest = sha256_hex(canonical_json(document))
+                persisted_identity = (
+                    str(row["tenant_id"]) == tenant
+                    and str(row["job_id"]) == job
+                    and str(row["attempt_id"]) == attempt
+                    and row["worker_id"] == worker
+                    and str(row["manifest_sha256"]).strip() == manifest_sha256
+                    and digest == manifest_sha256
+                    and payload.get("tenant_id") == tenant
+                    and payload.get("job_id") == job
+                    and payload.get("attempt_id") == attempt
+                    and payload.get("audience") == worker
+                )
+                if not persisted_identity:
+                    raise ValidationDispatchLedgerError(
+                        "persisted dispatch or signed manifest identity/digest mismatch"
+                    )
+        return {"tenant_id": tenant, "job_id": job, "attempt_id": attempt,
+                "worker_id": worker, "manifest_sha256": manifest_sha256,
+                "state": "running", "signed_manifest": document}
+
     def mark_running(self, *, tenant_id: str, principal_id: str, attempt_id: str):
         return self._transition(tenant_id=tenant_id, principal_id=principal_id,
             attempt_id=attempt_id, expected_state="published", next_state="running",
