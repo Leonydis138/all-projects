@@ -113,7 +113,7 @@ def test_manifest_signature_audience_and_one_time_nonce():
 
     verified = verify_manifest(
         document, scheduler_keys, expected_audience="validation-worker-pool-a",
-        consume_nonce=consume, now=NOW,
+        allowed_profiles=_allowed_profiles(), consume_nonce=consume, now=NOW,
     )
     assert verified["attempt_id"] == document["payload"]["attempt_id"]
     with pytest.raises(ValidationProtocolError, match="nonce"):
@@ -133,14 +133,14 @@ def test_manifest_rejects_tampering_and_untrusted_scheduler_key():
     with pytest.raises(ValidationProtocolError, match="signature"):
         verify_manifest(
             changed, scheduler_keys, expected_audience="validation-worker-pool-a",
-            consume_nonce=lambda *_: True, now=NOW,
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=NOW,
         )
 
     _, _, _, worker_keys = _keys()
     with pytest.raises(ValidationProtocolError, match="trusted keyring"):
         verify_manifest(
             document, worker_keys, expected_audience="validation-worker-pool-a",
-            consume_nonce=lambda *_: True, now=NOW,
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=NOW,
         )
 
 
@@ -157,12 +157,12 @@ def test_manifest_rejects_wrong_audience_expiry_and_naive_clock():
     with pytest.raises(ValidationProtocolError, match="expired"):
         verify_manifest(
             document, scheduler_keys, expected_audience="validation-worker-pool-a",
-            consume_nonce=lambda *_: True, now=NOW + timedelta(minutes=6),
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=NOW + timedelta(minutes=6),
         )
     with pytest.raises(ValidationProtocolError, match="timezone-aware"):
         verify_manifest(
             document, scheduler_keys, expected_audience="validation-worker-pool-a",
-            consume_nonce=lambda *_: True, now=datetime(2026, 11, 26, 12, 0),
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=datetime(2026, 11, 26, 12, 0),
         )
 
 
@@ -269,5 +269,5 @@ def test_manifest_requires_pinned_image_and_immutable_commit():
     with pytest.raises(ValidationProtocolError, match="pinned"):
         verify_manifest(
             document, scheduler_keys, expected_audience="validation-worker-pool-a",
-            consume_nonce=lambda *_: True, now=NOW,
+            allowed_profiles=_allowed_profiles(), consume_nonce=lambda *_: True, now=NOW,
         )
