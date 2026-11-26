@@ -25,18 +25,21 @@ The two fields are independent. A project can have tests but no safe CI build, o
 ## Current exceptions
 
 - `apps/web/vantage-ars`: its build command also runs database migrations. The root CI must not run that side-effecting command without an isolated migration database, so build validation is deferred.
-- Android projects: the repository does not currently provide a checked-in Gradle wrapper for all cataloged clients. Compilation and device validation remain deferred to the documented Android pipeline.
+- `apps/mobile/synapse-os`: tests and debug APK assembly are available through the CircleCI Android executor, which supplies Gradle and the Android SDK without relying on a checked-in wrapper. Physical-device validation remains deferred.
+- Other Android/Expo clients remain deferred until their own reproducible build/test inputs are present; the Synapse pipeline is not evidence for those separate apps.
 - `apps/web/sa-threads`: cataloged as a Node project, but currently has an HTML entry point and no root `package.json`; only structural validation is declared.
 - `research/circuit-lower-bounds`: its only test under `tests/` is a placeholder assertion. It is deliberately marked deferred rather than advertised as a meaningful test suite.
 
 ## Enforcement
 
-The CI catalog job validates:
+The CI catalog jobs in GitHub Actions and CircleCI validate:
 - every project has both capability fields and uses an allowed state;
 - a Node test marked available has a supported test script;
 - a Node build marked available has a build script;
 - a Python test marked available has actual pytest-style test files;
 - structural HTML checks have an entry point;
-- the executable test matrix contains only projects marked `available`.
+- the executable test/build matrices contain only projects marked `available`;
+- CircleCI runs Python `compileall` for projects whose build capability is `structural`;
+- the Android capability marked available is backed by the dedicated Synapse OS CircleCI test/build job.
 
 A skipped, absent, structural, or deferred check must never be described as a functional test pass. Changing a capability state requires a real repository change and corresponding validation evidence.
