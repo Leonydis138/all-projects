@@ -192,3 +192,28 @@ def test_nonpassing_runner_status_is_signed_as_terminal_evidence():
     )
     assert result["payload"]["status"] == "failed"
     assert result["payload"]["cleanup_verified"] is True
+
+
+def test_source_snapshot_mismatch_never_returns_signed_result():
+    worker, runner, manifest, patch, *_ = fixture()
+    runner.snapshot_digest = "0" * 64
+    with pytest.raises(SignedValidationWorkerError, match="source snapshot digest"):
+        worker.execute(
+            manifest_document=manifest,
+            repository_snapshot="/immutable/snapshot",
+            patch=patch,
+            policy=POLICY,
+        )
+
+
+def test_replayed_nonce_is_rejected_before_runner():
+    worker, runner, manifest, patch, *_ = fixture()
+    worker.consume_nonce = lambda *_: False
+    with pytest.raises(SignedValidationWorkerError, match="manifest verification"):
+        worker.execute(
+            manifest_document=manifest,
+            repository_snapshot="/immutable/snapshot",
+            patch=patch,
+            policy=POLICY,
+        )
+    assert runner.calls == []
