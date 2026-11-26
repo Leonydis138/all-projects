@@ -114,3 +114,20 @@ def test_reader_cannot_create_engineering_proposal(monkeypatch):
         json=PROPOSAL,
     )
     assert response.status_code == 403
+
+def test_reader_can_inspect_jobs_without_proposal_or_approval_rights(monkeypatch):
+    class Store:
+        def list(self, tenant_id, actor_id, limit):
+            return []
+
+    monkeypatch.setattr(api, "tenant_engineering_jobs", Store())
+    monkeypatch.setattr(api, "tenant_audit", AuditLog())
+    monkeypatch.setattr(api, "audit", AuditLog())
+    monkeypatch.setattr(api, "authenticate_api_key", lambda token, tenant: READER)
+    client = TestClient(api.app)
+    headers = {"Authorization": f"Bearer {TOKEN}", "X-OMNIS-Tenant": TENANT}
+    listed = client.get("/v1/tenant/engineering/jobs", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()["jobs"] == []
+    denied = client.post("/v1/tenant/engineering/jobs", headers=headers, json=PROPOSAL)
+    assert denied.status_code == 403
