@@ -623,7 +623,7 @@ def test_database_role_boundary_blocks_scheduler_result_and_allows_collector(val
         db.execute(
             """INSERT INTO omnis.tenant_validation_dispatch
                (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
-               VALUES (%s, %s, %s, 'worker-role-boundary', %s, %s::jsonb)""",
+               VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
             (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
         )
         db.execute(
