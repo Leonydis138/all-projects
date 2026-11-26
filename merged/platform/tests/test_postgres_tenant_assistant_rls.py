@@ -620,9 +620,13 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
     ).encode("utf-8")).hexdigest()
     patch_digest = hashlib.sha256(proposal["patch"].encode("utf-8")).hexdigest()
     report = {"tests": {"passed": 12, "failed": 0}, "security": {"findings": []}}
-    report_digest = hashlib.sha256(json.dumps(
-        report, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")).hexdigest()
+    # Match the database's canonical JSONB text representation, which the
+    # INSERT trigger independently hashes before accepting the evidence.
+    with psycopg.connect(assistant_rls_dsn) as db:
+        report_digest = db.execute(
+            "SELECT encode(omnis.digest(convert_to(%s::jsonb::text, 'UTF8'), 'sha256'), 'hex')",
+            (json.dumps(report),),
+        ).fetchone()[0]
 
     with psycopg.connect(assistant_rls_dsn) as db:
         db.execute(
@@ -658,7 +662,29 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
                         runner_version, actor_id, started_at, completed_at, report, report_sha256)
                        VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
                                %s, now(), now(), '{}'::jsonb, %s)""",
-                    (tenant_a, job_a, "f" * 64, patch_digest, actor_a, "e" * 64),
+                    (tenant_a, job_a, "f" * 64, patch_digest, actor_a, report_digest),
+                )
+        with pytest.raises(psycopg.Error, match="patch digest"):
+            with db.transaction():
+                db.execute(
+                    """INSERT INTO omnis.tenant_engineering_validation
+                       (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
+                        runner_version, actor_id, started_at, completed_at, report, report_sha256)
+                       VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
+                               %s, now(), now(), %s::jsonb, %s)""",
+                    (tenant_a, job_a, proposal_digest, "f" * 64, actor_a,
+                     json.dumps(report), report_digest),
+                )
+        with pytest.raises(psycopg.Error, match="report digest"):
+            with db.transaction():
+                db.execute(
+                    """INSERT INTO omnis.tenant_engineering_validation
+                       (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
+                        runner_version, actor_id, started_at, completed_at, report, report_sha256)
+                       VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
+                               %s, now(), %s::jsonb, %s)""",
+                    (tenant_a, job_a, proposal_digest, patch_digest, actor_a,
+                     json.dumps(report), "e" * 64),
                 )
 
         validation_id = db.execute(
