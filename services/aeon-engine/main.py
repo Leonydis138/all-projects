@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""
-AEON: The Conscious Context Engine
-----------------------------------
-Main entry point for the application.
+"""Launch the existing AEON Tkinter application.
+
+The application implementation currently lives in aeon.py. Keep this stable
+entry point for the documented `python main.py` command without importing
+the nonexistent aeon.core.app module.
 """
 
-from aeon.core.app import AeonApp
+from pathlib import Path
+import runpy
 
-def main():
-    """Initialize and run the AEON application."""
-    app = AeonApp()
-    app.run()
 
 if __name__ == "__main__":
-    main()
+    runpy.run_path(str(Path(__file__).with_name("aeon.py")), run_name="__main__")
