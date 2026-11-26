@@ -13,6 +13,7 @@ import re
 import selectors
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -181,6 +182,7 @@ class DockerValidationRunner:
                 continue
             relative = item.relative_to(root).as_posix().encode("utf-8")
             digest.update(relative + b"\\x00")
+            digest.update(f"{stat.S_IMODE(item.stat().st_mode):o}".encode("ascii") + b"\\x00")
             with item.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
