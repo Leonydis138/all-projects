@@ -118,13 +118,11 @@ class SignedValidationWorker:
             raise SignedValidationWorkerError("source snapshot digest differs from the signed manifest")
         if execution.status not in {"passed", "failed", "blocked"}:
             raise SignedValidationWorkerError("runner returned an unsupported terminal status")
-        if not isinstance(report.get("output"), str):
-            raise SignedValidationWorkerError("runner output is missing or malformed")
+        if not isinstance(report.get("stdout"), str) or not isinstance(report.get("stderr"), str):
+            raise SignedValidationWorkerError("runner stdout/stderr are missing or malformed")
 
-        # Docker CLI currently combines the container's attached streams. The
-        # combined bounded stream is recorded in stdout_sha256; stderr is the
-        # SHA-256 of an empty stream until the runner exposes separate pipes.
-        combined_output = report["output"].encode("utf-8", errors="replace")
+        stdout_bytes = report["stdout"].encode("utf-8", errors="replace")
+        stderr_bytes = report["stderr"].encode("utf-8", errors="replace")
         result_payload = {
             "schema": RESULT_SCHEMA,
             "attempt_id": manifest["attempt_id"],
