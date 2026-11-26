@@ -365,14 +365,14 @@ def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
                RETURNING dispatch_id""",
             (job["tenant_id"], job["job_id"], str(attempt_id), digest, manifest_json),
         ).fetchone()[0]
-        with db.transaction():
-            with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
+        with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
+            with db.transaction():
                 db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET state='published' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
-        with db.transaction():
-            with pytest.raises(psycopg.Error, match="immutable-field mutation"):
+        with pytest.raises(psycopg.Error, match="immutable-field mutation"):
+            with db.transaction():
                 db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET worker_id='worker-other' WHERE dispatch_id=%s",
                     (dispatch_id,),
