@@ -1,441 +1,385 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ui.theme.*
-import kotlinx.coroutines.delay
+import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
-class SynapseViewModel : ViewModel() {
-    var isBooted by mutableStateOf(false)
-    var apiKey by mutableStateOf("")
+private val Ink = Color(0xFF07111E)
+private val Panel = Color(0xFF101F30)
+private val Cyan = Color(0xFF64E5D3)
+private val Muted = Color(0xFF9CB0C3)
 
-    class WindowData(
-        val id: String,
-        val title: String,
-        val icon: String,
-        val initialWidth: Dp,
-        val initialHeight: Dp,
-        val initialX: Float = 50f,
-        val initialY: Float = 50f
-    ) {
-        var x by mutableStateOf(initialX)
-        var y by mutableStateOf(initialY)
-        var isOpen by mutableStateOf(false)
-        var isMinimized by mutableStateOf(false)
-        var zIndex by mutableStateOf(0)
+data class ChatLine(val role: String, val content: String)
+
+class SecureCredentialStore(context: Context) {
+    private val prefs = context.getSharedPreferences("omnis_secure_session", Context.MODE_PRIVATE)
+    private val alias = "omnis.mobile.credential.v1"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
     }
 
-    val windows = listOf(
-        WindowData("mesh", "Mesh_Aperture // Live_Topology", "Σ", 600.dp, 450.dp, 100f, 100f),
-        WindowData("hal", "HAL_Hardware_Diagnostics", ">_", 450.dp, 350.dp, 200f, 150f),
-        WindowData("term", "Sovereign_CLI_Terminal", "~", 500.dp, 350.dp, 300f, 200f),
-        WindowData("vault", "Security Vault", "🛡", 350.dp, 250.dp, 400f, 250f)
-    )
-
-    fun openWindow(id: String) {
-        val win = windows.find { it.id == id } ?: return
-        win.isOpen = true
-        win.isMinimized = false
-        bringToFront(id)
+    fun save(token: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        prefs.edit()
+            .putString("credential_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("credential_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .apply()
     }
 
-    fun toggleMinimize(id: String) {
-        val win = windows.find { it.id == id } ?: return
-        win.isMinimized = !win.isMinimized
-        if (!win.isMinimized) bringToFront(id)
+    fun load(): String? {
+        return try {
+            val iv = prefs.getString("credential_iv", null) ?: return null
+            val payload = prefs.getString("credential_ciphertext", null) ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(payload, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            clear()
+            null
+        }
     }
 
-    fun closeWindow(id: String) {
-        windows.find { it.id == id }?.isOpen = false
+    fun clear() {
+        prefs.edit().remove("credential_iv").remove("credential_ciphertext").apply()
+    }
+}
+
+class OmnisApi(baseUrl: String, private val credential: String) {
+    private val root = baseUrl.trimEnd('/')
+    private val http = OkHttpClient.Builder()
+        .callTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val builder = Request.Builder()
+                .url(root + path)
+                .header("Authorization", "Bearer $credential")
+                .header("Accept", "application/json")
+            if (body != null) {
+                builder.header("Content-Type", "application/json")
+                    .method(method, body.toString().toRequestBody(jsonType))
+            } else {
+                builder.method(method, null)
+            }
+            http.newCall(builder.build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val detail = try { JSONObject(raw).optString("detail", "HTTP ${response.code}") }
+                    catch (_: Exception) { "HTTP ${response.code}" }
+                    throw IllegalStateException(detail)
+                }
+                JSONObject(raw)
+            }
+        }
+
+    suspend fun identity(): JSONObject = request("/v1/identity/me")
+
+    suspend fun conversations(): JSONArray = request("/v1/tenant/assistant/conversations").optJSONArray("conversations") ?: JSONArray()
+
+    suspend fun createConversation(): String {
+        val result = request(
+            "/v1/tenant/assistant/conversations",
+            "POST",
+            JSONObject().put("title", "OMNIS Mobile")
+        )
+        return result.getJSONObject("conversation").getString("conversation_id")
     }
 
-    fun bringToFront(id: String) {
-        val maxZ = windows.maxOfOrNull { it.zIndex } ?: 0
-        windows.find { it.id == id }?.zIndex = maxZ + 1
+    suspend fun history(id: String): List<ChatLine> {
+        val result = request("/v1/tenant/assistant/conversations/$id")
+        val array = result.optJSONArray("messages") ?: JSONArray()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            ChatLine(item.optString("role"), item.optString("content"))
+        }
     }
+
+    suspend fun send(id: String, message: String): String =
+        request(
+            "/v1/tenant/assistant/conversations/$id/messages",
+            "POST",
+            JSONObject().put("message", message)
+        ).getString("reply")
+
+    suspend fun usage(): JSONObject = request("/v1/tenant/usage")
+
+    suspend fun fetchSource(uri: String, licence: String): JSONObject =
+        request(
+            "/v1/tenant/source/fetch",
+            "POST",
+            JSONObject().put("source_uri", uri).put("license", licence)
+        )
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            MyApplicationTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    SynapseApp(modifier = Modifier.padding(innerPadding))
+        setContent { MyApplicationTheme { OmnisApp() } }
+    }
+}
+
+@Composable
+fun OmnisApp() {
+    val context = LocalContext.current
+    val store = remember { SecureCredentialStore(context) }
+    val prefs = remember { context.getSharedPreferences("omnis_mobile", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+
+    var baseUrl by remember { mutableStateOf(prefs.getString("base_url", "") ?: "") }
+    var credential by remember { mutableStateOf(store.load().orEmpty()) }
+    var api by remember { mutableStateOf<OmnisApi?>(null) }
+    var identity by remember { mutableStateOf<JSONObject?>(null) }
+    var conversationId by remember { mutableStateOf<String?>(null) }
+    val messages = remember { mutableStateListOf<ChatLine>() }
+    var draft by remember { mutableStateOf("") }
+    var sourceUrl by remember { mutableStateOf("") }
+    var sourceLicence by remember { mutableStateOf("unspecified") }
+    var sourceResult by remember { mutableStateOf("") }
+    var usageResult by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var tab by remember { mutableStateOf("Home") }
+
+    fun disconnect() {
+        store.clear()
+        prefs.edit().remove("base_url").apply()
+        credential = ""
+        api = null
+        identity = null
+        conversationId = null
+        messages.clear()
+        notice = "Session disconnected."
+    }
+
+    fun connect() {
+        scope.launch {
+            busy = true
+            notice = "Connecting to OMNIS…"
+            try {
+                val normalized = baseUrl.trim().trimEnd('/')
+                val parsed = android.net.Uri.parse(normalized)
+                require(parsed.scheme == "https" && !parsed.host.isNullOrBlank() && parsed.userInfo == null && parsed.query == null && parsed.fragment == null) {
+                    "Use a valid HTTPS server URL. Plain HTTP is disabled."
+                }
+                require(credential.isNotBlank()) { "Enter your tenant API credential." }
+                val candidate = OmnisApi(normalized, credential.trim())
+                val me = candidate.identity()
+                val existing = candidate.conversations()
+                val id = if (existing.length() > 0) {
+                    existing.getJSONObject(0).getString("conversation_id")
+                } else {
+                    candidate.createConversation()
+                }
+                val history = candidate.history(id)
+                store.save(credential.trim())
+                prefs.edit().putString("base_url", normalized).apply()
+                api = candidate
+                identity = me
+                conversationId = id
+                messages.clear()
+                messages.addAll(history)
+                notice = "Secure tenant session established."
+                try { usageResult = candidate.usage().toString(2) } catch (_: Exception) { usageResult = "Usage information unavailable." }
+            } catch (error: Exception) {
+                api = null
+                identity = null
+                notice = error.message ?: "Connection failed."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun sendMessage() {
+        val client = api ?: return
+        val id = conversationId ?: return
+        val text = draft.trim()
+        if (text.isEmpty() || busy) return
+        draft = ""
+        scope.launch {
+            busy = true
+            try {
+                val reply = client.send(id, text)
+                messages.add(ChatLine("user", text))
+                messages.add(ChatLine("assistant", reply))
+            } catch (error: Exception) {
+                draft = text
+                notice = error.message ?: "Message could not be sent."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun fetchSource() {
+        val client = api ?: return
+        scope.launch {
+            busy = true
+            sourceResult = "Fetching and recording source…"
+            try {
+                sourceResult = client.fetchSource(sourceUrl.trim(), sourceLicence.trim()).toString(2)
+            } catch (error: Exception) {
+                sourceResult = error.message ?: "Source acquisition failed."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
+        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Text("OMNIS", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                    Text("SOVEREIGN INTELLIGENCE PLATFORM", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
+                }
+                if (identity != null) {
+                    TextButton(onClick = { disconnect() }) { Text("DISCONNECT", color = Cyan, fontSize = 10.sp) }
                 }
             }
-        }
-    }
-}
+            Spacer(Modifier.height(14.dp))
 
-@Composable
-fun SynapseApp(modifier: Modifier = Modifier, viewModel: SynapseViewModel = viewModel()) {
-    Box(modifier = modifier.fillMaxSize().background(BackgroundDark)) {
-        AnimatedVisibility(
-            visible = !viewModel.isBooted,
-            exit = slideOutVertically(animationSpec = tween(800)) { -it } + fadeOut(animationSpec = tween(800))
-        ) {
-            LockoutScreen(viewModel)
-        }
-
-        AnimatedVisibility(
-            visible = viewModel.isBooted,
-            enter = fadeIn(animationSpec = tween(1000, delayMillis = 500))
-        ) {
-            DesktopScreen(viewModel)
-        }
-    }
-}
-
-@Composable
-fun LockoutScreen(viewModel: SynapseViewModel) {
-    val coroutineScope = rememberCoroutineScope()
-    var terminalText by remember { mutableStateOf("> Awaiting cryptographic token...") }
-    
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        // Logo
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .border(2.dp, Zinc900, CircleShape)
-                .padding(8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text("Σ", color = AccentMain, fontSize = 48.sp, fontWeight = FontWeight.Black)
-        }
-        
-        Spacer(modifier = Modifier.height(32.dp))
-        
-        Text("Sovereign Shell v16.0", color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 24.sp, letterSpacing = 2.sp)
-        Text("Hardware & AI Singularity", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 12.sp, letterSpacing = 4.sp)
-        
-        Spacer(modifier = Modifier.height(48.dp))
-        
-        Column(
-            modifier = Modifier
-                .width(400.dp)
-                .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
-                .border(1.dp, Zinc900, RoundedCornerShape(24.dp))
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            OutlinedTextField(
-                value = viewModel.apiKey,
-                onValueChange = { viewModel.apiKey = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("GEMINI_API_KEY (AIza...)", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Zinc800) },
-                textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center, color = AccentMain),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    coroutineScope.launch {
-                        terminalText = "> Validating..."
-                        delay(500)
-                        terminalText = "> Token Accepted. Mounting File System..."
-                        delay(500)
-                        viewModel.isBooted = true
-                    }
-                }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AccentMain,
-                    unfocusedBorderColor = Zinc800,
-                    cursorColor = AccentMain
-                ),
-                shape = RoundedCornerShape(16.dp)
-            )
-            
-            Spacer(modifier = Modifier.height(20.dp))
-            
-            Button(
-                onClick = {
-                    coroutineScope.launch {
-                        terminalText = "> Validating..."
-                        delay(600)
-                        terminalText = "> Token Accepted. Mounting Root..."
-                        delay(600)
-                        viewModel.isBooted = true
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AccentMain, contentColor = Color.Black)
-            ) {
-                Text("MOUNT FILE SYSTEM", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Black, fontSize = 12.sp, letterSpacing = 2.sp)
-            }
-        }
-        
-        Spacer(modifier = Modifier.height(32.dp))
-        
-        Text(terminalText, color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-    }
-}
-
-@Composable
-fun DesktopScreen(viewModel: SynapseViewModel) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        // App Icons
-        Column(modifier = Modifier.padding(32.dp).padding(top = 16.dp)) {
-            viewModel.windows.forEach { win ->
-                AppIcon(win.icon, win.id) { viewModel.openWindow(win.id) }
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
-        
-        // Windows
-        viewModel.windows.filter { it.isOpen }.sortedBy { it.zIndex }.forEach { win ->
-            val scale by animateFloatAsState(if (win.isMinimized) 0f else 1f, label = "win_scale")
-            val alphaAnim by animateFloatAsState(if (win.isMinimized) 0f else 1f, label = "win_alpha")
-            
-            if (scale > 0.01f) {
-                Box(modifier = Modifier
-                    .offset { IntOffset(win.x.roundToInt(), win.y.roundToInt()) }
-                    .zIndex(win.zIndex.toFloat())
-                    .scale(scale)
-                    .alpha(alphaAnim)
+            if (identity == null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                        .background(Panel, RoundedCornerShape(22.dp)).padding(20.dp),
+                    verticalArrangement = Arrangement.Center
                 ) {
-                    WindowComponent(win, viewModel)
+                    Text("Connect your workspace", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Use your OMNIS server URL and a tenant-scoped credential issued by your workspace administrator. The app never asks for a shared server administrator token.", color = Muted, fontSize = 13.sp)
+                    Spacer(Modifier.height(20.dp))
+                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("OMNIS HTTPS server URL") }, placeholder = { Text("https://omnis.example.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(value = credential, onValueChange = { credential = it }, label = { Text("Tenant API credential") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(18.dp))
+                    Button(onClick = { connect() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (busy) "CONNECTING…" else "CONNECT SECURELY")
+                    }
+                    Text("Credentials are encrypted with Android Keystore after successful authentication.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 14.dp))
                 }
-            }
-        }
-        
-        // Taskbar
-        Taskbar(viewModel, modifier = Modifier.align(Alignment.BottomCenter))
-    }
-}
-
-@Composable
-fun AppIcon(icon: String, label: String, onClick: () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable { onClick() }.padding(8.dp).width(80.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Zinc900)
-                .border(1.dp, Zinc800, RoundedCornerShape(16.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(icon, color = AccentMain, fontSize = 32.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(label.uppercase(), color = Zinc400, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-    }
-}
-
-@Composable
-fun WindowComponent(win: SynapseViewModel.WindowData, viewModel: SynapseViewModel) {
-    Column(
-        modifier = Modifier
-            .width(win.initialWidth)
-            .height(win.initialHeight)
-            .clip(RoundedCornerShape(24.dp))
-            .background(PanelDark)
-            .border(1.dp, BorderDark, RoundedCornerShape(24.dp))
-            .clickable { viewModel.bringToFront(win.id) }
-    ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.45f))
-                .border(1.dp, BorderDark)
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { viewModel.bringToFront(win.id) }
-                    ) { change, dragAmount ->
-                        change.consume()
-                        win.x += dragAmount.x
-                        win.y += dragAmount.y
+            } else {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text("CONNECTED WORKSPACE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                        Text(identity?.optString("display_name", "OMNIS member") ?: "OMNIS member", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${identity?.optString("email", "")} · ${identity?.optString("role", "")}", color = Muted, fontSize = 11.sp)
                     }
                 }
-                .padding(horizontal = 22.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(8.dp).background(SuccessGreen, CircleShape))
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(win.title, color = Zinc400, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            }
-            Row {
-                Text("—", color = Zinc500, fontSize = 14.sp, modifier = Modifier.clickable { viewModel.toggleMinimize(win.id) }.padding(horizontal = 8.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("✕", color = Zinc500, fontSize = 14.sp, modifier = Modifier.clickable { viewModel.closeWindow(win.id) }.padding(start = 8.dp))
-            }
-        }
-        
-        // Content
-        Box(modifier = Modifier.fillMaxSize().padding(24.dp)) {
-            when (win.id) {
-                "mesh" -> MeshApp()
-                "hal" -> HalApp()
-                "term" -> TermApp()
-                "vault" -> VaultApp()
-            }
-        }
-    }
-}
-
-@Composable
-fun Taskbar(viewModel: SynapseViewModel, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .background(Color(0xFA050505))
-            .border(1.dp, BorderDark)
-            .padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        viewModel.windows.filter { it.isOpen }.forEach { win ->
-            val isActive = win.zIndex == (viewModel.windows.maxOfOrNull { it.zIndex } ?: 0) && !win.isMinimized
-            val bg = if (isActive) AccentMain.copy(alpha = 0.2f) else Color.Transparent
-            val border = if (isActive) AccentDim else Color.Transparent
-            val textCol = if (isActive) Color.White else Zinc400
-            
-            Row(
-                modifier = Modifier
-                    .padding(end = 14.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(bg)
-                    .border(1.dp, border, RoundedCornerShape(12.dp))
-                    .clickable { 
-                        if (win.isMinimized) viewModel.toggleMinimize(win.id)
-                        else if (!isActive) viewModel.bringToFront(win.id)
-                        else viewModel.toggleMinimize(win.id)
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("Home", "Assistant", "Research").forEach { item ->
+                        FilterChip(selected = tab == item, onClick = { tab = item }, label = { Text(item) })
                     }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(win.icon, color = textCol, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(win.id.uppercase(), color = textCol, fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                when (tab) {
+                    "Home" -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)) {
+                        Text("LIVE TENANT USAGE", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(usageResult.ifBlank { "Usage data has not been retrieved." }, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Text("IDENTITY & PERMISSIONS", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        Text(identity?.toString(2) ?: "", color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                    }
+                    "Assistant" -> Column(Modifier.weight(1f).fillMaxWidth()) {
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).background(Panel, RoundedCornerShape(18.dp)).padding(12.dp)) {
+                            if (messages.isEmpty()) Text("Start a conversation with the governed OMNIS assistant. Responses use the server's configured self-hosted free model.", color = Muted, fontSize = 13.sp)
+                            messages.forEach { line ->
+                                val mine = line.role == "user"
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = if (mine) Color(0xFF173B47) else Color(0xFF17283A)),
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                ) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text(if (mine) "YOU" else "OMNIS", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        Text(line.content, color = Color.White, fontSize = 14.sp)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message OMNIS…") }, maxLines = 4)
+                            Spacer(Modifier.width(8.dp))
+                            Button(onClick = { sendMessage() }, enabled = !busy && draft.isNotBlank()) { Text("SEND") }
+                        }
+                    }
+                    else -> Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).background(Panel, RoundedCornerShape(18.dp)).padding(16.dp)) {
+                        Text("CONTROLLED INTERNET RESEARCH", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Fetch an allowlisted HTTPS source and record a signed acquisition observation in the tenant evidence ledger. This records what OMNIS retrieved; it does not certify publisher claims.", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(14.dp))
+                        OutlinedTextField(value = sourceUrl, onValueChange = { sourceUrl = it }, label = { Text("HTTPS source URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(value = sourceLicence, onValueChange = { sourceLicence = it }, label = { Text("Declared licence / terms") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = { fetchSource() }, enabled = !busy && sourceUrl.startsWith("https://") && sourceLicence.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("FETCH & ATTEST SOURCE") }
+                        Spacer(Modifier.height(12.dp))
+                        if (sourceResult.isNotBlank()) Text(sourceResult, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                    }
+                }
             }
-        }
-    }
-}
-
-// ---- APP CONTENTS ----
-
-@Composable
-fun MeshApp() {
-    Row(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(2f).fillMaxHeight().background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(16.dp)).border(1.dp, BorderDark, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-            Text("[Live Topology Offline]", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        }
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Column(modifier = Modifier.fillMaxWidth().background(Color.White.copy(alpha = 0.012f), RoundedCornerShape(16.dp)).border(1.dp, BorderDark, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Text("NETWORK DOWNLINK", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                Text("1,402.8", color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 48.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(top = 8.dp))
-                Text("PHYSICAL MBPS", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            if (notice.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(notice, color = if (notice.contains("failed", true) || notice.contains("unavailable", true)) Color(0xFFFF9D9D) else Cyan, fontSize = 11.sp)
             }
-            Spacer(modifier = Modifier.height(16.dp))
-            Column(modifier = Modifier.fillMaxWidth().weight(1f).background(Color.White.copy(alpha = 0.012f), RoundedCornerShape(16.dp)).border(1.dp, BorderDark, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Text("NEURAL DIRECTIVE", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                OutlinedTextField(
-                    value = "", onValueChange = {},
-                    placeholder = { Text("Enter intent...", fontSize = 12.sp, color = Zinc500) },
-                    modifier = Modifier.fillMaxSize().padding(top = 8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedBorderColor = Zinc800,
-                        focusedBorderColor = AccentMain
-                    )
-                )
-            }
+            if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = Cyan)
         }
-    }
-}
-
-@Composable
-fun HalApp() {
-    Column {
-        Row(modifier = Modifier.weight(1f)) {
-            HalCard("MEMORY", "3.2 GB", Modifier.weight(1f))
-            Spacer(modifier = Modifier.width(16.dp))
-            HalCard("CORE UNITS", "8 Logical", Modifier.weight(1f))
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Row(modifier = Modifier.weight(1f)) {
-            HalCard("POWER STATE", "94%", Modifier.weight(1f))
-            Spacer(modifier = Modifier.width(16.dp))
-            HalCard("CLIENT IDENTITY", "AISTUDIO_NEXUS", Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-fun HalCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.fillMaxHeight().background(Color.Black.copy(alpha = 0.4f), RoundedCornerShape(16.dp)).border(1.dp, BorderDark, RoundedCornerShape(16.dp)).padding(16.dp), verticalArrangement = Arrangement.Center) {
-        Text(title, color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 2.sp)
-        Text(value, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 32.sp, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-fun TermApp() {
-    Column(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(12.dp)) {
-        Text("SYNAPSE OS v16.0 Terminal", color = SuccessGreen, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        Text("Type 'help' for available commands.", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        Row(modifier = Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("sys@sov:~$ ", color = AccentMain, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-            Text("█", color = AccentMain, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        }
-    }
-}
-
-@Composable
-fun VaultApp() {
-    Column(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text("🛡", fontSize = 48.sp)
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("ENCRYPTED VOLUME", color = ErrorRed, fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-        Text("Access strictly prohibited.", color = Zinc500, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     }
 }

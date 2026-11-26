@@ -1,6 +1,11 @@
 {
-  "name": "Synapse OS",
-  "description": "Sovereign Shell v16.0 Hardware & AI Singularity concept interface.",
+  "name": "OMNIS",
+  "description": "Native Android client for the OMNIS governed intelligence platform. Connects to a self-hosted OMNIS backend using tenant-scoped credentials and local free-model inference.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "TENANT_AUTHENTICATION",
+    "GOVERNED_ASSISTANT",
+    "TENANT_USAGE",
+    "CONTROLLED_SOURCE_ACQUISITION"
+  ]
 }

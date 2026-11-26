@@ -12,7 +12,7 @@ A catalogue entry is not a claim that a project is fully integrated or productio
 - AEON protocol endpoint and decision rules.
 - Project inventory and source catalogue.
 - Statistical and mathematical endpoints.
-- Optional external-model assistant (requires an explicitly configured provider key).
+- Governed assistant inference through a self-hosted Ollama model; no paid inference API key is required.
 - Append-only evidence ledger with hash-chain verification.
 - Tamper-evident audit events for the lifecycle of all `/v1/` requests except the
   read-only `/v1/audit` endpoint. The request log records method, path, and response
@@ -28,6 +28,8 @@ python -m pip install -r requirements.txt
 python -m pytest -q
 uvicorn omnis.api:app --host 127.0.0.1 --port 8080
 ```
+
+Set up the free local assistant before sending inference requests: install Ollama, run `ollama pull qwen2.5:3b`, and configure `OMNIS_OLLAMA_BASE_URL`, `OMNIS_OLLAMA_MODEL`, and `OMNIS_OLLAMA_TIMEOUT_SECONDS` in the server environment. The default endpoint is `http://127.0.0.1:11434`. The authenticated `GET /v1/assistant/provider` route reports the configured model without disclosing the endpoint. See [FREE_MODEL_RUNTIME.md](./FREE_MODEL_RUNTIME.md) for Docker networking and operational guidance.
 
 Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
 the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,

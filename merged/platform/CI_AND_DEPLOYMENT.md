@@ -1,0 +1,49 @@
+# CI and deployment without Vercel
+
+## Continuous integration: CircleCI Free
+
+The repository includes `.circleci/config.yml`. It runs three independent jobs:
+
+1. Monorepo catalog and repository-script validation.
+2. OMNIS platform tests against a real PostgreSQL 16 service container.
+3. Native Android unit tests and a debug APK build using CircleCI's Android toolchain image.
+
+The configuration does not require a Vercel project, OpenAI key, paid model API, signing secret, or application runtime credential.
+
+### Activate CircleCI
+
+This repository owner must perform the one-time account authorization:
+
+1. Open https://circleci.com/signup/ and choose GitHub as the sign-in provider.
+2. Authorize CircleCI to access `Leonydis138/all-projects`.
+3. Select the repository in CircleCI Projects and choose **Set Up Project**.
+4. Select the existing `.circleci/config.yml` configuration and start the first pipeline.
+
+The CircleCI Free plan currently advertises up to 6,000 build minutes per month on the small Docker resource class, up to five active users, and no credit card requirement. Public open-source Linux builds may qualify for a larger separate allowance; eligibility is determined by CircleCI. Check the account's usage page before enabling any paid plan or add-on.
+
+Official plan details: https://circleci.com/pricing/
+
+CircleCI is independent of GitHub Actions billing. GitHub remains the source-control and pull-request host; CircleCI reports the external build results. GitHub Actions workflows are retained as a secondary path and are not required for CircleCI to run.
+
+### CI boundaries
+
+- PostgreSQL in CI is a disposable service container. No production data is used.
+- The Android job produces a debug APK as a pipeline artifact; it is not a signed public release.
+- Production signing credentials must be supplied separately through protected CircleCI environment variables when a release-signing workflow is introduced.
+- The first CircleCI run is the actual verification. A committed pipeline definition is not evidence that the external account has been connected or that the build passed.
+
+## Application delivery without Vercel
+
+OMNIS is being moved to a native Android client backed by the existing FastAPI service.
+
+- Android client: `apps/mobile/synapse-os`
+- Backend: `merged/platform`
+- Container deployment: Docker Compose
+- Database: PostgreSQL for tenant identity, conversations, usage, evidence and audit storage
+- Inference: operator-managed Ollama on a private network
+
+The Android client requires a reachable HTTPS backend and a tenant-scoped credential. It deliberately rejects plain HTTP and never accepts the legacy shared service administrator token.
+
+The current Compose file binds the API to loopback by default. For a phone to reach it, deploy the backend on a server reachable by the phone and put it behind a correctly configured HTTPS reverse proxy or private tunnel. Do not expose the unauthenticated Ollama port to the internet.
+
+Vercel is not required for Android installation or backend operation. The APK can be distributed directly after a verified build and appropriate release signing.

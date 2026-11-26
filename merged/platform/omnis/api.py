@@ -365,7 +365,7 @@ def health():
         healthy = audit_valid and evidence_status["valid"]
         payload = {"status": "ok" if healthy else "degraded", "version": __version__,
                    "sources_present": config.SOURCES.is_dir(), "audit_chain_valid": audit_valid,
-                   "evidence_ledger": evidence_status, "assistant_configured": bool(config.ANTHROPIC_API_KEY)}
+                   "evidence_ledger": evidence_status, "assistant_configured": assistant.provider_status()["status"] == "configured"}
         status_code = 200 if healthy else 503
         _health_cache["checked_at"] = time.monotonic()
         _health_cache["response"] = (status_code, payload)
@@ -981,6 +981,12 @@ def math_gcd_lcm(body: NumbersIn) -> dict:
         return mathops.gcd_lcm(body.numbers)
     except ValueError as e:
         raise HTTPException(422, str(e))
+
+
+@app.get("/v1/assistant/provider", dependencies=[Depends(auth)])
+def assistant_provider() -> dict:
+    """Return non-secret metadata for the configured self-hosted inference runtime."""
+    return assistant.provider_status()
 
 
 @app.post("/v1/assistant", dependencies=[Depends(auth)])

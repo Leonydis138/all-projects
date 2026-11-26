@@ -58,3 +58,29 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - Static projects are checked for an HTML entry point; this is structural validation, not a browser-based functional test.
 - A successful dependency installation or a command ending in `--if-present` is not evidence that a project has a test suite. Project-level test capability metadata remains an outstanding task.
 - OMNIS PostgreSQL integration remains a separate CI job because it requires a PostgreSQL service and the platform's migration/test environment.
+
+
+## 5. Free-model inference and autonomous engineering
+
+**Objective:** make AI capabilities usable without paid hosted inference and provide a governed path from analysis to tested code changes.
+
+- [x] Replace the mandatory Anthropic assistant dependency with a configurable self-hosted Ollama runtime.
+- [x] Keep inference provider configuration separate from tenant conversation storage and COVENANT governance.
+- [x] Expose only non-secret model/provider metadata to the UI; keep provider URLs and credentials out of browser responses.
+- [ ] Add deployment documentation and a verified Ollama model installation/health check for each supported environment.
+- [ ] Add retrieval-backed web research with source provenance, SSRF controls, and tenant-scoped evidence.
+- [ ] Implement a sandboxed code-change proposal pipeline: repository snapshot, patch generation, isolated tests, security review, human approval, and pull request creation.
+- [ ] Add durable agent jobs, cancellation, budgets, replayable traces, and per-tenant usage controls.
+
+**Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
+
+
+## 6. Native mobile application and independent CI
+
+- [x] Replace the Synapse OS demonstration lock screen and fabricated dashboard values with a real OMNIS Android client.
+- [x] Authenticate through tenant-scoped credentials; encrypt credentials with Android Keystore and disable application backup.
+- [x] Connect mobile screens to live tenant identity, usage, persistent assistant conversations, and controlled source acquisition APIs.
+- [x] Add a CircleCI Free pipeline for catalog validation, PostgreSQL-backed platform tests, and Android APK build/test.
+- [ ] Enable the repository in the owner's CircleCI account and obtain the first passing pipeline.
+- [ ] Deploy the FastAPI/PostgreSQL/Ollama backend behind a trusted HTTPS endpoint reachable by the Android client.
+- [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
