@@ -8,9 +8,9 @@ CONSOLE = PLATFORM / "omnis" / "static" / "console.html"
 
 def test_console_script_has_no_missing_static_element_references():
     html = CONSOLE.read_text(encoding="utf-8")
-    ids = set(re.findall(r'\\bid="([^"]+)"', html))
-    script = "\\n".join(re.findall(r"<script>([\\s\\S]*?)</script>", html, re.IGNORECASE))
-    references = set(re.findall(r"\\$\\(['\"]([^'\"]+)['\"]\\)", script))
+    ids = set(re.findall(r'\bid="([^"]+)"', html))
+    script = "\n".join(re.findall(r"<script>([\s\S]*?)</script>", html, re.IGNORECASE))
+    references = set(re.findall(r"\$\(['\"]([^'\"]+)['\"]\)", script))
     assert references <= ids, f"missing console elements: {sorted(references - ids)}"
 
 
