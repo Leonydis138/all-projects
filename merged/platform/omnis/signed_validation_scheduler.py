@@ -11,6 +11,7 @@ from .validation_protocol import (
     MANIFEST_SCHEMA,
     ValidationProtocolError,
     sign_document,
+    validate_manifest,
     verify_manifest,
 )
 
@@ -43,8 +44,10 @@ class ValidationDispatchIssuer:
             raise ValueError("server-owned repository allowlist is required")
         if not isinstance(trusted_worker_ids, Mapping) or not trusted_worker_ids:
             raise ValueError("trusted worker identity registry is required")
-        if not isinstance(nonce_principal_id, str):
+        if not isinstance(nonce_principal_id, str) or not nonce_principal_id.strip():
             raise ValueError("scheduler nonce principal is required")
+        if not callable(getattr(nonce_registry, "register", None)) or not callable(getattr(nonce_registry, "consumer", None)):
+            raise ValueError("durable nonce registry adapter is required")
         self.scheduler_private_key = scheduler_private_key
         self.nonce_registry = nonce_registry
         self.allowed_profiles = allowed_profiles
@@ -67,12 +70,14 @@ class ValidationDispatchIssuer:
         lifetime_seconds: int = 300,
     ) -> dict[str, Any]:
         """Register nonce, sign manifest, then consume nonce before returning it."""
-        if repository not in self.allowed_repositories:
+        if not isinstance(repository, str) or repository not in self.allowed_repositories:
             raise ValidationDispatchError("repository is not in the scheduler allowlist")
-        if worker_id not in set(self.trusted_worker_ids.values()):
+        if not isinstance(worker_id, str) or worker_id not in set(self.trusted_worker_ids.values()):
             raise ValidationDispatchError("worker identity is not registered")
         if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 1 <= lifetime_seconds <= 900:
             raise ValidationDispatchError("manifest lifetime must be between 1 and 900 seconds")
+        if not isinstance(profile_id, str):
+            raise ValidationDispatchError("execution profile ID is invalid")
         profile = self.allowed_profiles.get(profile_id)
         if not isinstance(profile, Mapping):
             raise ValidationDispatchError("execution profile is not allowlisted")
@@ -102,6 +107,7 @@ class ValidationDispatchIssuer:
             "nonce": nonce,
         }
         try:
+            validate_manifest(manifest_payload)
             signed_manifest = sign_document(
                 manifest_payload,
                 self.scheduler_private_key,
@@ -127,9 +133,7 @@ class ValidationDispatchIssuer:
                     audience=audience,
                 ),
             )
-        except (ValidationProtocolError, Exception) as exc:
-            if isinstance(exc, ValidationDispatchError):
-                raise
+        except Exception as exc:
             raise ValidationDispatchError("unable to register and consume dispatch nonce") from exc
         return signed_manifest
 
