@@ -6,7 +6,7 @@ numpy>=2.5.5
 # Optional PostgreSQL runtime adapter; SQLite remains the default.
 psycopg[binary]>=3.3.9
 # optional: research analyzers from circuit-lower-bounds
-scipy>=1.11
+scipy>=1.18.1
 statsmodels>=0.15.0
 # needed by the merged COVENANT package imports
 cryptography>=50.0.2
