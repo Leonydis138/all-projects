@@ -12,6 +12,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
+import time
 from uuid import uuid4
 
 import pytest
@@ -181,8 +182,9 @@ def test_validation_insert_holds_parent_lock_until_commit(postgres_dsn):
     def human_reviewer():
         if not evidence_inserted.wait(timeout=10):
             raise TimeoutError("validation worker did not insert evidence")
-        reviewer_started.set()
         with _runtime_connection(postgres_dsn, seeded["tenant_id"], seeded["principal_id"]) as db:
+            db.execute("SET application_name = 'omnis-validation-race-reviewer'")
+            reviewer_started.set()
             db.execute(
                 """
                 UPDATE omnis.tenant_engineering_job
@@ -200,8 +202,21 @@ def test_validation_insert_holds_parent_lock_until_commit(postgres_dsn):
         try:
             assert evidence_inserted.wait(timeout=10), "validation insert did not reach trigger"
             assert reviewer_started.wait(timeout=10), "reviewer did not start"
-            # Give PostgreSQL time to enter the UPDATE; it must block behind FOR SHARE.
-            assert not reviewer.done(), "reviewer UPDATE bypassed the validation parent lock"
+            # Observe PostgreSQL's lock wait directly rather than infer it from scheduling.
+            deadline = time.monotonic() + 5
+            waiting = False
+            while time.monotonic() < deadline:
+                with psycopg.connect(postgres_dsn) as observer:
+                    state = observer.execute(
+                        "SELECT wait_event_type FROM pg_stat_activity "
+                        "WHERE application_name = 'omnis-validation-race-reviewer' "
+                        "AND state = 'active' ORDER BY query_start DESC LIMIT 1"
+                    ).fetchone()
+                if state and state[0] == 'Lock':
+                    waiting = True
+                    break
+                time.sleep(0.05)
+            assert waiting, 'reviewer UPDATE was not observed waiting on the parent-row lock'
         finally:
             allow_worker_commit.set()
         assert worker.result(timeout=10) == "evidence_committed"
