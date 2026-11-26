@@ -19,6 +19,7 @@ from omnis.validation_protocol import (
     key_id_for_public_key,
     public_key_bytes,
     sign_document,
+    verify_manifest,
     verify_result,
 )
 from omnis.validation_worker import ValidationPolicy
@@ -50,7 +51,8 @@ class FakeRunner:
             completed_at=datetime.now(timezone.utc).isoformat(),
             report={
                 "base_snapshot_sha256": self.snapshot_digest,
-                "stdout": "3 tests passed",\n                "stderr": "",
+                "stdout": "3 tests passed",
+                "stderr": "",
             },
         )
 
@@ -61,7 +63,7 @@ def fixture(*, patch="diff --git a/a b/a\n+safe\n"):
     scheduler_public = public_key_bytes(scheduler_key)
     worker_public = public_key_bytes(worker_key)
     scheduler_id = key_id_for_public_key(scheduler_public)
-    worker_id = key_id_for_public_key(worker_public)
+    worker_key_id = key_id_for_public_key(worker_public)
     now = datetime.now(timezone.utc)
     patch_digest = hashlib.sha256(patch.encode()).hexdigest()
     snapshot_digest = hashlib.sha256(b"trusted-snapshot").hexdigest()
@@ -84,32 +86,39 @@ def fixture(*, patch="diff --git a/a b/a\n+safe\n"):
         **profile,
         "issued_at": (now - timedelta(seconds=2)).isoformat(),
         "expires_at": (now + timedelta(minutes=5)).isoformat(),
-        "audience": "omnis-worker-pool",
+        "audience": "worker-vm-01",
         "nonce": "n" * 48,
     }
     manifest = sign_document(payload, scheduler_key, purpose="omnis-validation-manifest")
-    consumed = []
-    def consume(nonce, expiry):
-        consumed.append((nonce, expiry))
-        return True
-    runner = FakeRunner(
-        patch_digest=patch_digest,
-        snapshot_digest=snapshot_digest,
-    )
+    runner = FakeRunner(patch_digest=patch_digest, snapshot_digest=snapshot_digest)
     worker = SignedValidationWorker(
         runner=runner,
         worker_id="worker-vm-01",
         worker_private_key=worker_key,
         trusted_scheduler_keys={scheduler_id: scheduler_public},
-        expected_audience="omnis-worker-pool",
+        expected_audience="worker-vm-01",
         allowed_profiles={"python-ci": profile},
-        consume_nonce=consume,
     )
-    return worker, runner, manifest, patch, worker_public, worker_id, scheduler_key, consumed
+    return worker, runner, manifest, patch, worker_public, worker_key_id, scheduler_public, scheduler_id
 
 
-def test_worker_consumes_nonce_runs_profile_and_returns_verifiable_signature():
-    worker, runner, manifest, patch, worker_public, worker_key_id, scheduler, consumed = fixture()
+def test_scheduler_consumes_durable_nonce_before_worker_dispatch():
+    worker, runner, manifest, patch, worker_public, worker_key_id, scheduler_public, scheduler_id = fixture()
+    consumed = []
+    verified = verify_manifest(
+        manifest,
+        {scheduler_id: scheduler_public},
+        expected_audience="worker-vm-01",
+        allowed_profiles=worker.allowed_profiles,
+        consume_nonce=lambda nonce, expiry: consumed.append((nonce, expiry)) or True,
+    )
+    assert verified["attempt_id"] == manifest["payload"]["attempt_id"]
+    assert consumed and consumed[0][0] == manifest["payload"]["nonce"]
+    assert runner.calls == []
+
+
+def test_worker_runs_targeted_profile_and_returns_verifiable_signature():
+    worker, runner, manifest, patch, worker_public, worker_key_id, scheduler_public, scheduler_id = fixture()
     result = worker.execute(
         manifest_document=manifest,
         repository_snapshot="/immutable/snapshot",
@@ -120,22 +129,14 @@ def test_worker_consumes_nonce_runs_profile_and_returns_verifiable_signature():
         result,
         {worker_key_id: worker_public},
         manifest_document=manifest,
-        trusted_scheduler_keys={
-            key_id_for_public_key(public_key_bytes(scheduler)): public_key_bytes(scheduler)
-        },
+        trusted_scheduler_keys={scheduler_id: scheduler_public},
         trusted_worker_ids={worker_key_id: "worker-vm-01"},
-        expected_audience="omnis-worker-pool",
-        allowed_profiles={
-            "python-ci": {
-                "profile_version": "1.0.0",
-                "image_digest": IMAGE_DIGEST,
-                "command_sha256": command_vector_sha256(POLICY),
-            }
-        },
+        expected_audience="worker-vm-01",
+        allowed_profiles=worker.allowed_profiles,
     )
     assert verified["status"] == "passed"
-    assert verified["cleanup_verified"] is True\n    assert verified["stderr_sha256"] == hashlib.sha256(b"").hexdigest()
-    assert len(consumed) == 1
+    assert verified["cleanup_verified"] is True
+    assert verified["stderr_sha256"] == hashlib.sha256(b"").hexdigest()
     assert len(runner.calls) == 1
 
 
@@ -144,6 +145,26 @@ def test_invalid_manifest_never_starts_runner():
     manifest["payload"]["job_id"] = str(uuid4())
     with pytest.raises(SignedValidationWorkerError, match="manifest verification"):
         worker.execute(
+            manifest_document=manifest,
+            repository_snapshot="/immutable/snapshot",
+            patch=patch,
+            policy=POLICY,
+        )
+    assert runner.calls == []
+
+
+def test_manifest_for_another_worker_is_rejected_before_runner():
+    worker, runner, manifest, patch, *_ = fixture()
+    other_worker = SignedValidationWorker(
+        runner=runner,
+        worker_id="worker-vm-02",
+        worker_private_key=worker.worker_private_key,
+        trusted_scheduler_keys=worker.trusted_scheduler_keys,
+        expected_audience="worker-vm-02",
+        allowed_profiles=worker.allowed_profiles,
+    )
+    with pytest.raises(SignedValidationWorkerError, match="manifest verification"):
+        other_worker.execute(
             manifest_document=manifest,
             repository_snapshot="/immutable/snapshot",
             patch=patch,
@@ -182,7 +203,7 @@ def test_patch_digest_mismatch_never_returns_signed_result():
 
 
 def test_nonpassing_runner_status_is_signed_as_terminal_evidence():
-    worker, runner, manifest, patch, worker_public, worker_key_id, scheduler, _ = fixture()
+    worker, runner, manifest, patch, *_ = fixture()
     runner.status = "failed"
     result = worker.execute(
         manifest_document=manifest,
@@ -204,16 +225,3 @@ def test_source_snapshot_mismatch_never_returns_signed_result():
             patch=patch,
             policy=POLICY,
         )
-
-
-def test_replayed_nonce_is_rejected_before_runner():
-    worker, runner, manifest, patch, *_ = fixture()
-    worker.consume_nonce = lambda *_: False
-    with pytest.raises(SignedValidationWorkerError, match="manifest verification"):
-        worker.execute(
-            manifest_document=manifest,
-            repository_snapshot="/immutable/snapshot",
-            patch=patch,
-            policy=POLICY,
-        )
-    assert runner.calls == []
