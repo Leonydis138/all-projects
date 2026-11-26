@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** protocol primitives, a constrained Docker runner, and a signed worker handoff are implemented. A production scheduler, immutable repository-intake service, remote nonce-capability endpoint, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
+**Status:** protocol primitives, a constrained Docker runner, signed worker handoff, PostgreSQL dispatch ledger, scheduler/collector database authority controls, and a provider-neutral opaque queue publisher are implemented. A provider-specific durable broker adapter, production scheduler service, immutable repository-intake service, remote worker manifest/result transport, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -46,7 +46,7 @@ proposed → queued → running → passed | failed | blocked | cancelled | time
 Human approval is a separate proposal state: proposed → approved or rejected. A validation result is never approval. Evidence insertion must continue to serialize against the human decision through the parent-row lock introduced by migration 020.
 
 1. The API validates and stores a proposal through EngineeringJobStore. It creates no process and sends no code to an execution runtime.
-2. The scheduler creates a fresh attempt and nonce, registers the nonce digest in PostgreSQL, signs a manifest for the selected worker's unique identity, and atomically consumes the nonce through the scheduler-only registry adapter before publishing the queue message. Queue messages contain no patch, credentials, or commands. If dispatch outcome is uncertain, the scheduler abandons that attempt and creates a new attempt/nonce rather than replaying the signed manifest.
+2. The scheduler creates a fresh attempt and nonce, registers the nonce digest in PostgreSQL, signs a manifest for the selected worker's unique identity, and atomically consumes the nonce through the scheduler-only registry adapter. It persists the signed envelope in the dispatch ledger. The provider-neutral `ValidationDispatchPublisher` commits `prepared → publishing`, sends only opaque tenant/job/attempt/worker identifiers plus the manifest digest, and records `published` only after a stable broker acknowledgement. Queue messages contain no patch, signed manifest, credentials, or commands. If dispatch outcome is uncertain, the publisher abandons that attempt and the scheduler creates a new attempt/nonce rather than replaying the signed manifest.
 3. Trusted intake reloads the proposal from PostgreSQL, recomputes the canonical proposal digest, checks tenant/job state, and resolves the repository through a server-side allowlist.
 4. Intake resolves the base ref to an immutable commit SHA, verifies the patch applies cleanly, stages an immutable snapshot, and calculates source-tree and patch digests.
 5. The scheduler assigns a fresh, single-job worker VM and a server-selected profile. The signed manifest audience is the selected worker's unique identity, not a shared worker-pool audience. The worker receives no database DSN and no general-purpose API credential.
@@ -233,3 +233,14 @@ Migration 024 also protects the dispatch insert itself: the database checks the 
 
 
 The scheduler adapter's `complete` method is restricted to operational terminal states (`cancelled`, `timed_out`, and `infrastructure_error`) and requires a bounded failure code. It cannot mark an attempt `passed`, `failed`, or `blocked`; those validation-result states are reserved for the signed evidence collector, which verifies the worker envelope and commits the result with the evidence/audit transaction. This is an application-layer boundary; production database grants and role separation must continue to prevent the scheduler role from bypassing the adapter with arbitrary SQL.
+
+
+## Opaque queue publisher contract
+
+`omnis.validation_dispatch_publisher.ValidationDispatchPublisher` is the provider-neutral control-plane boundary between the PostgreSQL dispatch ledger and a durable queue. It accepts a prepared dispatch record and an injected queue adapter implementing `publish(message, idempotency_key=...)`. The adapter must return a stable, non-empty broker message ID only after durable acceptance.
+
+The message schema is `omnis-validation-dispatch-v1` and contains only `tenant_id`, `job_id`, `attempt_id`, `worker_id`, and `manifest_sha256`. The shared `parse_validation_dispatch_message` parser rejects missing or additional fields, unsupported schema versions, malformed UUIDs, invalid worker IDs, and non-canonical digests; it returns a frozen typed envelope. The attempt ID is the broker idempotency key. The signed manifest, nonce, patch, source snapshot, commands, credentials, and environment are never placed in the queue message. A consumer must resolve the signed manifest through a separately authenticated control-plane handoff; that retrieval service is not implemented yet.
+
+The publisher commits `prepared → publishing` before broker I/O. It marks the attempt `published` only after receiving a stable acknowledgement. A timeout, malformed acknowledgement, or failure to persist the acknowledgement is treated as uncertain delivery: the attempt is abandoned where possible and must never be republished. If abandonment cannot be persisted, the row remains in `publishing` for operator reconciliation; do not retry it. This intentionally favors at-most-once dispatch over silent duplicate execution.
+
+The current publisher is not a production broker integration. No Redis, SQS, RabbitMQ, or cloud queue SDK is bundled or selected by this core contract. A production adapter must document its durability/ack semantics, enforce the idempotency key, use TLS and workload identity, bound message size and retries, and expose a stable message ID. It must not add payload fields outside the allowlisted schema.

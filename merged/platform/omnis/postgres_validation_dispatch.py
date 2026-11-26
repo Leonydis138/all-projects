@@ -140,7 +140,7 @@ class PostgresValidationDispatchLedger:
                     f"""UPDATE omnis.tenant_validation_dispatch
                         SET {", ".join(assignments)}
                         WHERE tenant_id=%s AND attempt_id=%s AND state=%s
-                        RETURNING dispatch_id, job_id, attempt_id, worker_id,
+                        RETURNING dispatch_id, tenant_id, job_id, attempt_id, worker_id,
                                   manifest_sha256, state, broker_message_id,
                                   created_at, publishing_at, published_at,
                                   started_at, completed_at, failure_code""",
@@ -163,7 +163,7 @@ class PostgresValidationDispatchLedger:
                     raise ValidationDispatchLedgerError(
                         f"dispatch transition conflict: expected {expected_state}, found {current['state']}"
                     )
-        return {key: (str(value) if key in {"dispatch_id", "job_id", "attempt_id"} else value)
+        return {key: (str(value) if key in {"dispatch_id", "tenant_id", "job_id", "attempt_id"} else value)
                 for key, value in row.items()}
 
     def begin_publish(self, *, tenant_id: str, principal_id: str, attempt_id: str):
