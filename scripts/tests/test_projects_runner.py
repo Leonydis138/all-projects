@@ -35,7 +35,12 @@ class ProjectRunnerTests(unittest.TestCase):
         directory.mkdir()
         if with_index:
             (directory / "index.html").write_text("<!doctype html><title>Test</title>", encoding="utf-8")
-        return {"path": name, "kind": "static", "dir": directory.relative_to(ROOT).as_posix()}
+        return {
+            "path": name,
+            "kind": "static",
+            "dir": directory.relative_to(ROOT).as_posix(),
+            "checks": {"test": "structural", "build": "structural"},
+        }
 
     def test_runs_multiple_projects_after_changing_working_directory(self):
         with tempfile.TemporaryDirectory(prefix=".project-runner-fixture-", dir=ROOT) as temporary:
@@ -46,9 +51,9 @@ class ProjectRunnerTests(unittest.TestCase):
             ]
             result = self.run_catalog(projects)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("OK: static entry point exists", result.stdout)
-        self.assertIn("==> test first (static)", result.stdout)
-        self.assertIn("==> test second (static)", result.stdout)
+        self.assertIn("STRUCTURAL: static entry point exists", result.stdout)
+        self.assertIn("==> test first (static; test=structural; build=structural)", result.stdout)
+        self.assertIn("==> test second (static; test=structural; build=structural)", result.stdout)
 
     def test_continues_after_failure_and_reports_aggregate_status(self):
         with tempfile.TemporaryDirectory(prefix=".project-runner-fixture-", dir=ROOT) as temporary:
@@ -60,8 +65,8 @@ class ProjectRunnerTests(unittest.TestCase):
             result = self.run_catalog(projects)
         self.assertEqual(result.returncode, 1)
         self.assertIn("FAILED: missing-entry", result.stderr)
-        self.assertIn("==> test valid-entry (static)", result.stdout)
-        self.assertIn("OK: static entry point exists", result.stdout)
+        self.assertIn("==> test valid-entry (static; test=structural; build=structural)", result.stdout)
+        self.assertIn("STRUCTURAL: static entry point exists", result.stdout)
         self.assertIn("1 project operation(s) failed.", result.stderr)
 
     def test_rejects_catalog_directory_symlink_escape(self):
@@ -75,6 +80,7 @@ class ProjectRunnerTests(unittest.TestCase):
                     "path": "outside",
                     "kind": "static",
                     "dir": link.relative_to(ROOT).as_posix(),
+                    "checks": {"test": "structural", "build": "structural"},
                 }
                 result = self.run_catalog([project], command="list")
             finally:
@@ -89,6 +95,20 @@ class ProjectRunnerTests(unittest.TestCase):
             result = self.run_catalog([project], target="not-in-catalog")
         self.assertEqual(result.returncode, 2)
         self.assertIn("no catalog entry matches 'not-in-catalog'", result.stderr)
+
+    def test_rejects_projects_without_explicit_capability_metadata(self):
+        with tempfile.TemporaryDirectory(prefix=".project-runner-fixture-", dir=ROOT) as temporary:
+            directory = Path(temporary) / "missing-metadata"
+            directory.mkdir()
+            (directory / "index.html").write_text("<!doctype html>", encoding="utf-8")
+            project = {
+                "path": "missing-metadata",
+                "kind": "static",
+                "dir": directory.relative_to(ROOT).as_posix(),
+            }
+            result = self.run_catalog([project], command="list")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing checks metadata", result.stderr)
 
 
 if __name__ == "__main__":
