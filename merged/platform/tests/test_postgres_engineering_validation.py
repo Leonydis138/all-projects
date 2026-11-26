@@ -39,6 +39,7 @@ MIGRATIONS = (
     "021_tenant_validation_nonce_registry.sql",
     "022_verified_validation_attempt_idempotency.sql",
     "023_tenant_validation_dispatch_ledger.sql",
+    "024_validation_dispatch_proposed_job_guard.sql",
 )
 
 
@@ -310,7 +311,8 @@ def test_dispatch_ledger_enforces_single_use_monotonic_lifecycle(validation_dsn)
     attempt_id = uuid4()
     manifest = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id),
                 "tenant_id": job["tenant_id"], "job_id": job["job_id"],
-                "audience": "worker-test-01", "nonce": "not-a-real-secret-test-value"}
+                "audience": "worker-test-01", "nonce": "not-a-real-secret-test-value",
+                "proposal_sha256": job["proposal_sha256"], "patch_sha256": job["patch_sha256"]}
     manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
     manifest_digest = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
@@ -354,7 +356,10 @@ def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
 
     job = _seed_job(validation_dsn, "dispatch-replay")
     attempt_id = uuid4()
-    manifest = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id)}
+    manifest = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id),
+                "tenant_id": job["tenant_id"], "job_id": job["job_id"],
+                "audience": "worker-test-02", "proposal_sha256": job["proposal_sha256"],
+                "patch_sha256": job["patch_sha256"], "nonce": "test-only-never-a-real-secret"}
     manifest_json = json.dumps(manifest)
     digest = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
