@@ -190,6 +190,8 @@ def test_result_signature_binds_exact_signed_manifest():
         result, worker_keys, manifest_document=manifest,
         trusted_scheduler_keys=scheduler_keys,
         trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+    expected_audience="validation-worker-pool-a",
+    allowed_profiles=_allowed_profiles(),
     )
     assert verified["status"] == "passed"
 
@@ -200,6 +202,8 @@ def test_result_signature_binds_exact_signed_manifest():
             result, worker_keys, manifest_document=altered_manifest,
             trusted_scheduler_keys=scheduler_keys,
             trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        expected_audience="validation-worker-pool-a",
+        allowed_profiles=_allowed_profiles(),
         )
 
 
@@ -216,6 +220,8 @@ def test_result_rejects_mismatched_manifest_digest_and_worker_key():
             result, worker_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
             trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        expected_audience="validation-worker-pool-a",
+        allowed_profiles=_allowed_profiles(),
         )
 
     valid_result = sign_document(
@@ -226,6 +232,8 @@ def test_result_rejects_mismatched_manifest_digest_and_worker_key():
             valid_result, scheduler_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
         trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        expected_audience="validation-worker-pool-a",
+        allowed_profiles=_allowed_profiles(),
         )
 
 
@@ -242,6 +250,8 @@ def test_result_worker_id_must_match_trusted_key_identity():
             result, worker_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
             trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        expected_audience="validation-worker-pool-a",
+        allowed_profiles=_allowed_profiles(),
         )
 
 
@@ -258,6 +268,8 @@ def test_passing_result_requires_success_exit_and_verified_cleanup():
             result, worker_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
         trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        expected_audience="validation-worker-pool-a",
+        allowed_profiles=_allowed_profiles(),
         )
 
 
@@ -281,6 +293,8 @@ def test_result_must_complete_within_signed_manifest_lifetime():
             result, worker_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
             trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        expected_audience="validation-worker-pool-a",
+        allowed_profiles=_allowed_profiles(),
         )
 
 
