@@ -165,7 +165,7 @@ def test_assistant_storage_adapters_cannot_read_another_tenants_conversation(ass
     )
     store = TenantAssistantStore(
         assistant_rls_dsn,
-        connect_factory=lambda: _runtime_connection(assistant_rls_dsn),
+        connect_factory=lambda: _runtime_dict_connection(assistant_rls_dsn),
     )
 
     listed = store.list(tenant_a, actor_a)
@@ -309,7 +309,7 @@ def test_tenant_audit_inserts_require_matching_active_actor_and_tenant(assistant
 
     audit = PostgresTenantAuditLog(
         assistant_rls_dsn,
-        connect_factory=lambda: _runtime_connection(assistant_rls_dsn),
+        connect_factory=lambda: _runtime_dict_connection(assistant_rls_dsn),
     )
     accepted = audit.record(
         "tenant.audit.accepted", {"tenant_id": tenant_a}, actor=actor_a
@@ -376,6 +376,9 @@ def _attempt_tenant_rule_insert(dsn, tenant_id, principal_id, updated_by):
 
 
 def _attempt_tenant_rule_delete(dsn, tenant_id, principal_id, rule_id):
+    import psycopg
+
+    # The restricted role must not delete a row outside its active membership.
     with _runtime_connection(dsn) as db:
         db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_id,))
         db.execute("SELECT set_config('omnis.principal_id', %s, true)", (principal_id,))
@@ -383,8 +386,13 @@ def _attempt_tenant_rule_delete(dsn, tenant_id, principal_id, rule_id):
             "DELETE FROM omnis.tenant_decision_rule WHERE tenant_id = %s AND rule_id = %s",
             (tenant_id, rule_id),
         )
-        return db.execute("SELECT count(*) FROM omnis.tenant_decision_rule WHERE tenant_id = %s AND rule_id = %s",
-                          (tenant_id, rule_id)).fetchone()[0]
+
+    # Verify persistence with the fixture's privileged connection, outside the RLS scope.
+    with psycopg.connect(dsn) as db:
+        return db.execute(
+            "SELECT count(*) FROM omnis.tenant_decision_rule WHERE tenant_id = %s AND rule_id = %s",
+            (tenant_id, rule_id),
+        ).fetchone()[0]
 
 def test_tenant_evidence_writes_require_matching_active_actor(assistant_rls_dsn):
     import psycopg
@@ -502,7 +510,7 @@ def test_assistant_usage_and_credentials_fail_closed_on_lifecycle(assistant_rls_
 
     with _runtime_connection(assistant_rls_dsn) as db:
         db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (disabled_actor,))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (str(disabled_actor),))
         assert db.execute("SELECT conversation_id FROM omnis.tenant_assistant_conversation WHERE tenant_id = %s",
                           (tenant_a,)).fetchall() == []
         assert db.execute("SELECT monthly_request_limit FROM omnis.tenant_usage_policy WHERE tenant_id = %s",
