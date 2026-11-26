@@ -63,3 +63,19 @@ Migration `019_tenant_engineering_validation_evidence.sql` adds an append-only, 
 The migration intentionally grants no table privileges to PUBLIC and does not add an API endpoint that can claim a validation passed. Production deployment must provision a dedicated validation-worker database role only after the worker has been independently isolated and authenticated. Grant `USAGE` on schema `omnis`; `SELECT` on `tenant_engineering_job`, `tenant_membership`, `principal`, and `tenant`; and `SELECT, INSERT` on `tenant_engineering_validation`. Do not grant `UPDATE`/`DELETE` on the evidence table, or `INSERT` on it to the ordinary OMNIS API role. The worker identity must be an active tenant principal and set both transaction-local tenant/principal context values.
 
 Evidence is immutable after insertion. The database rejects evidence for a proposal whose stored digest no longer matches or whose job is no longer in the proposed state. This is a storage boundary, not proof that a runner is trustworthy: a production worker still needs authenticated execution, network/filesystem/resource isolation, patch-digest verification, and independently verifiable report hashing before this ledger can be treated as validation proof.
+
+## Isolated engineering validation worker (foundation)
+
+The standalone `omnis.validation_worker.DockerValidationRunner` is the first execution-isolation layer. It is intentionally **not imported by the API**, has no route, has no database writer, and cannot create a Git branch or pull request. It returns a bounded execution report only; it does not mint trusted validation evidence.
+
+Before running it:
+
+1. Provision a dedicated Linux worker host and a dedicated Docker daemon. Do not share that daemon with unrelated workloads: access to a Docker daemon is effectively host-level authority.
+2. Run the worker process as a non-root host user. Do not run it in the FastAPI process or give the API container access to the Docker socket.
+3. Build and review a validator image containing only the required toolchain, then reference it by immutable `name@sha256:<64-hex-digest>`. Preload the image locally; the runner does not pull images or grant the container network access.
+4. Construct `ValidationPolicy` in trusted worker configuration. Its fixed argv command list is not read from a proposal. Proposal text supplies only the patch.
+5. Supply a trusted, local repository snapshot. The runner rejects symlinks, enforces a snapshot size/file-count limit, and excludes VCS metadata, dependency caches, common environment files, and common private-key/credential filenames.
+
+Each run uses a disposable container with `--network none`, a read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, a non-root container UID, bounded CPU/memory/PIDs, a size-limited tmpfs workspace, a read-only patch input, a wall-clock timeout, and bounded captured output. The container is forcibly removed after execution. The validator image must already be present locally and must include `git` plus every tool required by its policy.
+
+This is an isolation foundation, not yet a production trust attestation. The worker is not yet wired to the tenant job queue or migration 019; no worker role or evidence INSERT grant is provisioned. A later phase must bind the run to an immutable base snapshot, independently verify the patch and report digests, sign or otherwise attest the runner result, persist it through a dedicated least-privilege role, and require a human decision over the exact validated patch digest before any repository write. Never interpret a container exit code alone as proof of trustworthy validation.
