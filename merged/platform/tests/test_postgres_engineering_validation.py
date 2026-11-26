@@ -88,6 +88,23 @@ def validation_dsn():
         db.execute(
             f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
         )
+        db.execute("""
+            DO $
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_scheduler') THEN
+                    CREATE ROLE omnis_validation_scheduler NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_collector') THEN
+                    CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+            END
+            $;
+        """)
+        db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector")
+        db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job TO omnis_validation_scheduler, omnis_validation_collector")
+        db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
+        db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
+        db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
     return DSN
 
 
@@ -588,3 +605,67 @@ def test_scheduler_cannot_finalize_signed_validation_result_states(validation_ds
             tenant_id=job["tenant_id"], principal_id=job["actor_id"],
             attempt_id=str(attempt_id), status="infrastructure_error",
         )
+
+
+
+def test_database_role_boundary_blocks_scheduler_result_and_allows_collector(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn, "dispatch-role-boundary")
+    attempt_id = uuid4()
+    manifest = _signed_test_manifest(job, attempt_id)
+    encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SET ROLE omnis_validation_scheduler")
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            """INSERT INTO omnis.tenant_validation_dispatch
+               (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
+               VALUES (%s, %s, %s, 'worker-role-boundary', %s, %s::jsonb)""",
+            (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
+        )
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='publishing', publishing_at=now()
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='published', published_at=now(), broker_message_id='role-boundary-ack'
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='running', started_at=now()
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        with pytest.raises(psycopg.Error, match="scheduler role cannot commit"):
+            with db.transaction():
+                db.execute(
+                    """UPDATE omnis.tenant_validation_dispatch
+                       SET state='passed', completed_at=now()
+                       WHERE tenant_id=%s AND attempt_id=%s""",
+                    (job["tenant_id"], str(attempt_id)),
+                )
+        db.commit()
+
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SET ROLE omnis_validation_collector")
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='passed', completed_at=now()
+               WHERE tenant_id=%s AND attempt_id=%s AND state='running'""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        state = db.execute(
+            "SELECT state FROM omnis.tenant_validation_dispatch WHERE tenant_id=%s AND attempt_id=%s",
+            (job["tenant_id"], str(attempt_id)),
+        ).fetchone()[0]
+        assert state == "passed"
