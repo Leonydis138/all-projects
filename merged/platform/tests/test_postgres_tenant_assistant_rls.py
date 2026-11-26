@@ -843,7 +843,7 @@ def test_postgres_nonce_adapter_matches_signed_manifest_callback(assistant_rls_d
 
     registry = PostgresValidationNonceRegistry(
         assistant_rls_dsn,
-        connect_factory=lambda: _runtime_connection(assistant_rls_dsn),
+        connect_factory=lambda: _runtime_dict_connection(assistant_rls_dsn),
     )
     registry.register(
         tenant_id=tenant_id,
