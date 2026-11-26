@@ -21,6 +21,7 @@ class ValidationQueue(Protocol):
 
     def publish(self, message: Mapping[str, str], *, idempotency_key: str) -> str:
         """Durably accept one message or raise if acceptance cannot be confirmed."""
+        ...
 
 
 class ValidationDispatchPublishError(RuntimeError):
