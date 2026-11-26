@@ -53,7 +53,7 @@ label{display:block;color:var(--mute);font-size:13px;margin:10px 0 4px}textarea{
 <section id="stats"><div class="row">A conv <input id="ca" value="50" size="5"> / n <input id="na" value="1000" size="6">
 B conv <input id="cb" value="70" size="5"> / n <input id="nb" value="1000" size="6">
 <button onclick="call('/v1/stats/ab',{conv_a:+v('ca'),n_a:+v('na'),conv_b:+v('cb'),n_b:+v('nb')},'s_out')">Bayesian A/B</button></div><pre id="s_out"></pre></section>
-<section id="assistant"><label>Message (governed Claude chat – needs ANTHROPIC_API_KEY on the server)</label>
+<section id="assistant"><label>Message (governed local Ollama chat – no paid inference API)</label>
 <textarea id="a_in">What can this platform do?</textarea><p><button onclick="call('/v1/assistant',{message:v('a_in')},'a_out')">Send</button></p><pre id="a_out"></pre></section>
 <section id="audit"><p><button onclick="get('/v1/audit','au_out')">Refresh</button></p><pre id="au_out"></pre></section>
 <section id="tenant">
@@ -105,7 +105,7 @@ B conv <input id="cb" value="70" size="5"> / n <input id="nb" value="1000" size=
   <div class="tenant-layout">
     <div class="tenant-panel"><h3>ASSISTANT CONVERSATIONS</h3><div class="row"><input id="tenant_conversation_title" placeholder="New conversation title"><button id="tenant_conversation_create">New</button></div><div id="tenant_conversations" class="tenant-list"></div></div>
     <div class="tenant-panel" style="grid-column:span 2">
-      <h3 id="tenant_chat_title">TENANT ASSISTANT</h3><div id="tenant_messages"></div>
+      <h3 id="tenant_chat_title">TENANT ASSISTANT · SELF-HOSTED OLLAMA</h3><div id="tenant_messages"></div>
       <label>Message</label><textarea id="tenant_chat" placeholder="Message the tenant assistant…"></textarea>
       <button id="tenant_send">Send message</button><pre id="tenant_chat_status"></pre>
     </div>
