@@ -54,7 +54,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 ## Current constraints
 
-- The Android catalog entries currently have Gradle build files but no checked-in Gradle wrapper, so CI validates their build inputs and explicitly defers compilation until a wrapper is committed.
+- The Android catalog entries do not yet include a checked-in Gradle wrapper. CircleCI currently compiles, runs `testDebugUnitTest`, and assembles the debug APK using the Gradle installation supplied by its Android build image; committing and pinning a project wrapper remains a reproducibility improvement.
 - Static projects are checked for an HTML entry point; this is structural validation, not a browser-based functional test.
 - A successful dependency installation or a command ending in `--if-present` is not evidence that a project has a test suite. Project-level test capability metadata remains an outstanding task.
 - OMNIS PostgreSQL integration remains a separate CI job because it requires a PostgreSQL service and the platform's migration/test environment.
