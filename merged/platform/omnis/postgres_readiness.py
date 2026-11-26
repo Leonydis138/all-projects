@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-# Keep this contract aligned with migrations 001-019. The tenant engineering
-# tables were added after the first readiness draft and are required by the API.
+# Keep this contract aligned with migrations 001-021. All tenant-scoped
+# engineering and replay-protection tables are required for production readiness.
 _REQUIRED_RELATIONS = (
     ("evidence", False),
     ("audit_event", False),
@@ -23,6 +23,7 @@ _REQUIRED_RELATIONS = (
     ("tenant_usage_event", True),
     ("tenant_engineering_job", True),
     ("tenant_engineering_validation", True),
+    ("tenant_validation_nonce", True),
 )
 
 _SCHEMA_QUERY = """
@@ -43,7 +44,8 @@ WITH required(table_name, requires_rls) AS (
         ('tenant_usage_minute', true),
         ('tenant_usage_event', true),
         ('tenant_engineering_job', true),
-        ('tenant_engineering_validation', true)
+        ('tenant_engineering_validation', true),
+        ('tenant_validation_nonce', true)
 ),
 policy_summary AS (
     SELECT polrelid,
