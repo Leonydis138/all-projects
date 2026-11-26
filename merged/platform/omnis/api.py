@@ -691,8 +691,8 @@ def list_tenant_engineering_jobs(
     limit: int = 50,
     principal: Principal = Depends(tenant_identity),
 ) -> dict:
-    if not principal.allows("engineering:propose"):
-        raise HTTPException(403, "tenant role lacks engineering:propose")
+    if not principal.allows("engineering:read"):
+        raise HTTPException(403, "tenant role lacks engineering:read")
     try:
         return {"jobs": _tenant_engineering_store().list(
             principal.tenant_id, principal.principal_id, limit
@@ -708,8 +708,8 @@ def get_tenant_engineering_job(
     job_id: str,
     principal: Principal = Depends(tenant_identity),
 ) -> dict:
-    if not principal.allows("engineering:propose"):
-        raise HTTPException(403, "tenant role lacks engineering:propose")
+    if not principal.allows("engineering:read"):
+        raise HTTPException(403, "tenant role lacks engineering:read")
     try:
         return {"job": _tenant_engineering_store().get(
             principal.tenant_id, principal.principal_id, job_id
