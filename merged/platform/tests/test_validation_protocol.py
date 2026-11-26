@@ -203,6 +203,7 @@ def test_result_rejects_mismatched_manifest_digest_and_worker_key():
         verify_result(
             valid_result, scheduler_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
+        trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
         )
 
 
@@ -234,6 +235,7 @@ def test_passing_result_requires_success_exit_and_verified_cleanup():
         verify_result(
             result, worker_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
+        trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
         )
 
 
