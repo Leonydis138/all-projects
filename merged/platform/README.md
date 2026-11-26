@@ -33,7 +33,7 @@ Set up the free local assistant before sending inference requests: install Ollam
 
 Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
 the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,
-apply migrations 001 through 017 in order using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
+apply migrations 001 through 020 in order using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
 DSN for a dedicated non-owner runtime role with only the table- and column-level
 privileges documented in `migrations/README.md`.
 Remote connections require certificate and hostname verification (`sslmode=verify-full`);
