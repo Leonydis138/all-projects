@@ -62,4 +62,13 @@ Migration `019_tenant_engineering_validation_evidence.sql` adds an append-only, 
 
 The migration intentionally grants no table privileges to PUBLIC and does not add an API endpoint that can claim a validation passed. Production deployment must provision a dedicated validation-worker database role only after the worker has been independently isolated and authenticated. Grant `USAGE` on schema `omnis`; `SELECT` on `tenant_engineering_job`, `tenant_membership`, `principal`, and `tenant`; and `SELECT, INSERT` on `tenant_engineering_validation`. Do not grant `UPDATE`/`DELETE` on the evidence table, or `INSERT` on it to the ordinary OMNIS API role. The worker identity must be an active tenant principal and set both transaction-local tenant/principal context values.
 
+Migration 021 adds the durable one-time manifest nonce registry. It is not part
+of the ordinary API role: provision separate non-owner
+`omnis_validation_scheduler` and `omnis_validation_collector` roles. The
+scheduler receives INSERT only; the collector receives SELECT, UPDATE only on
+`consumed_at`, and EXECUTE on the SECURITY INVOKER consume function. Both roles
+must use transaction-local tenant and principal context for an active service
+principal. The PostgreSQL readiness probe now requires the nonce table to exist
+with forced RLS and tenant-scoped policies.
+
 Evidence is immutable after insertion. The database rejects evidence for a proposal whose stored digest no longer matches or whose job is no longer in the proposed state. This is a storage boundary, not proof that a runner is trustworthy: a production worker still needs authenticated execution, network/filesystem/resource isolation, patch-digest verification, and independently verifiable report hashing before this ledger can be treated as validation proof.
