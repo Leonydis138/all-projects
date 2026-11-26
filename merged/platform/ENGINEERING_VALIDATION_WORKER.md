@@ -166,11 +166,10 @@ sha256(canonical_json([list(argv) for argv in policy.commands])).hexdigest()
 After execution, the worker compares the runner's base-snapshot digest and
 patch digest to the manifest. It signs the result envelope with its dedicated
 Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
-a passing signed result. The Docker CLI currently attaches the container's
-stdout and stderr as one combined stream; the adapter records the bounded
-combined-stream digest in `stdout_sha256` and the empty-stream digest in
-`stderr_sha256`. This limitation must be removed if downstream consumers need
-separate stdout/stderr provenance.
+a passing signed result. The runner captures Docker CLI stdout and stderr through separate pipes while
+applying one combined byte ceiling. The worker signs the independently captured
+stream digests in `stdout_sha256` and `stderr_sha256`; raw output is not included
+in the signed result.
 
 The nonce callback is deliberately an injected boundary. The worker must not
 receive a PostgreSQL DSN. A production deployment still needs a control-plane
