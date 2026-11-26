@@ -94,7 +94,7 @@ or readiness failures. `docker compose down` retains the named data volume;
 
 Compose does not create a PostgreSQL server. Tenant identity, tenant storage, and
 tenant assistant features require an external PostgreSQL database with migrations
-001-017 applied, a dedicated non-owner runtime role, and the documented grants.
+001-020 applied, a dedicated non-owner runtime role, and the documented grants.
 Do not put the owner/provisioning DSN in `OMNIS_DATABASE_URL`.
 
 ## Controlled source acquisition
