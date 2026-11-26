@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
+import re
 from uuid import UUID
 
 from .validation_protocol import canonical_json, sha256_hex
@@ -55,9 +56,7 @@ class PostgresValidationDispatchLedger:
 
     @staticmethod
     def _worker(value: str) -> str:
-        if (not isinstance(value, str) or not value or len(value) > 128
-                or not value[0].isalnum()
-                or any(not (c.isalnum() or c in "._:-") for c in value)):
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", value):
             raise ValidationDispatchLedgerError("worker_id is invalid")
         return value
 
@@ -86,8 +85,9 @@ class PostgresValidationDispatchLedger:
             raise ValidationDispatchLedgerError("signed manifest tenant/job binding does not match request")
         if payload.get("audience") != worker:
             raise ValidationDispatchLedgerError("signed manifest audience does not match target worker")
-        encoded = canonical_json(document)
-        digest = sha256_hex(encoded)
+        encoded_bytes = canonical_json(document)
+        encoded = encoded_bytes.decode("utf-8")
+        digest = sha256_hex(encoded_bytes)
         with self._connect() as db:
             with db.cursor() as cur:
                 self._scope(cur, tenant, principal)
