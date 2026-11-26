@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** architecture and security contract only. This document does not claim that a sandbox or worker currently exists.
+**Status:** protocol primitives, a constrained Docker runner, and a signed worker handoff are implemented. A production scheduler, immutable repository-intake service, remote nonce-capability endpoint, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -50,7 +50,7 @@ Human approval is a separate proposal state: proposed → approved or rejected. 
 3. Trusted intake reloads the proposal from PostgreSQL, recomputes the canonical proposal digest, checks tenant/job state, and resolves the repository through a server-side allowlist.
 4. Intake resolves the base ref to an immutable commit SHA, verifies the patch applies cleanly, stages an immutable snapshot, and calculates source-tree and patch digests.
 5. The scheduler assigns a fresh worker VM and a server-selected profile. The worker receives a one-time job capability limited to that attempt and result submission. It receives no database DSN.
-6. The worker verifies the signed manifest, runs the fixed profile, captures bounded output, and returns a structured result. It does not write directly to PostgreSQL.
+6. The worker verifies the scheduler signature and audience, consumes the one-time nonce through an injected narrowly scoped control-plane callback, checks the exact local profile, runs the fixed Docker profile, compares the staged source and patch digests, and signs the structured result. It has no PostgreSQL DSN and does not write directly to PostgreSQL. The current adapter is `omnis.signed_validation_worker.SignedValidationWorker`; production must supply a remote nonce-capability callback rather than a database connection.
 7. The evidence collector authenticates the worker, validates manifest/result binding, recomputes digests, confirms the job remains eligible, and inserts evidence using the dedicated database role and transaction-local tenant/principal context.
 8. The worker VM and scratch artifacts are destroyed. Evidence retains profile/image identity, result metadata, digests, and bounded logs or log digests under a defined retention policy.
 9. A human reviewer inspects the exact source commit, patch digest, profile, image digest, result, and report. Approval binds to the proposal and patch digests.
@@ -146,3 +146,35 @@ No production tenant should be enabled until the threat model, runbook, key rota
 8. Test in a non-production tenant, complete isolation acceptance, then enable tenants deliberately.
 
 Until these steps are complete, OMNIS must continue to treat validation as externally supplied evidence and must not execute repository patches.
+
+
+## Implemented signed worker handoff
+
+`SignedValidationWorker` is the protocol adapter between the existing
+`DockerValidationRunner` and the evidence collector. It verifies the signed
+scheduler manifest before execution, consumes its nonce through an injected
+callback, and refuses to start unless the local policy ID, image digest,
+profile version, and fixed command-vector digest match the signed profile.
+
+The command-vector digest is SHA-256 over the protocol canonical JSON encoding
+of the ordered argument vectors:
+
+```python
+sha256(canonical_json([list(argv) for argv in policy.commands])).hexdigest()
+```
+
+After execution, the worker compares the runner's base-snapshot digest and
+patch digest to the manifest. It signs the result envelope with its dedicated
+Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
+a passing signed result. The Docker CLI currently attaches the container's
+stdout and stderr as one combined stream; the adapter records the bounded
+combined-stream digest in `stdout_sha256` and the empty-stream digest in
+`stderr_sha256`. This limitation must be removed if downstream consumers need
+separate stdout/stderr provenance.
+
+The nonce callback is deliberately an injected boundary. The worker must not
+receive a PostgreSQL DSN. A production deployment still needs a control-plane
+capability endpoint that authorizes one attempt's nonce consumption without
+granting general database access, plus scheduler/worker provisioning and
+end-to-end integration tests. The adapter and its unit tests do not claim that
+production dispatch or VM isolation has been deployed.
