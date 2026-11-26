@@ -18,8 +18,8 @@ _ROLE_PERMISSIONS = {
     "owner": frozenset({"identity:read", "tenant:manage", "members:manage", "credentials:manage", "evidence:read", "evidence:write", "governance:execute", "audit:read", "decision_rules:read", "decision_rules:manage", "assistant:use", "usage:read", "engineering:read", "engineering:propose", "engineering:approve"}),
     "admin": frozenset({"identity:read", "members:manage", "credentials:manage", "evidence:read", "evidence:write", "governance:execute", "audit:read", "decision_rules:read", "decision_rules:manage", "assistant:use", "usage:read", "engineering:read", "engineering:propose", "engineering:approve"}),
     "operator": frozenset({"identity:read", "evidence:read", "evidence:write", "governance:execute", "decision_rules:read", "assistant:use", "usage:read", "engineering:read", "engineering:propose"}),
-    "analyst": frozenset({"identity:read", "evidence:read", "governance:execute", "audit:read", "decision_rules:read", "assistant:use", "usage:read"}),
-    "reader": frozenset({"identity:read", "evidence:read", "decision_rules:read", "assistant:use", "usage:read"}),
+    "analyst": frozenset({"identity:read", "evidence:read", "governance:execute", "audit:read", "decision_rules:read", "assistant:use", "usage:read", "engineering:read"}),
+    "reader": frozenset({"identity:read", "evidence:read", "decision_rules:read", "assistant:use", "usage:read", "engineering:read"}),
 }
 
 
