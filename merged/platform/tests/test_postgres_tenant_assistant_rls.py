@@ -624,7 +624,7 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
     # INSERT trigger independently hashes before accepting the evidence.
     with psycopg.connect(assistant_rls_dsn) as db:
         report_digest = db.execute(
-            "SELECT encode(omnis.digest(convert_to(%s::jsonb::text, 'UTF8'), 'sha256'), 'hex')",
+            "SELECT encode(public.digest(convert_to(%s::jsonb::text, 'UTF8'), 'sha256'), 'hex')",
             (json.dumps(report),),
         ).fetchone()[0]
 
