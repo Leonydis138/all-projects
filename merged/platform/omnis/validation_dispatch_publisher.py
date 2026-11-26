@@ -7,6 +7,7 @@ commands, or credentials to the queue.
 from __future__ import annotations
 
 import re
+from dataclasses import asdict, dataclass
 from typing import Any, Mapping, Protocol
 from uuid import UUID
 
@@ -92,14 +93,14 @@ class ValidationDispatchPublisher:
         manifest_sha256 = dispatch.get("manifest_sha256")
         if not isinstance(manifest_sha256, str) or not _SHA256.fullmatch(manifest_sha256):
             raise ValueError("manifest_sha256 must be lowercase SHA-256 hex")
-        return {
+        return parse_validation_dispatch_message({
             "schema": MESSAGE_SCHEMA,
             "tenant_id": tenant_id,
             "job_id": job_id,
             "attempt_id": attempt_id,
             "worker_id": worker_id,
             "manifest_sha256": manifest_sha256,
-        }
+        }).to_dict()
 
     def publish_prepared(
         self, *, tenant_id: str, principal_id: str, dispatch: Mapping[str, Any]
@@ -205,3 +206,50 @@ class ValidationDispatchPublisher:
             "broker_message_id": broker_message_id,
             "state": "published",
         }
+
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationDispatchMessage:
+    """Validated, immutable queue envelope; contains no executable input."""
+
+    schema: str
+    tenant_id: str
+    job_id: str
+    attempt_id: str
+    worker_id: str
+    manifest_sha256: str
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+
+def parse_validation_dispatch_message(value: Any) -> ValidationDispatchMessage:
+    """Parse the exact allowlisted queue schema and reject unknown fields."""
+    if not isinstance(value, Mapping):
+        raise ValueError("dispatch queue message must be an object")
+    expected = {
+        "schema", "tenant_id", "job_id", "attempt_id",
+        "worker_id", "manifest_sha256",
+    }
+    if set(value.keys()) != expected:
+        raise ValueError("dispatch queue message has missing or unsupported fields")
+    if value.get("schema") != MESSAGE_SCHEMA:
+        raise ValueError("dispatch queue message schema is unsupported")
+    tenant_id = ValidationDispatchPublisher._uuid(value.get("tenant_id"), "tenant_id")
+    job_id = ValidationDispatchPublisher._uuid(value.get("job_id"), "job_id")
+    attempt_id = ValidationDispatchPublisher._uuid(value.get("attempt_id"), "attempt_id")
+    worker_id = ValidationDispatchPublisher._required_text(value.get("worker_id"), "worker_id", 128)
+    if not _WORKER_ID.fullmatch(worker_id):
+        raise ValueError("worker_id is invalid")
+    manifest_sha256 = value.get("manifest_sha256")
+    if not isinstance(manifest_sha256, str) or not _SHA256.fullmatch(manifest_sha256):
+        raise ValueError("manifest_sha256 must be lowercase SHA-256 hex")
+    return ValidationDispatchMessage(
+        schema=MESSAGE_SCHEMA,
+        tenant_id=tenant_id,
+        job_id=job_id,
+        attempt_id=attempt_id,
+        worker_id=worker_id,
+        manifest_sha256=manifest_sha256,
+    )
