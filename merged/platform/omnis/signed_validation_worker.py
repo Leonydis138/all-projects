@@ -1,15 +1,15 @@
 """Signed handoff from a disposable validation runner to the evidence collector.
 
-This worker has no PostgreSQL dependency. A deployment supplies a narrowly
-scoped nonce-consumption callback (normally backed by a trusted control-plane
-capability endpoint), a scheduler public-key registry, and a worker signing key.
+The scheduler consumes the durable nonce before dispatch. The worker verifies
+the scheduler signature and worker-specific audience offline; it has no
+PostgreSQL dependency and no nonce-registry network dependency.
 """
 from __future__ import annotations
 
 import hashlib
 import re
 from datetime import datetime, timezone
-from typing import Any, Callable, Mapping
+from typing import Any, Mapping
 
 from .validation_protocol import (
     RESULT_SCHEMA,
@@ -34,7 +34,7 @@ def command_vector_sha256(policy: ValidationPolicy) -> str:
 
 
 class SignedValidationWorker:
-    """Verify a scheduler manifest, run one fixed profile, and sign its result."""
+    """Verify a worker-targeted scheduler manifest, run one fixed profile, sign result."""
 
     def __init__(
         self,
@@ -51,7 +51,7 @@ class SignedValidationWorker:
         ):
             raise ValueError("worker_id is invalid")
         if not isinstance(expected_audience, str) or expected_audience != worker_id:
-            raise ValueError("expected_audience must equal this worker unique identity")
+            raise ValueError("expected_audience must equal this worker's unique identity")
         if not isinstance(trusted_scheduler_keys, Mapping) or not trusted_scheduler_keys:
             raise ValueError("trusted scheduler keys are required")
         if not isinstance(allowed_profiles, Mapping) or not allowed_profiles:
@@ -71,7 +71,7 @@ class SignedValidationWorker:
         patch: str,
         policy: ValidationPolicy,
     ) -> dict[str, Any]:
-        """Consume the one-time capability, run, bind digests, and sign the result."""
+        """Verify the dispatch envelope, run, bind digests, and sign the result."""
         try:
             manifest = verify_manifest_signature(
                 manifest_document,
@@ -130,8 +130,8 @@ class SignedValidationWorker:
             "completed_at": execution.completed_at or completed_at.isoformat(),
             "status": execution.status,
             "exit_code": execution.exit_code,
-            "stdout_sha256": hashlib.sha256(combined_output).hexdigest(),
-            "stderr_sha256": hashlib.sha256(b"").hexdigest(),
+            "stdout_sha256": hashlib.sha256(stdout_bytes).hexdigest(),
+            "stderr_sha256": hashlib.sha256(stderr_bytes).hexdigest(),
             "cleanup_verified": True,
         }
         try:
