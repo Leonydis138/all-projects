@@ -8,7 +8,6 @@ import requests
 from pysat.formula import CNF
 from pysat.solvers import Minisat22
 
-subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "pip"])
 
 # Ethics guard (from previous implementation)
 class EthicsGuard:
