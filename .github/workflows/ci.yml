@@ -168,7 +168,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Validate static sites and Android build inputs
+      - name: Run structural checks and validate Android build inputs
         run: |
           set -euo pipefail
           python - <<'PY'
