@@ -447,9 +447,10 @@ def test_postgres_dispatch_adapter_persists_and_advances_attempt(validation_dsn)
     assert running["state"] == "running"
     completed = ledger.complete(
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
-        attempt_id=str(attempt_id), status="passed",
+        attempt_id=str(attempt_id), status="infrastructure_error",
+        failure_code="worker_host_lost",
     )
-    assert completed["state"] == "passed"
+    assert completed["state"] == "infrastructure_error"
 
 
 def test_postgres_dispatch_adapter_never_republishes_attempt(validation_dsn):
@@ -551,3 +552,38 @@ def test_database_dispatch_guard_rejects_missing_manifest_identity(validation_ds
                        VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
                     (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
                 )
+
+
+
+def test_scheduler_cannot_finalize_signed_validation_result_states(validation_dsn):
+    from omnis.postgres_validation_dispatch import ValidationDispatchLedgerError
+
+    job = _seed_job(validation_dsn, "dispatch-result-state-boundary")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id="broker-result-boundary",
+    )
+    ledger.mark_running(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    for status in ("passed", "failed", "blocked"):
+        with pytest.raises(ValidationDispatchLedgerError, match="signed evidence collector"):
+            ledger.complete(
+                tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+                attempt_id=str(attempt_id), status=status,
+            )
+    with pytest.raises(ValidationDispatchLedgerError, match="failure code"):
+        ledger.complete(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            attempt_id=str(attempt_id), status="infrastructure_error",
+        )
