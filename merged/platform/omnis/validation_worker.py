@@ -244,7 +244,6 @@ class DockerValidationRunner:
         started_clock = time.monotonic()
         status = "failed"
         exit_code: int | None = None
-        output = ""
         timed_out = False
         output_limited = False
         container_name = "omnis-validation-" + uuid4().hex
@@ -301,14 +300,15 @@ class DockerValidationRunner:
                     raise ValidationWorkerError("unable to populate bounded workspace: " + detail)
                 process = subprocess.Popen(
                     [self.docker_binary, "start", "--attach", container_id],
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
                 )
-                collected = bytearray()
+                collected = {"stdout": bytearray(), "stderr": bytearray()}
                 deadline = time.monotonic() + self.limits.timeout_seconds
                 with selectors.DefaultSelector() as selector:
-                    assert process.stdout is not None
-                    selector.register(process.stdout, selectors.EVENT_READ)
-                    while True:
+                    assert process.stdout is not None and process.stderr is not None
+                    selector.register(process.stdout, selectors.EVENT_READ, data="stdout")
+                    selector.register(process.stderr, selectors.EVENT_READ, data="stderr")
+                    while selector.get_map() or process.poll() is None:
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             timed_out = True
@@ -319,25 +319,14 @@ class DockerValidationRunner:
                             if not chunk:
                                 selector.unregister(key.fileobj)
                                 continue
-                            available = self.limits.output_bytes - len(collected)
-                            collected.extend(chunk[:max(0, available)])
+                            total_collected = len(collected["stdout"]) + len(collected["stderr"])
+                            available = self.limits.output_bytes - total_collected
+                            collected[key.data].extend(chunk[:max(0, available)])
                             if len(chunk) > available:
                                 output_limited = True
                                 break
                         if output_limited:
                             break
-                        if process.poll() is not None and not selector.get_map():
-                            break
-                        if process.poll() is not None and not events:
-                            # Drain any bytes still buffered after process exit.
-                            chunk = os.read(process.stdout.fileno(), 65536)
-                            if not chunk:
-                                break
-                            available = self.limits.output_bytes - len(collected)
-                            collected.extend(chunk[:max(0, available)])
-                            if len(chunk) > available:
-                                output_limited = True
-                                break
                 if timed_out or output_limited:
                     subprocess.run([self.docker_binary, "kill", container_id],
                                    capture_output=True, timeout=10, check=False)
@@ -347,7 +336,8 @@ class DockerValidationRunner:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     exit_code = process.wait(timeout=5)
-                output = bytes(collected).decode("utf-8", errors="replace")
+                stdout = bytes(collected["stdout"]).decode("utf-8", errors="replace")
+                stderr = bytes(collected["stderr"]).decode("utf-8", errors="replace")
                 if timed_out or output_limited:
                     status = "blocked"
                     exit_code = 124 if timed_out else 125
@@ -379,7 +369,10 @@ class DockerValidationRunner:
             "timed_out": timed_out,
             "output_limited": output_limited,
             "duration_ms": round((time.monotonic() - started_clock) * 1000),
-            "output": output,
+            "stdout": stdout,
+            "stderr": stderr,
+            "stdout_sha256": hashlib.sha256(bytes(collected["stdout"])).hexdigest(),
+            "stderr_sha256": hashlib.sha256(bytes(collected["stderr"])).hexdigest(),
         }
         # Return evidence only. Persistence and PostgreSQL JSONB digesting are
         # intentionally separate responsibilities and are not implied here.

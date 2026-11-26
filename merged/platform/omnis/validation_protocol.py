@@ -248,15 +248,19 @@ def validate_manifest(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def verify_manifest(document: dict[str, Any], trusted_scheduler_keys: Mapping[str, bytes],
-                    *, expected_audience: str, allowed_profiles: Mapping[str, Mapping[str, str]],
-                    consume_nonce: Callable[[str, datetime], bool],
-                    now: datetime | None = None) -> dict[str, Any]:
-    """Verify a scheduler manifest and atomically consume its one-time nonce.
+def verify_manifest_signature(
+    document: dict[str, Any],
+    trusted_scheduler_keys: Mapping[str, bytes],
+    *,
+    expected_audience: str,
+    allowed_profiles: Mapping[str, Mapping[str, str]],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify a scheduler manifest without requiring worker-side database access.
 
-    consume_nonce(nonce, expires_at) must durably and atomically reject a nonce
-    already consumed. This module intentionally does not provide in-memory replay
-    protection that could be lost on restart or bypassed across worker instances.
+    The scheduler must consume the durable nonce before publishing the manifest
+    to the queue. Workers verify this signed, worker-targeted dispatch envelope
+    but never receive a database credential or nonce-registry connection.
     """
     payload = verify_document(
         document, trusted_scheduler_keys, expected_purpose="omnis-validation-manifest"
@@ -284,8 +288,33 @@ def verify_manifest(document: dict[str, Any], trusted_scheduler_keys: Mapping[st
         raise ValidationProtocolError("manifest has expired")
     if expires <= issued or expires - issued > timedelta(seconds=_MAX_MANIFEST_LIFETIME):
         raise ValidationProtocolError("manifest lifetime exceeds policy")
+    return payload
+
+
+def verify_manifest(
+    document: dict[str, Any],
+    trusted_scheduler_keys: Mapping[str, bytes],
+    *,
+    expected_audience: str,
+    allowed_profiles: Mapping[str, Mapping[str, str]],
+    consume_nonce: Callable[[str, datetime], bool],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify a scheduler manifest and atomically consume its one-time nonce.
+
+    This is the scheduler-side dispatch operation. The durable nonce must be
+    consumed before the signed manifest is published to a worker queue.
+    """
+    payload = verify_manifest_signature(
+        document,
+        trusted_scheduler_keys,
+        expected_audience=expected_audience,
+        allowed_profiles=allowed_profiles,
+        now=now,
+    )
     if not callable(consume_nonce):
         raise ValidationProtocolError("durable nonce-consumption callback is required")
+    expires = _timestamp(payload["expires_at"], "expires_at")
     try:
         consumed = consume_nonce(payload["nonce"], expires)
     except Exception as exc:
@@ -339,7 +368,7 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
                   *, manifest_document: dict[str, Any],
                   trusted_scheduler_keys: Mapping[str, bytes],
                   trusted_worker_ids: Mapping[str, str],
-                  expected_audience: str,
+                  expected_audience: str | Mapping[str, str],
                   allowed_profiles: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     """Verify both signatures and bind the worker result to the exact scheduler manifest."""
     manifest_payload = verify_document(
@@ -347,7 +376,21 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         expected_purpose="omnis-validation-manifest",
     )
     validate_manifest(manifest_payload)
-    if not isinstance(expected_audience, str) or manifest_payload["audience"] != expected_audience:
+    result = verify_document(
+        document, trusted_worker_keys, expected_purpose="omnis-validation-result"
+    )
+    if not isinstance(trusted_worker_ids, Mapping):
+        raise ValidationProtocolError("trusted worker identity registry is required")
+    trusted_worker_id = trusted_worker_ids.get(document["key_id"])
+    if not isinstance(trusted_worker_id, str) or not trusted_worker_id:
+        raise ValidationProtocolError("worker signing key has no trusted worker identity")
+    if isinstance(expected_audience, Mapping):
+        target_audience = expected_audience.get(document["key_id"])
+        if target_audience != trusted_worker_id:
+            raise ValidationProtocolError("trusted worker audience does not match the signing identity")
+    else:
+        target_audience = expected_audience
+    if not isinstance(target_audience, str) or manifest_payload["audience"] != target_audience:
         raise ValidationProtocolError("manifest audience does not match the evidence collector")
     profile = allowed_profiles.get(manifest_payload["profile_id"]) if isinstance(allowed_profiles, Mapping) else None
     if not isinstance(profile, Mapping) or any(
@@ -355,13 +398,8 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         for field in ("profile_version", "image_digest", "command_sha256")
     ):
         raise ValidationProtocolError("manifest execution profile is not in the collector allowlist")
-    result = verify_document(
-        document, trusted_worker_keys, expected_purpose="omnis-validation-result"
-    )
     validate_result(result)
-    if not isinstance(trusted_worker_ids, Mapping):
-        raise ValidationProtocolError("trusted worker identity registry is required")
-    if trusted_worker_ids.get(document.get("key_id")) != result["worker_id"]:
+    if trusted_worker_id != result["worker_id"]:
         raise ValidationProtocolError("worker identity does not match the signing key")
     if result["attempt_id"] != manifest_payload["attempt_id"]:
         raise ValidationProtocolError("result attempt_id differs from the signed manifest")

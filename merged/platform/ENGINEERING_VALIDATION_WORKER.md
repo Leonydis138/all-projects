@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** architecture and security contract only. This document does not claim that a sandbox or worker currently exists.
+**Status:** protocol primitives, a constrained Docker runner, and a signed worker handoff are implemented. A production scheduler, immutable repository-intake service, remote nonce-capability endpoint, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -46,11 +46,11 @@ proposed → queued → running → passed | failed | blocked | cancelled | time
 Human approval is a separate proposal state: proposed → approved or rejected. A validation result is never approval. Evidence insertion must continue to serialize against the human decision through the parent-row lock introduced by migration 020.
 
 1. The API validates and stores a proposal through EngineeringJobStore. It creates no process and sends no code to an execution runtime.
-2. The dispatcher enqueues only tenant ID, job ID, and an opaque request nonce. Queue messages contain no patch, credentials, or commands.
+2. The scheduler creates a fresh attempt and nonce, registers the nonce digest in PostgreSQL, signs a manifest for the selected worker's unique identity, and atomically consumes the nonce through the scheduler-only registry adapter before publishing the queue message. Queue messages contain no patch, credentials, or commands. If dispatch outcome is uncertain, the scheduler abandons that attempt and creates a new attempt/nonce rather than replaying the signed manifest.
 3. Trusted intake reloads the proposal from PostgreSQL, recomputes the canonical proposal digest, checks tenant/job state, and resolves the repository through a server-side allowlist.
 4. Intake resolves the base ref to an immutable commit SHA, verifies the patch applies cleanly, stages an immutable snapshot, and calculates source-tree and patch digests.
-5. The scheduler assigns a fresh worker VM and a server-selected profile. The worker receives a one-time job capability limited to that attempt and result submission. It receives no database DSN.
-6. The worker verifies the signed manifest, runs the fixed profile, captures bounded output, and returns a structured result. It does not write directly to PostgreSQL.
+5. The scheduler assigns a fresh, single-job worker VM and a server-selected profile. The signed manifest audience is the selected worker's unique identity, not a shared worker-pool audience. The worker receives no database DSN and no general-purpose API credential.
+6. The worker verifies the scheduler signature and audience, consumes the one-time nonce through an injected narrowly scoped control-plane callback, checks the exact local profile, runs the fixed Docker profile, compares the staged source and patch digests, and signs the structured result. It has no PostgreSQL DSN and does not write directly to PostgreSQL. The current adapter is `omnis.signed_validation_worker.SignedValidationWorker`; production must supply a remote nonce-capability callback rather than a database connection.
 7. The evidence collector authenticates the worker, validates manifest/result binding, recomputes digests, confirms the job remains eligible, and inserts evidence using the dedicated database role and transaction-local tenant/principal context.
 8. The worker VM and scratch artifacts are destroyed. Evidence retains profile/image identity, result metadata, digests, and bounded logs or log digests under a defined retention policy.
 9. A human reviewer inspects the exact source commit, patch digest, profile, image digest, result, and report. Approval binds to the proposal and patch digests.
@@ -146,3 +146,63 @@ No production tenant should be enabled until the threat model, runbook, key rota
 8. Test in a non-production tenant, complete isolation acceptance, then enable tenants deliberately.
 
 Until these steps are complete, OMNIS must continue to treat validation as externally supplied evidence and must not execute repository patches.
+
+
+## Implemented signed worker handoff
+
+`SignedValidationWorker` is the protocol adapter between the existing
+`DockerValidationRunner` and the evidence collector. The scheduler consumes
+the durable nonce before dispatch through `verify_manifest` and
+`PostgresValidationNonceRegistry`. The worker verifies the signed manifest
+offline through `verify_manifest_signature`; it does not consume the nonce or
+make a network call. It refuses to start unless the audience equals its unique
+worker identity and the local policy ID, image digest, profile version, and
+fixed command-vector digest match the signed profile.
+
+The command-vector digest is SHA-256 over the protocol canonical JSON encoding
+of the ordered argument vectors:
+
+```python
+sha256(canonical_json([list(argv) for argv in policy.commands])).hexdigest()
+```
+
+After execution, the worker compares the runner's base-snapshot digest and
+patch digest to the manifest. It signs the result envelope with its dedicated
+Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
+a passing signed result. The runner captures Docker CLI stdout and stderr through separate pipes while
+applying one combined byte ceiling. The worker signs the independently captured
+stream digests in `stdout_sha256` and `stderr_sha256`; raw output is not included
+in the signed result.
+
+The worker has no nonce callback, database credential, or network dependency.
+The scheduler alone uses its dedicated nonce-registry DSN to register and
+consume attempts before queue publication. A production deployment still needs
+scheduler/queue integration, repository intake, disposable VM provisioning,
+worker-key provisioning/rotation, and end-to-end integration tests. A queue
+redelivery must never replay the original manifest: create a new attempt and
+nonce whenever dispatch certainty is lost. The adapter and its unit tests do not claim that
+production dispatch or VM isolation has been deployed.
+
+
+The collector's trusted worker registry maps each Ed25519 key ID to one worker
+identity. Configure `expected_audience` as the same key-ID-to-worker-ID mapping;
+the verifier requires the signed manifest audience, trusted key identity, and
+result worker ID to agree. A shared pool audience is not accepted for this
+worker-targeted dispatch mode.
+
+
+## Scheduler manifest issuer
+
+`omnis.signed_validation_scheduler.ValidationDispatchIssuer` is the scheduler
+preparation primitive. It accepts only operator-configured repository, worker,
+and profile registries; creates a fresh attempt ID and high-entropy nonce;
+signs the worker-targeted manifest; registers the nonce digest; and calls
+`verify_manifest` with the nonce-registry consumer. It returns the manifest
+only after durable consumption succeeds. Queue publication is intentionally a
+separate caller action and must happen only after `issue` returns. If queue
+publication is uncertain, the scheduler must abandon that attempt and issue a
+new one rather than replaying the manifest.
+
+This issuer does not fetch repositories, resolve mutable refs, stage source
+trees, update job lifecycle state, or publish queue messages. Those remain
+separate scheduler/intake responsibilities.
