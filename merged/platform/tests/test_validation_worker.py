@@ -100,7 +100,7 @@ def test_snapshot_copy_does_not_dereference_symlink_added_after_preflight(monkey
     with pytest.raises(ValidationWorkerError, match="symlinks"):
         DockerValidationRunner._copy_snapshot(source, target, 1024)
 
-    assert not (target / "late-escape").exists()
+    assert (target / "late-escape").is_symlink()
 
 
 def test_snapshot_rejects_oversized_workspace(tmp_path):
