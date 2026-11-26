@@ -78,6 +78,31 @@ def test_snapshot_rejects_symlinks(tmp_path):
         DockerValidationRunner._copy_snapshot(source, target, 1024)
 
 
+def test_snapshot_copy_does_not_dereference_symlink_added_after_preflight(monkeypatch, tmp_path):
+    import omnis.validation_worker as worker_module
+
+    source = tmp_path / "source"
+    target = tmp_path / "snapshot"
+    source.mkdir()
+    (source / "app.py").write_text("safe", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("must not be copied", encoding="utf-8")
+
+    original_copytree = worker_module.shutil.copytree
+
+    def race_copytree(src, dst, **kwargs):
+        (Path(src) / "late-escape").symlink_to(outside)
+        return original_copytree(src, dst, **kwargs)
+
+    from pathlib import Path
+    monkeypatch.setattr(worker_module.shutil, "copytree", race_copytree)
+
+    with pytest.raises(ValidationWorkerError, match="symlinks"):
+        DockerValidationRunner._copy_snapshot(source, target, 1024)
+
+    assert not (target / "late-escape").exists()
+
+
 def test_snapshot_rejects_oversized_workspace(tmp_path):
     source = tmp_path / "source"
     target = tmp_path / "snapshot"
