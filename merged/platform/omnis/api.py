@@ -27,6 +27,7 @@ from .tenant_admin import TenantAdminError, TenantAdminStore, TenantAdminUnavail
 from .tenant_decision_rules import TenantDecisionRuleStore, TenantRuleError, TenantRuleUnavailable
 from .tenant_assistant import TenantAssistantStore, TenantConversationError, TenantConversationUnavailable
 from .tenant_usage import TenantUsageError, TenantUsageStore, TenantUsageUnavailable
+from .engineering_jobs import EngineeringJobError, EngineeringJobStore, EngineeringJobUnavailable
 from .protocols import AEON, Context
 from .recommend import Recommender
 from .identity import IdentityUnavailable, InvalidCredential, Principal, authenticate_api_key
@@ -52,6 +53,7 @@ tenant_admin = (TenantAdminStore(config.DATABASE_URL, os.environ.get('OMNIS_API_
 tenant_decision_rules = TenantDecisionRuleStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_assistant = TenantAssistantStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_usage = TenantUsageStore(config.DATABASE_URL) if config.DATABASE_URL else None
+tenant_engineering_jobs = EngineeringJobStore(config.DATABASE_URL) if config.DATABASE_URL else None
 STATIC = Path(__file__).parent / "static"
 _HEALTH_CACHE_TTL_SECONDS = 2.0
 _health_lock = threading.Lock()
@@ -102,8 +104,9 @@ async def audit_api_requests(request: Request, call_next):
         "/v1/tenant/decision-rules",
         "/v1/tenant/assistant/conversations",
         "/v1/tenant/usage",
+        "/v1/tenant/engineering/jobs",
     }
-    if path.startswith("/v1/tenant/assistant/conversations/") or path.startswith("/v1/tenant/decision-rules/") or path.startswith("/v1/tenant/members/") or path.startswith("/v1/tenant/credentials/"):
+    if path.startswith("/v1/tenant/engineering/jobs/") or path.startswith("/v1/tenant/assistant/conversations/") or path.startswith("/v1/tenant/decision-rules/") or path.startswith("/v1/tenant/members/") or path.startswith("/v1/tenant/credentials/"):
         tenant_auth_paths.add(path)
     if path in tenant_auth_paths:
         authorization = request.headers.get("authorization", "")
@@ -331,6 +334,20 @@ class TenantDecisionRuleIn(BaseModel):
     value: Any
     action: str = Field(min_length=1, max_length=160)
     priority: int = Field(default=0, ge=-100000, le=100000)
+
+
+class TenantEngineeringJobIn(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    objective: str = Field(min_length=1, max_length=4000)
+    repository: str = Field(min_length=3, max_length=201)
+    base_ref: str = Field(default="main", min_length=1, max_length=255)
+    plan: list[str] = Field(min_length=1, max_length=40)
+    patch: str = Field(default="", max_length=100000)
+
+
+class TenantEngineeringDecisionIn(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    note: str = Field(min_length=8, max_length=1000)
 
 
 class TenantCredentialIn(BaseModel):
@@ -636,6 +653,95 @@ def _tenant_usage_store() -> TenantUsageStore:
     if tenant_usage is None:
         raise HTTPException(503, "PostgreSQL tenant usage metering is not configured")
     return tenant_usage
+
+
+
+def _tenant_engineering_store() -> EngineeringJobStore:
+    if tenant_engineering_jobs is None:
+        raise HTTPException(503, "PostgreSQL tenant engineering jobs are not configured")
+    return tenant_engineering_jobs
+
+
+@app.post("/v1/tenant/engineering/jobs")
+def create_tenant_engineering_job(
+    body: TenantEngineeringJobIn,
+    principal: Principal = Depends(tenant_identity),
+) -> dict:
+    if not principal.allows("engineering:propose"):
+        raise HTTPException(403, "tenant role lacks engineering:propose")
+    proposal = body.model_dump()
+    try:
+        gated(
+            "tenant.engineering.job.propose",
+            {"repository": body.repository, "objective_length": len(body.objective),
+             "plan_steps": len(body.plan), "patch_present": bool(body.patch)},
+            actor=principal.principal_id, tenant_id=principal.tenant_id,
+        )
+        return {"job": _tenant_engineering_store().create(
+            principal.tenant_id, principal.principal_id, proposal, _require_tenant_audit()
+        )}
+    except EngineeringJobError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except EngineeringJobUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/v1/tenant/engineering/jobs")
+def list_tenant_engineering_jobs(
+    limit: int = 50,
+    principal: Principal = Depends(tenant_identity),
+) -> dict:
+    if not principal.allows("engineering:propose"):
+        raise HTTPException(403, "tenant role lacks engineering:propose")
+    try:
+        return {"jobs": _tenant_engineering_store().list(
+            principal.tenant_id, principal.principal_id, limit
+        )}
+    except EngineeringJobError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except EngineeringJobUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/v1/tenant/engineering/jobs/{job_id}")
+def get_tenant_engineering_job(
+    job_id: str,
+    principal: Principal = Depends(tenant_identity),
+) -> dict:
+    if not principal.allows("engineering:propose"):
+        raise HTTPException(403, "tenant role lacks engineering:propose")
+    try:
+        return {"job": _tenant_engineering_store().get(
+            principal.tenant_id, principal.principal_id, job_id
+        )}
+    except EngineeringJobError as exc:
+        raise HTTPException(404 if "not found" in str(exc) else 422, str(exc)) from exc
+    except EngineeringJobUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/v1/tenant/engineering/jobs/{job_id}/decision")
+def decide_tenant_engineering_job(
+    job_id: str,
+    body: TenantEngineeringDecisionIn,
+    principal: Principal = Depends(tenant_identity),
+) -> dict:
+    if not principal.allows("engineering:approve"):
+        raise HTTPException(403, "tenant role lacks engineering:approve")
+    try:
+        gated(
+            "tenant.engineering.job." + body.decision,
+            {"job_id": job_id, "decision": body.decision, "note_length": len(body.note)},
+            actor=principal.principal_id, tenant_id=principal.tenant_id,
+        )
+        return {"job": _tenant_engineering_store().decide(
+            principal.tenant_id, principal.principal_id, job_id,
+            body.decision, body.note, _require_tenant_audit(),
+        )}
+    except EngineeringJobError as exc:
+        raise HTTPException(409 if "only proposed" in str(exc) or "raced" in str(exc) else 422, str(exc)) from exc
+    except EngineeringJobUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.get("/v1/tenant/usage")
