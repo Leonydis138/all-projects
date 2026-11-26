@@ -81,7 +81,8 @@ BEGIN
     SELECT proposal_sha256, status, proposal
       INTO parent_digest, parent_status, parent_proposal
       FROM omnis.tenant_engineering_job
-     WHERE tenant_id = NEW.tenant_id AND job_id = NEW.job_id;
+     WHERE tenant_id = NEW.tenant_id AND job_id = NEW.job_id
+     FOR SHARE;
     IF parent_digest IS NULL
        OR parent_digest IS DISTINCT FROM NEW.proposal_sha256
        OR parent_status <> 'proposed'
