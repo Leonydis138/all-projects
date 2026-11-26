@@ -121,3 +121,32 @@ def test_run_requires_operator_policy_not_proposal_payload(tmp_path):
     source.mkdir()
     with pytest.raises(ValidationWorkerError, match="operator-defined"):
         DockerValidationRunner().run(source, "diff --git a/a b/a", {"commands": ["pytest"]})
+
+def test_snapshot_digest_binds_paths_contents_and_executable_modes(tmp_path):
+    source = tmp_path / "source"
+    target = tmp_path / "snapshot"
+    source.mkdir()
+    app = source / "app.py"
+    app.write_text("print('one')", encoding="utf-8")
+    DockerValidationRunner._copy_snapshot(source, target, 1024)
+    first = DockerValidationRunner._snapshot_digest(target)
+
+    app.write_text("print('two')", encoding="utf-8")
+    second_target = tmp_path / "snapshot-two"
+    DockerValidationRunner._copy_snapshot(source, second_target, 1024)
+    second = DockerValidationRunner._snapshot_digest(second_target)
+    assert first != second
+
+    app.chmod(0o755)
+    third_target = tmp_path / "snapshot-three"
+    DockerValidationRunner._copy_snapshot(source, third_target, 1024)
+    third = DockerValidationRunner._snapshot_digest(third_target)
+    assert second != third
+
+
+def test_run_refuses_root_host_user(monkeypatch, tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 0)
+    with pytest.raises(ValidationWorkerError, match="non-root"):
+        DockerValidationRunner().run(source, "diff --git a/a b/a", policy())
