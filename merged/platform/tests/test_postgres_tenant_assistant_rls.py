@@ -573,6 +573,28 @@ def test_engineering_job_ledger_is_tenant_scoped_and_forces_rls(assistant_rls_ds
         ).fetchall()
         assert hidden == []
 
+    from omnis.engineering_jobs import EngineeringJobError, EngineeringJobStore
+    from omnis.postgres_tenant_audit import PostgresTenantAuditLog
+
+    connect = lambda: _runtime_dict_connection(assistant_rls_dsn)
+    store = EngineeringJobStore(assistant_rls_dsn, connect_factory=connect)
+    audit = PostgresTenantAuditLog(assistant_rls_dsn, connect_factory=connect)
+    visible = store.get(str(tenant_a), str(actor_a), str(job_a))
+    assert visible["job_id"] == str(job_a)
+    assert visible["proposal_sha256"] == digest
+    with pytest.raises(EngineeringJobError, match="not found"):
+        store.get(str(tenant_a), str(actor_a), str(job_b))
+
+    created = store.create(str(tenant_a), str(actor_a), proposal, audit)
+    assert created["status"] == "proposed"
+    decided = store.decide(str(tenant_a), str(actor_a), created["job_id"],
+                           "approved", "Reviewed and accepted", audit)
+    assert decided["status"] == "approved"
+    assert decided["decided_by"] == str(actor_a)
+    with pytest.raises(EngineeringJobError, match="only proposed"):
+        store.decide(str(tenant_a), str(actor_a), created["job_id"],
+                     "rejected", "Second decision blocked", audit)
+
     with psycopg.connect(assistant_rls_dsn) as db:
         flags = db.execute(
             """SELECT relrowsecurity, relforcerowsecurity
