@@ -79,15 +79,17 @@ class SecureCredentialStore(context: Context) {
             .apply()
     }
 
-    fun load(): String? = try {
-        val iv = prefs.getString("credential_iv", null) ?: return null
-        val payload = prefs.getString("credential_ciphertext", null) ?: return null
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
-        String(cipher.doFinal(Base64.decode(payload, Base64.NO_WRAP)), Charsets.UTF_8)
-    } catch (_: Exception) {
-        clear()
-        null
+    fun load(): String? {
+        return try {
+            val iv = prefs.getString("credential_iv", null) ?: return null
+            val payload = prefs.getString("credential_ciphertext", null) ?: return null
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(payload, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            clear()
+            null
+        }
     }
 
     fun clear() {
