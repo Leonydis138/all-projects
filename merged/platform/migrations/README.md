@@ -290,11 +290,14 @@ hash. Migration 022 adds a tenant-scoped unique attempt index; collector retries
 return the existing record only when the signed evidence is byte-for-byte
 equivalent at the JSON data-model level.
 
-Run the collector with a dedicated non-owner principal that is an active member
-of the target tenant. It needs SELECT on the engineering job and validation
-tables, INSERT on the validation table, and SELECT/INSERT on the tenant audit
-table plus its sequence. It must set transaction-local tenant and principal
-context. Do not grant validation INSERT to the public API role. The collector
+Run the collector with a dedicated non-owner principal pinned in trusted service
+configuration and active in the target tenant. It needs SELECT on tenant,
+principal, membership, engineering-job, and engineering-validation tables;
+INSERT on engineering validation; and SELECT/INSERT on tenant audit events.
+These identity-table reads are required by the validation and audit RLS policy
+subqueries. The adapter sets transaction-local tenant/principal context from
+trusted configuration. Do not accept the collector principal from a request and
+do not grant validation INSERT to the public API role. The collector
 does not approve a proposal or write Git refs; a separate human decision remains
 required and the database rejects evidence insertion once the job is no longer
 in proposed state.
