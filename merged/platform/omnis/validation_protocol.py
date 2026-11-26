@@ -152,6 +152,8 @@ def verify_document(document: dict[str, Any], trusted_keys: Mapping[str, bytes],
     key_id = document["key_id"]
     if not isinstance(key_id, str) or not _KEY_ID.fullmatch(key_id):
         raise ValidationProtocolError("signing key identifier is malformed")
+    if not isinstance(trusted_keys, Mapping):
+        raise ValidationProtocolError("trusted keyring is required")
     raw_public_key = trusted_keys.get(key_id)
     if not isinstance(raw_public_key, bytes) or len(raw_public_key) != 32:
         raise ValidationProtocolError("signing key is not in the trusted keyring")
@@ -191,7 +193,7 @@ def _uuid(value: Any, field: str) -> None:
     if not isinstance(value, str):
         raise ValidationProtocolError(f"{field} must be a UUID")
     try:
-        if str(UUID(value)) != value.lower():
+        if str(UUID(value)) != value:
             raise ValueError("non-canonical UUID")
     except (ValueError, AttributeError) as exc:
         raise ValidationProtocolError(f"{field} must be a canonical UUID") from exc
@@ -345,7 +347,7 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         expected_purpose="omnis-validation-manifest",
     )
     validate_manifest(manifest_payload)
-    if manifest_payload["audience"] != expected_audience:
+    if not isinstance(expected_audience, str) or manifest_payload["audience"] != expected_audience:
         raise ValidationProtocolError("manifest audience does not match the evidence collector")
     profile = allowed_profiles.get(manifest_payload["profile_id"]) if isinstance(allowed_profiles, Mapping) else None
     if not isinstance(profile, Mapping) or any(
@@ -365,6 +367,8 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         raise ValidationProtocolError("result attempt_id differs from the signed manifest")
     issued = _timestamp(manifest_payload["issued_at"], "issued_at")
     expires = _timestamp(manifest_payload["expires_at"], "expires_at")
+    if expires <= issued or expires - issued > timedelta(seconds=_MAX_MANIFEST_LIFETIME):
+        raise ValidationProtocolError("manifest lifetime exceeds policy")
     started = _timestamp(result["started_at"], "started_at")
     completed = _timestamp(result["completed_at"], "completed_at")
     if started < issued - timedelta(seconds=_CLOCK_SKEW) or completed > expires + timedelta(seconds=_CLOCK_SKEW):
