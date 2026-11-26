@@ -9,7 +9,6 @@ from uuid import uuid4
 
 from .validation_protocol import (
     MANIFEST_SCHEMA,
-    ValidationProtocolError,
     sign_document,
     validate_manifest,
     verify_manifest,
