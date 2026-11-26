@@ -110,7 +110,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS tenant_engineering_validation_parent_check ON omnis.tenant_engineering_validation;
 CREATE TRIGGER tenant_engineering_validation_parent_check
