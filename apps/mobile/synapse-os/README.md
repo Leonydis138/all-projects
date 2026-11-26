@@ -25,7 +25,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Connect to a server
 
-1. Deploy the OMNIS backend and configure PostgreSQL migrations 001-017, including a non-owner runtime role.
+1. Deploy the OMNIS backend and configure PostgreSQL migrations 001-020, including a non-owner runtime role.
 2. Configure a private Ollama service and download the selected model on the backend host.
 3. Configure the tenant credential with the required `identity:read`, `assistant:use`, and relevant evidence permissions.
 4. Make the backend reachable from the phone through a trusted HTTPS endpoint.
