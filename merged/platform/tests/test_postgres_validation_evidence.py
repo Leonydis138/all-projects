@@ -46,7 +46,7 @@ def fixture():
         "job_id": job, "proposal_sha256": "c" * 64, "patch_sha256": "d" * 64,
         "repository": "owner/repo", "base_commit_sha": "e" * 40, "source_tree_sha256": "f" * 64,
         **profile, "issued_at": issued.isoformat(), "expires_at": expires.isoformat(),
-        "audience": "omnis-collector", "nonce": "N" * 32}
+        "audience": "worker-east-01", "nonce": "N" * 32}
     manifest = sign_document(manifest_payload, scheduler, purpose="omnis-validation-manifest")
     result_payload = {"schema": RESULT_SCHEMA, "attempt_id": attempt,
         "manifest_sha256": sha256_hex(canonical_json(manifest)), "worker_id": "worker-east-01",
@@ -59,7 +59,7 @@ def fixture():
     collector = PostgresValidationEvidenceCollector("postgresql://collector.invalid/db",
         trusted_scheduler_keys={scheduler_id: scheduler_pub}, trusted_worker_keys={worker_id: worker_pub},
         trusted_worker_ids={worker_id: "worker-east-01"}, allowed_profiles={"python-ci": profile},
-        expected_audience="omnis-collector", collector_principal_id=actor)
+        expected_audience={worker_id: "worker-east-01"}, collector_principal_id=actor)
     return collector, manifest, result, tenant, job, actor
 
 def test_verified_result_is_inserted_and_audited():
