@@ -172,6 +172,21 @@ class DockerValidationRunner:
         return total
 
     @staticmethod
+    def _snapshot_digest(root: Path) -> str:
+        digest = hashlib.sha256()
+        for item in sorted(root.rglob("*"), key=lambda path: path.relative_to(root).as_posix()):
+            if item.is_symlink():
+                raise ValidationWorkerError("copied repository snapshot unexpectedly contains a symlink")
+            if not item.is_file():
+                continue
+            relative = item.relative_to(root).as_posix().encode("utf-8")
+            digest.update(relative + b"\\x00")
+            with item.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
     def _script(policy: ValidationPolicy) -> str:
         lines = [
             "set -eu",
@@ -239,7 +254,7 @@ class DockerValidationRunner:
 
             try:
                 inspect = subprocess.run(
-                    [self.docker_binary, "image", "inspect", policy.image],
+                    [self.docker_binary, "image", "inspect", "--format", "{{.Id}}", policy.image],
                     capture_output=True, text=True, timeout=self.create_timeout_seconds,
                     check=False,
                 )
@@ -247,7 +262,11 @@ class DockerValidationRunner:
                 raise ValidationWorkerError("Docker image inspection failed") from exc
             if inspect.returncode != 0:
                 raise ValidationWorkerError("pinned validation image is not present locally")
+            image_id = inspect.stdout.strip()
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+                raise ValidationWorkerError("Docker did not return a valid immutable image ID")
 
+            snapshot_digest = self._snapshot_digest(workspace)
             try:
                 create = subprocess.run(
                     self._docker_create_args(container_name, workspace, patch_file, policy),
@@ -346,6 +365,8 @@ class DockerValidationRunner:
             "schema_version": 1,
             "policy_id": policy.policy_id,
             "runner_image": policy.image,
+            "runner_image_id": image_id,
+            "base_snapshot_sha256": snapshot_digest,
             "patch_sha256": patch_digest,
             "exit_code": exit_code,
             "timed_out": timed_out,
