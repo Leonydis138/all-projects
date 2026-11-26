@@ -57,7 +57,7 @@ footer{padding:24px;color:var(--muted);font-size:11px;text-align:center;border-t
 <footer>OMNIS CONTROL PLANE · LIVE DATA ONLY · UNAVAILABLE MEANS UNAVAILABLE</footer></main></div>
 <script>
 (()=>{'use strict';
-const $=id=>document.getElementById(id),state={base:'',token:'',catalog:null,chat:[],busy:false};
+const $=id=>document.getElementById(id),state={base:location.origin,token:'',catalog:null,chat:[],busy:false};
 const base=()=>state.base.replace(/\/+$/,'');const url=path=>base()+path;
 function show(id,value,kind=''){const el=$(id);if(!el)return;el.textContent=typeof value==='string'?value:JSON.stringify(value,null,2);el.classList.remove('empty','success','error');if(kind)el.classList.add(kind)}
 function busy(id,on,label){const b=$(id);if(!b)return;if(on){b.dataset.label=b.textContent;b.disabled=true;b.textContent=label}else{b.disabled=false;b.textContent=b.dataset.label||b.textContent}}
