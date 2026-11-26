@@ -9,7 +9,7 @@ This procedure covers the OMNIS PostgreSQL database selected by `OMNIS_DATABASE_
 - Use a dedicated backup identity with read access to every OMNIS schema/table. Do not use the application runtime role if it lacks those privileges.
 - Store the age recipient public key separately from the private recovery identity. Keep the private identity offline or in an approved secrets vault.
 - For remote PostgreSQL, use a hostname-verified TLS DSN (`sslmode=verify-full`) and configure `PGSSLROOTCERT` with the trusted CA certificate. Do not disable TLS verification.
-- Supply DSNs and key paths through a protected environment or secret manager, not shell history, committed files, or CI logs.
+- Supply DSNs and key paths through a protected environment or secret manager, not shell history, committed files, or CI logs. Keep database passwords in a mode-0600 `PGPASSFILE`; omit passwords from DSNs because command-line arguments may be visible to local process inspection.
 
 The examples use these environment variables:
 
@@ -17,6 +17,7 @@ The examples use these environment variables:
 - `OMNIS_BACKUP_DIR`: protected destination directory.
 - `AGE_RECIPIENT`: age public recipient.
 - `AGE_IDENTITY`: path to the recovery identity used to verify and decrypt archives.
+- `PGPASSFILE`: path to a mode-0600 libpq password file matching the database host, port, database, and user.
 
 ## Create an encrypted backup
 
@@ -29,6 +30,9 @@ umask 077
 : "${OMNIS_BACKUP_DIR:?set the protected backup directory}"
 : "${AGE_RECIPIENT:?set the age public recipient}"
 : "${AGE_IDENTITY:?set the recovery identity path}"
+: "${PGPASSFILE:?set the protected libpq password file}"
+test -f "$PGPASSFILE"
+chmod 600 "$PGPASSFILE"
 
 mkdir -p "$OMNIS_BACKUP_DIR"
 chmod 700 "$OMNIS_BACKUP_DIR"
@@ -43,7 +47,7 @@ pg_dump --no-password --format=custom --no-owner --no-acl "$OMNIS_BACKUP_DATABAS
 
 # Decrypt only into a pipe; validate the custom archive without writing plaintext to disk.
 age --decrypt --identity "$AGE_IDENTITY" "$temporary" | pg_restore --list >/dev/null
-sha256sum "$temporary" > "$checksum_tmp"
+printf '%s  %s\n' "$(sha256sum "$temporary" | cut -d ' ' -f1)" "$(basename "$final")" > "$checksum_tmp"
 mv "$temporary" "$final"
 mv "$checksum_tmp" "$final.sha256"
 chmod 600 "$final" "$final.sha256"
@@ -61,6 +65,7 @@ Set:
 - `OMNIS_RESTORE_DATABASE_URL`: DSN for the empty recovery database.
 - `OMNIS_BACKUP_FILE`: full path to the encrypted archive.
 - `AGE_IDENTITY`: the authorized recovery identity.
+- `PGPASSFILE`: path to the mode-0600 libpq password file for the restore database.
 
 Then run:
 
@@ -70,9 +75,14 @@ umask 077
 : "${OMNIS_RESTORE_DATABASE_URL:?set the isolated restore database DSN}"
 : "${OMNIS_BACKUP_FILE:?set the encrypted backup path}"
 : "${AGE_IDENTITY:?set the recovery identity path}"
-
+: "${PGPASSFILE:?set the protected libpq password file}"
+test -f "$PGPASSFILE"
+chmod 600 "$PGPASSFILE"
 test -s "$OMNIS_BACKUP_FILE"
-sha256sum --check "$OMNIS_BACKUP_FILE.sha256"
+(
+  cd "$(dirname "$OMNIS_BACKUP_FILE")"
+  sha256sum --check "$(basename "$OMNIS_BACKUP_FILE").sha256"
+)
 age --decrypt --identity "$AGE_IDENTITY" "$OMNIS_BACKUP_FILE" | pg_restore --list >/dev/null
 age --decrypt --identity "$AGE_IDENTITY" "$OMNIS_BACKUP_FILE" \
   | pg_restore --dbname="$OMNIS_RESTORE_DATABASE_URL" --no-owner --no-acl --exit-on-error
