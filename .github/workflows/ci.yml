@@ -52,8 +52,18 @@ jobs:
               for operation, state in validation.items():
                   if state not in states:
                       raise SystemExit(f"{path}: invalid validation.{operation} state {state!r}")
-              if kind == "static" and validation["test"] != "structural":
-                  raise SystemExit(f"{path}: static projects must declare structural test validation")
+              if kind == "static" and (validation["test"] != "structural" or validation["build"] != "structural"):
+                  raise SystemExit(f"{path}: static projects must declare structural test/build validation")
+              if kind in {"node", "expo", "pnpm"} and validation["test"] == "structural":
+                  if not any(candidate.rglob("index.html")):
+                      raise SystemExit(f"{path}: structural validation requires an HTML entry point")
+              if kind in {"node", "expo", "pnpm"} and validation["build"] == "available":
+                  manifest = candidate / "package.json"
+                  if not manifest.is_file():
+                      raise SystemExit(f"{path}: build marked available but package.json is missing")
+                  scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {})
+                  if "build" not in scripts:
+                      raise SystemExit(f"{path}: build marked available but package.json has no build script")
               if kind in {"node", "expo", "pnpm"} and validation["test"] == "available":
                   manifest = candidate / "package.json"
                   if not manifest.is_file():
