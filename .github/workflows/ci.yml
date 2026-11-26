@@ -50,9 +50,11 @@ jobs:
       - id: matrix
         name: Build supported project test matrix
         run: |
+          set -euo pipefail
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           import re
+          import sys
           from pathlib import Path
 
           catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
@@ -63,7 +65,7 @@ jobs:
               if kind in {"node", "expo", "pnpm"} and (directory / "package.json").is_file():
                   package = json.loads((directory / "package.json").read_text(encoding="utf-8"))
                   node_engine = package.get("engines", {}).get("node", "")
-          match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
+                  match = re.search(r"(?:>=|\\^|~)?\\s*(\\d+)", node_engine)
                   node_version = match.group(1) if match else "20"
                   selected.append({
                       "path": item["path"],
@@ -76,7 +78,7 @@ jobs:
           if not selected:
               raise SystemExit("No installable Node/Python projects found for CI")
           print("value=" + json.dumps({"include": selected}, separators=(",", ":")))
-          print(f"Selected {len(selected)} installable projects.", file=__import__("sys").stderr)
+          print(f"Selected {len(selected)} installable projects.", file=sys.stderr)
           PY
           bash -n scripts/projects.sh
           python -m unittest discover -s scripts/tests -p 'test_*.py' -v
@@ -141,14 +143,14 @@ jobs:
                   else:
                       print(f"ANDROID INPUTS OK; compile deferred (no checked-in Gradle wrapper): {item['path']}")
           PY
-          while IFS=$'\t' read -r path kind dir; do
+          while IFS=$'\\t' read -r path kind dir; do
             if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
               (cd "$dir" && ./gradlew test)
             fi
           done < <(python - <<'PY'
           import json
           for p in json.load(open("projects.json", encoding="utf-8"))["projects"]:
-              print(p["path"], p["kind"], p.get("dir", p["path"]), sep="\t")
+              print(p["path"], p["kind"], p.get("dir", p["path"]), sep="\\t")
           PY
           )
 
