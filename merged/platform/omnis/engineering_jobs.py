@@ -44,6 +44,22 @@ class EngineeringJobStore:
             raise EngineeringJobError(f"{field} must be a UUID") from exc
 
     @staticmethod
+    def _valid_git_ref(value: str) -> bool:
+        """Reject malformed or dangerous Git refs before they reach a worker."""
+        if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 255
+                or value.startswith("/") or value.endswith("/") or value.endswith(".")
+                or value.endswith(".lock") or ".." in value or "@{" in value
+                or "//" in value or "\\\\" in value):
+            return False
+        forbidden = set(" ~^:?*[")
+        for segment in value.split("/"):
+            if (not segment or segment.startswith(".") or segment.endswith(".")
+                    or segment in {".", ".."} or any(ord(ch) < 32 or ord(ch) == 127 for ch in segment)
+                    or any(ch in forbidden for ch in segment)):
+                return False
+        return True
+
+    @staticmethod
     def validate_proposal(proposal: dict[str, Any]) -> tuple[dict[str, Any], str]:
         if not isinstance(proposal, dict):
             raise EngineeringJobError("proposal must be an object")
@@ -59,7 +75,7 @@ class EngineeringJobStore:
             raise EngineeringJobError("objective must contain 1-4000 characters")
         if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
             raise EngineeringJobError("repository must use owner/name format")
-        if not isinstance(base_ref, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,254}", base_ref) or ".." in base_ref.split("/"):
+        if not EngineeringJobStore._valid_git_ref(base_ref):
             raise EngineeringJobError("base_ref is invalid")
         if not isinstance(plan, list) or not 1 <= len(plan) <= 40:
             raise EngineeringJobError("plan must contain 1-40 steps")
