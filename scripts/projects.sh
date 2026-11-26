@@ -136,20 +136,7 @@ case "$cmd" in
     found=0
     failures=0
     rows="$(catalog_rows)"
-    while IFS=    if [[ "$found" -eq 0 ]]; then
-      echo "ERROR: no catalog entry matches '$target'" >&2
-      exit 2
-    fi
-    if [[ "$failures" -gt 0 ]]; then
-      echo "$failures project operation(s) failed." >&2
-      exit 1
-    fi
-    ;;
-  *)
-    usage
-    ;;
-esac
-\t' read -r project kind directory; do
+    while IFS=$'\t' read -r project kind directory; do
       [[ -n "$project" ]] || continue
       if [[ "$target" != all && "$target" != "$project" ]]; then
         continue
