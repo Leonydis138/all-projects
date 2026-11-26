@@ -110,7 +110,8 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Hash canonical proposal content and verify the digest on read and decision.
 - [x] Separate proposal permissions from owner/admin approval permissions.
 - [x] Record one immutable human approval/rejection decision with a mandatory review note and transactional tenant audit.
-- [ ] Add isolated, disposable validation workers with bounded CPU, memory, network, filesystem, and execution time.
+- [x] Add a standalone, non-API Docker validation runner with digest-pinned images, no network, read-only rootfs, bounded tmpfs workspace, CPU/memory/PID/time/output limits, and fixed operator-owned commands.
+- [ ] Integrate the runner with a durable worker queue and dedicated least-privilege evidence writer; verify the runner on an isolated host before production use.
 - [ ] Capture patch diffs, test output, dependency/security findings, and evidence references per job.
 - [ ] Require explicit approval of the exact validated patch digest before any repository write.
 - [ ] Create a pull request only; never push to a protected branch or auto-merge.
