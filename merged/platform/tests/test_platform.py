@@ -109,6 +109,36 @@ def test_sites_served():
     assert "/v1/source/fetch" in console.text
 
 
+def test_console_serves_operator_control_plane_contract():
+    response = c.get("/")
+    assert response.status_code == 200
+    body = response.text
+    for capability in (
+        "OMNIS · Control Plane",
+        "Project inventory",
+        "AI workspace",
+        "COVENANT",
+        "Internet & evidence",
+        "Audit & integrity",
+        "/v1/assistant",
+        "/v1/source/fetch",
+        "/v1/evidence/verify",
+    ):
+        assert capability in body
+    assert "localStorage" not in body
+    assert "sessionStorage" not in body
+
+
+def test_console_uses_safe_text_rendering_for_remote_results():
+    response = c.get("/")
+    assert response.status_code == 200
+    body = response.text
+    assert "textContent" in body
+    assert "innerHTML" not in body
+    assert "credentials:'omit'" in body
+    assert "redirect:'error'" in body
+
+
 def test_assistant_provider_uses_free_local_runtime_without_paid_key(monkeypatch):
     monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:3b")
     response = c.get("/v1/assistant/provider")
