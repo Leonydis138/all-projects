@@ -28,7 +28,7 @@ BEGIN
    WHERE tenant_id=NEW.tenant_id AND job_id=NEW.job_id
    FOR SHARE;
   IF parent_status IS DISTINCT FROM 'proposed'
-     OR parent_proposal_sha256 IS DISTINCT FROM manifest_payload ->> 'proposal_sha256'
+     OR parent_proposal_sha256 IS DISTINCT FROM (manifest_payload ->> 'proposal_sha256')
   THEN
     RAISE EXCEPTION 'validation dispatch requires the current proposed job digest';
   END IF;
