@@ -112,3 +112,4 @@ DROP TRIGGER IF EXISTS tenant_engineering_job_transition ON omnis.tenant_enginee
 CREATE TRIGGER tenant_engineering_job_transition
 BEFORE UPDATE ON omnis.tenant_engineering_job
 FOR EACH ROW EXECUTE FUNCTION omnis.enforce_tenant_engineering_job_transition();
+REVOKE ALL ON FUNCTION omnis.enforce_tenant_engineering_job_transition() FROM PUBLIC;
