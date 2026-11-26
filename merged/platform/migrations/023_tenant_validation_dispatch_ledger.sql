@@ -37,6 +37,9 @@ CREATE INDEX IF NOT EXISTS tenant_validation_dispatch_job_idx
 
 ALTER TABLE omnis.tenant_validation_dispatch ENABLE ROW LEVEL SECURITY;
 ALTER TABLE omnis.tenant_validation_dispatch FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_validation_dispatch_read ON omnis.tenant_validation_dispatch;
+DROP POLICY IF EXISTS tenant_validation_dispatch_insert ON omnis.tenant_validation_dispatch;
+DROP POLICY IF EXISTS tenant_validation_dispatch_update ON omnis.tenant_validation_dispatch;
 CREATE POLICY tenant_validation_dispatch_read ON omnis.tenant_validation_dispatch FOR SELECT USING (
  tenant_id=nullif(current_setting('omnis.tenant_id',true),'')::uuid
  AND EXISTS (SELECT 1 FROM omnis.tenant_membership m JOIN omnis.principal p ON p.principal_id=m.principal_id JOIN omnis.tenant t ON t.tenant_id=m.tenant_id
@@ -58,6 +61,11 @@ BEGIN
  OR OLD.job_id IS DISTINCT FROM NEW.job_id OR OLD.attempt_id IS DISTINCT FROM NEW.attempt_id
  OR OLD.worker_id IS DISTINCT FROM NEW.worker_id OR OLD.manifest_sha256 IS DISTINCT FROM NEW.manifest_sha256
  OR OLD.signed_manifest IS DISTINCT FROM NEW.signed_manifest OR OLD.created_at IS DISTINCT FROM NEW.created_at
+ OR (OLD.publishing_at IS NOT NULL AND OLD.publishing_at IS DISTINCT FROM NEW.publishing_at)
+ OR (OLD.published_at IS NOT NULL AND OLD.published_at IS DISTINCT FROM NEW.published_at)
+ OR (OLD.started_at IS NOT NULL AND OLD.started_at IS DISTINCT FROM NEW.started_at)
+ OR (OLD.completed_at IS NOT NULL AND OLD.completed_at IS DISTINCT FROM NEW.completed_at)
+ OR (OLD.broker_message_id IS NOT NULL AND OLD.broker_message_id IS DISTINCT FROM NEW.broker_message_id)
  OR NOT ((OLD.state='prepared' AND NEW.state IN ('publishing','abandoned'))
  OR (OLD.state='publishing' AND NEW.state IN ('published','abandoned'))
  OR (OLD.state='published' AND NEW.state IN ('running','abandoned'))
@@ -70,6 +78,7 @@ BEGIN
  RETURN NEW;
 END;
 $$;
+DROP TRIGGER IF EXISTS tenant_validation_dispatch_transition ON omnis.tenant_validation_dispatch;
 CREATE TRIGGER tenant_validation_dispatch_transition BEFORE UPDATE ON omnis.tenant_validation_dispatch
  FOR EACH ROW EXECUTE FUNCTION omnis.enforce_tenant_validation_dispatch_transition();
 REVOKE ALL ON omnis.tenant_validation_dispatch FROM PUBLIC;
