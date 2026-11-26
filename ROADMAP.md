@@ -20,14 +20,15 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Objective:** preserve tenant isolation and durable evidence while improving operational confidence.
 
-- [ ] Execute the complete PostgreSQL migration sequence against a clean PostgreSQL 16 database in CI, including migration 004's non-transactional index creation.
+- [x] Execute the complete PostgreSQL migration sequence against a clean PostgreSQL 16 database in CI, including migration 004's non-transactional index creation.
 - [ ] Expand integration coverage for tenant identity, actor-attributed audit events, evidence writes, assistant conversations, and usage metering.
 - [ ] Verify quota enforcement under concurrent requests and prove failed/rolled-back requests do not double-charge usage.
 - [x] Evaluate minute/month boundaries using one wall-clock decision timestamp captured after the per-tenant metering lock, and persist that same timestamp to usage events and counters.
-- [ ] Add backup/restore and evidence-chain verification procedures with a tested recovery exercise.
+- [x] Document encrypted PostgreSQL backup/restore and post-restore evidence/audit-chain verification.
+- [ ] Perform and record an isolated recovery exercise before treating PostgreSQL recovery as production-verified.
 - [ ] Add operational health signals for database readiness, migration compatibility, and storage durability without exposing sensitive internals.
 
-**Exit criteria:** clean-database migrations and tenant-isolation tests run in CI; restore and integrity checks are reproducible from documented commands.
+**Exit criteria:** clean-database migrations and tenant-isolation tests run in CI; restore and integrity checks are reproducible from documented commands and an isolated recovery exercise is recorded.
 
 ## 3. Project integration and ownership
 
@@ -54,11 +55,10 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 ## Current constraints
 
-- The Android catalog entries currently have Gradle build files but no checked-in Gradle wrapper, so CI validates their build inputs and explicitly defers compilation until a wrapper is committed.
+- The Android client is compiled, unit-tested, and assembled as a debug APK in the CircleCI Android job. A checked-in Gradle wrapper remains a reproducibility improvement; the current job uses Gradle installed in the Android build image. A debug APK build is not a signed release or a physical-device validation.
 - Static projects are checked for an HTML entry point; this is structural validation, not a browser-based functional test.
 - A successful dependency installation or a command ending in `--if-present` is not evidence that a project has a test suite. Project-level test capability metadata remains an outstanding task.
 - OMNIS PostgreSQL integration remains a separate CI job because it requires a PostgreSQL service and the platform's migration/test environment.
-
 
 ## 5. Free-model inference and autonomous engineering
 
@@ -73,7 +73,6 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Add durable agent jobs, cancellation, budgets, replayable traces, and per-tenant usage controls.
 
 **Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
-
 
 ## 6. Native mobile application and independent CI
 
