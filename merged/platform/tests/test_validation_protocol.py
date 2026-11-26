@@ -261,6 +261,29 @@ def test_passing_result_requires_success_exit_and_verified_cleanup():
         )
 
 
+def test_canonical_json_rejects_non_json_object_keys_and_nan():
+    with pytest.raises(ValidationProtocolError, match="keys must be strings"):
+        canonical_json({1: "ambiguous", "1": "collision"})
+    with pytest.raises(ValidationProtocolError, match="non-finite"):
+        canonical_json({"measurement": float("nan")})
+
+
+def test_result_must_complete_within_signed_manifest_lifetime():
+    scheduler, worker, scheduler_keys, worker_keys = _keys()
+    manifest = sign_document(
+        _manifest_payload(), scheduler, purpose="omnis-validation-manifest"
+    )
+    payload = _result_payload(manifest)
+    payload["completed_at"] = (NOW + timedelta(minutes=6)).isoformat().replace("+00:00", "Z")
+    result = sign_document(payload, worker, purpose="omnis-validation-result")
+    with pytest.raises(ValidationProtocolError, match="timestamps"):
+        verify_result(
+            result, worker_keys, manifest_document=manifest,
+            trusted_scheduler_keys=scheduler_keys,
+            trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
+        )
+
+
 def test_manifest_requires_pinned_image_and_immutable_commit():
     scheduler, _, scheduler_keys, _ = _keys()
     payload = _manifest_payload()
