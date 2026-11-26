@@ -73,3 +73,17 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Add durable agent jobs, cancellation, budgets, replayable traces, and per-tenant usage controls.
 
 **Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
+
+
+## 5. Operator experience and governed automation
+
+**Objective:** make OMNIS a usable control plane rather than API-only infrastructure.
+
+- [x] Replace the legacy console with a responsive operator UI for live health, catalog discovery, local assistant inference, COVENANT decisions, controlled source acquisition, evidence verification, and audit inspection.
+- [x] Keep API credentials in page memory only; do not persist tokens in browser storage or expose provider credentials to the UI.
+- [ ] Add streaming assistant responses with cancellation and bounded context, preserving tenant isolation and server-side usage accounting.
+- [ ] Implement a governed engineering workspace with inspect → plan → diff → validate → human approval → apply; never execute model-generated code directly in the running service.
+- [ ] Add a durable task ledger and per-task evidence bundle, with an auditable approval record before repository writes.
+- [ ] Add connector health and operator-visible capability discovery for configured integrations, with explicit unavailable states.
+
+**Exit criteria:** operators can execute the supported workflows from the console using live services; all writes are authenticated, authorized, reviewable, and auditable; no fake service health or synthetic operational data is displayed.
