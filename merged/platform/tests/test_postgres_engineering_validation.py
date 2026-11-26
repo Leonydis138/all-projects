@@ -1,0 +1,251 @@
+"""PostgreSQL integration tests for immutable engineering validation evidence."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+DSN = os.environ.get("OMNIS_TEST_DATABASE_URL", "").strip()
+TEST_ROLE = "omnis_validation_evidence_test"
+MIGRATIONS = (
+    "001_evidence_and_audit.sql",
+    "002_ledger_immutability.sql",
+    "003_audit_event_canonical_payload.sql",
+    "004_evidence_idempotency.sql",
+    "005_case_insensitive_source_uri.sql",
+    "006_tenant_identity.sql",
+    "007_tenant_evidence.sql",
+    "008_identity_row_security.sql",
+    "009_tenant_bound_credentials.sql",
+    "010_tenant_audit.sql",
+    "011_tenant_decision_rules.sql",
+    "012_tenant_assistant_conversations.sql",
+    "013_tenant_usage_metering.sql",
+    "014_tenant_usage_policy_member_reads.sql",
+    "015_tenant_audit_active_actor.sql",
+    "016_tenant_evidence_and_rules_active_actor.sql",
+    "017_tenant_lifecycle_storage_rls.sql",
+    "018_tenant_engineering_jobs.sql",
+    "019_tenant_engineering_validation_evidence.sql",
+    "020_engineering_validation_parent_lock.sql",
+)
+
+
+def _apply_migration(db, migration_dir: Path, name: str) -> None:
+    script = (migration_dir / name).read_text(encoding="utf-8")
+    if name == "004_evidence_idempotency.sql":
+        marker = "CREATE UNIQUE INDEX CONCURRENTLY"
+        if script.count(marker) != 1:
+            raise RuntimeError("migration 004 must contain exactly one concurrent unique-index statement")
+        schema_change, index_build = script.split(marker, 1)
+        db.execute(schema_change)
+        db.execute(marker + index_build)
+        return
+    db.execute(script)
+
+
+@pytest.fixture(scope="session")
+def validation_dsn():
+    if not DSN:
+        pytest.skip("OMNIS_TEST_DATABASE_URL is not configured")
+    psycopg = pytest.importorskip("psycopg")
+    migration_dir = Path(__file__).resolve().parents[1] / "migrations"
+    with psycopg.connect(DSN, autocommit=True) as db:
+        for name in MIGRATIONS:
+            _apply_migration(db, migration_dir, name)
+        db.execute(
+            f"""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{TEST_ROLE}') THEN
+                    CREATE ROLE {TEST_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+            END
+            $$;
+            """
+        )
+        db.execute(f"GRANT USAGE ON SCHEMA omnis TO {TEST_ROLE}")
+        db.execute(
+            f"GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, "
+            f"omnis.tenant_engineering_job TO {TEST_ROLE}"
+        )
+        db.execute(
+            f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}"
+        )
+    return DSN
+
+
+def _seed_job(dsn: str, suffix: str | None = None):
+    import psycopg
+
+    marker = suffix or uuid4().hex
+    tenant_id, actor_id, job_id = uuid4(), uuid4(), uuid4()
+    patch = "diff --git a/example.py b/example.py\n+print('validated')\n"
+    proposal = {
+        "title": "Validation evidence integration test",
+        "objective": "Verify immutable, digest-bound validation evidence.",
+        "repository": "example/project",
+        "base_ref": "main",
+        "plan": ["Run isolated validation"],
+        "patch": patch,
+    }
+    canonical = json.dumps(
+        proposal, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
+    proposal_digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    with psycopg.connect(dsn) as db:
+        db.execute(
+            "INSERT INTO omnis.tenant (tenant_id, slug, display_name) VALUES (%s, %s, %s)",
+            (tenant_id, "validation-" + marker[:20], "Validation test tenant"),
+        )
+        db.execute(
+            "INSERT INTO omnis.principal (principal_id, email, display_name) VALUES (%s, %s, %s)",
+            (actor_id, f"validation-{marker}@example.test", "Validation test actor"),
+        )
+        db.execute(
+            "INSERT INTO omnis.tenant_membership (tenant_id, principal_id, role, status) "
+            "VALUES (%s, %s, 'owner', 'active')",
+            (tenant_id, actor_id),
+        )
+        db.execute(
+            "INSERT INTO omnis.tenant_engineering_job "
+            "(job_id, tenant_id, proposal, proposal_sha256, created_by) "
+            "VALUES (%s, %s, %s::jsonb, %s, %s)",
+            (job_id, tenant_id, json.dumps(proposal), proposal_digest, actor_id),
+        )
+    return {
+        "tenant_id": str(tenant_id),
+        "actor_id": str(actor_id),
+        "job_id": str(job_id),
+        "proposal_sha256": proposal_digest,
+        "patch_sha256": hashlib.sha256(patch.encode("utf-8")).hexdigest(),
+    }
+
+
+def _worker_connection(dsn: str, tenant_id: str, actor_id: str):
+    import psycopg
+
+    db = psycopg.connect(dsn)
+    db.execute(f"SET ROLE {TEST_ROLE}")
+    db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_id,))
+    db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_id,))
+    return db
+
+
+def _insert_evidence(db, job: dict, *, patch_digest: str | None = None,
+                     report_digest: str | None = None):
+    import psycopg
+
+    report = {"schema": "omnis-validation-report-v1", "result": "passed", "checks": 3}
+    encoded_report = json.dumps(report, sort_keys=True, separators=(",", ":"))
+    expected_report_digest = db.execute(
+        "SELECT encode(public.digest(convert_to(%s::jsonb::text, 'UTF8'), 'sha256'), 'hex')",
+        (encoded_report,),
+    ).fetchone()[0]
+    now = datetime.now(timezone.utc)
+    return db.execute(
+        """
+        INSERT INTO omnis.tenant_engineering_validation
+            (tenant_id, job_id, proposal_sha256, patch_sha256, status,
+             runner_id, runner_version, actor_id, started_at, completed_at,
+             report, report_sha256)
+        VALUES (%s, %s, %s, %s, 'passed', 'integration-runner', '1.0.0',
+                %s, %s, %s, %s::jsonb, %s)
+        RETURNING validation_id
+        """,
+        (
+            job["tenant_id"], job["job_id"], job["proposal_sha256"],
+            patch_digest or job["patch_sha256"], job["actor_id"],
+            now, now, encoded_report, report_digest or expected_report_digest,
+        ),
+    ).fetchone()[0]
+
+
+def test_worker_can_append_valid_digest_bound_evidence(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn)
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        validation_id = _insert_evidence(db, job)
+        row = db.execute(
+            "SELECT status, patch_sha256, report_sha256 FROM omnis.tenant_engineering_validation "
+            "WHERE validation_id = %s",
+            (validation_id,),
+        ).fetchone()
+        assert row[0] == "passed"
+        assert row[1] == job["patch_sha256"]
+        assert len(row[2].strip()) == 64
+
+
+@pytest.mark.parametrize("bad_digest", ["patch", "report"])
+def test_database_rejects_tampered_patch_or_report_digest(validation_dsn, bad_digest):
+    import psycopg
+
+    job = _seed_job(validation_dsn)
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        with pytest.raises(psycopg.Error, match="digest"):
+            if bad_digest == "patch":
+                _insert_evidence(db, job, patch_digest="0" * 64)
+            else:
+                _insert_evidence(db, job, report_digest="0" * 64)
+
+
+def test_validation_evidence_is_hidden_from_another_tenant(validation_dsn):
+    import psycopg
+
+    job_a = _seed_job(validation_dsn)
+    job_b = _seed_job(validation_dsn)
+    with _worker_connection(validation_dsn, job_a["tenant_id"], job_a["actor_id"]) as db:
+        _insert_evidence(db, job_a)
+    with _worker_connection(validation_dsn, job_b["tenant_id"], job_b["actor_id"]) as db:
+        rows = db.execute(
+            "SELECT validation_id FROM omnis.tenant_engineering_validation "
+            "WHERE tenant_id = %s",
+            (job_a["tenant_id"],),
+        ).fetchall()
+        assert rows == []
+        with pytest.raises(psycopg.Error, match="row-level security"):
+            _insert_evidence(db, job_a)
+
+
+def test_validation_evidence_cannot_be_inserted_after_job_decision(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn)
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            "UPDATE omnis.tenant_engineering_job "
+            "SET status = 'approved', decided_by = %s, decided_at = now(), "
+            "decision_note = 'Reviewed and approved' WHERE job_id = %s",
+            (job["actor_id"], job["job_id"]),
+        )
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        with pytest.raises(psycopg.Error, match="current proposed job digest"):
+            _insert_evidence(db, job)
+
+
+def test_validation_evidence_rejects_update_and_delete(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn)
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        validation_id = _insert_evidence(db, job)
+    with psycopg.connect(validation_dsn) as db:
+        with pytest.raises(psycopg.Error, match="append-only"):
+            db.execute(
+                "UPDATE omnis.tenant_engineering_validation SET status = 'failed' "
+                "WHERE validation_id = %s",
+                (validation_id,),
+            )
+        with pytest.raises(psycopg.Error, match="append-only"):
+            db.execute(
+                "DELETE FROM omnis.tenant_engineering_validation WHERE validation_id = %s",
+                (validation_id,),
+            )
