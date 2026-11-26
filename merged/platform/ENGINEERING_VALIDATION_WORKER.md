@@ -206,3 +206,12 @@ new one rather than replaying the manifest.
 This issuer does not fetch repositories, resolve mutable refs, stage source
 trees, update job lifecycle state, or publish queue messages. Those remain
 separate scheduler/intake responsibilities.
+
+
+## Durable dispatch ledger (migration 023)
+
+Migration 023 adds `omnis.tenant_validation_dispatch`, a tenant-scoped record of the signed manifest and its one-time dispatch lifecycle. The attempt ID, worker identity, manifest digest, signed manifest, and creation timestamp are immutable. State changes are monotonic: `prepared` → `publishing` → `published` → `running` → one terminal result, or `abandoned` from any nonterminal stage.
+
+The publisher must commit `prepared` → `publishing` before contacting the broker. Only a confirmed broker acknowledgement permits `publishing` → `published`, with the broker message ID. A crash or ambiguous broker response leaves the attempt in `publishing`; it must be explicitly abandoned and replaced with a fresh attempt and nonce. Never automatically retry or republish a `publishing` or `published` attempt. This deliberately chooses at-most-once dispatch over transparent retry because the worker currently verifies manifests offline and cannot independently consult a replay registry.
+
+The migration creates storage and RLS policies only. It does not grant runtime privileges, implement a broker adapter, or enable execution. Provision a dedicated scheduler principal/role with only the minimum required table permissions after reviewing the deployment role model. The signed manifest contains a short-lived nonce; protect the table and its backups as dispatch-sensitive data. Do not expose this table through tenant-facing APIs.
