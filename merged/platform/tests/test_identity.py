@@ -46,10 +46,18 @@ def test_role_permissions_are_least_privilege():
     reader = Principal("tenant", "principal", "a@example.test", "A", "reader", "omnis_live_")
     operator = Principal("tenant", "principal", "a@example.test", "A", "operator", "omnis_live_")
     assert reader.allows("evidence:read")
+    assert reader.allows("engineering:read")
+    assert not reader.allows("engineering:propose")
     assert not reader.allows("evidence:write")
     assert not reader.allows("members:manage")
     assert operator.allows("evidence:write")
+    assert operator.allows("engineering:propose")
+    assert not operator.allows("engineering:approve")
     assert not operator.allows("members:manage")
+    admin = Principal("tenant", "principal", "a@example.test", "A", "admin", "omnis_live_")
+    assert admin.allows("engineering:propose")
+    assert admin.allows("engineering:approve")
+    assert not reader.allows("engineering:propose")
 
 
 def test_database_authentication_requires_matching_active_membership():

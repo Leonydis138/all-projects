@@ -74,7 +74,23 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
 
-## 6. Native mobile application and independent CI
+## 6. Operator experience and governed automation
+
+**Objective:** make OMNIS a usable control plane rather than API-only infrastructure.
+
+- [x] Replace the legacy console with a responsive operator UI for live health, catalog discovery, local assistant inference, COVENANT decisions, controlled source acquisition, evidence verification, and audit inspection.
+- [x] Keep API credentials in page memory only; do not persist tokens in browser storage or expose provider credentials to the UI.
+- [ ] Add streaming assistant responses with cancellation and bounded context, preserving tenant isolation and server-side usage accounting.
+- [ ] Implement a governed engineering workspace with inspect → plan → diff → validate → human approval → apply; never execute model-generated code directly in the running service.
+- [x] Add a durable tenant-scoped engineering proposal ledger with immutable content digests and auditable human approval/rejection.
+- [ ] Attach per-task validation output, security findings, and evidence references to each engineering proposal.
+- [ ] Add connector health and operator-visible capability discovery for configured integrations, with explicit unavailable states.
+
+**Exit criteria:** operators can execute the supported workflows from the console using live services; all writes are authenticated, authorized, reviewable, and auditable; no fake service health or synthetic operational data is displayed.
+
+
+
+## 7. Native mobile application and independent CI
 
 - [x] Replace the Synapse OS demonstration lock screen and fabricated dashboard values with a real OMNIS Android client.
 - [x] Authenticate through tenant-scoped credentials; encrypt credentials with Android Keystore and disable application backup.
@@ -83,3 +99,19 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Enable the repository in the owner's CircleCI account and obtain the first passing pipeline.
 - [ ] Deploy the FastAPI/PostgreSQL/Ollama backend behind a trusted HTTPS endpoint reachable by the Android client.
 - [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
+
+
+## 8. Governed engineering job ledger
+
+**Objective:** establish a durable, tenant-isolated review boundary before any autonomous code execution is introduced.
+
+- [x] Persist engineering proposals in PostgreSQL with forced tenant row-level security.
+- [x] Hash canonical proposal content and verify the digest on read and decision.
+- [x] Separate proposal permissions from owner/admin approval permissions.
+- [x] Record one immutable human approval/rejection decision with a mandatory review note and transactional tenant audit.
+- [ ] Add isolated, disposable validation workers with bounded CPU, memory, network, filesystem, and execution time.
+- [ ] Capture patch diffs, test output, dependency/security findings, and evidence references per job.
+- [ ] Require explicit approval of the exact validated patch digest before any repository write.
+- [ ] Create a pull request only; never push to a protected branch or auto-merge.
+
+**Exit criteria:** a proposal cannot execute code or write a repository; approval is tenant-scoped, attributable, digest-bound, one-way, and auditable.

@@ -47,3 +47,10 @@ The Android client requires a reachable HTTPS backend and a tenant-scoped creden
 The current Compose file binds the API to loopback by default. For a phone to reach it, deploy the backend on a server reachable by the phone and put it behind a correctly configured HTTPS reverse proxy or private tunnel. Do not expose the unauthenticated Ollama port to the internet.
 
 Vercel is not required for Android installation or backend operation. The APK can be distributed directly after a verified build and appropriate release signing.
+
+
+## Engineering job ledger
+
+Apply migration `018_tenant_engineering_jobs.sql` after migrations 001–017. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
+
+The endpoints require tenant API credentials. All active tenant roles can inspect proposals with `engineering:read`; operators/admins/owners can propose with `engineering:propose`; admins/owners can approve or reject with `engineering:approve`. Operators can submit proposals; admins and owners can approve or reject them. This phase does not execute patches or write Git refs.

@@ -336,3 +336,20 @@ tenant membership and `assistant:use` permission.
 ## Operations and recovery
 
 See [OPERATIONS_RECOVERY.md](./OPERATIONS_RECOVERY.md) for encrypted PostgreSQL backup, isolated restore, role recreation, and post-restore global/tenant evidence and audit-chain verification. The runbook distinguishes documented steps from the still-required isolated recovery exercise.
+
+
+## Operator console
+
+The root route serves the responsive OMNIS Control Plane at `/`. It provides live service status, catalogue search, local assistant chat, COVENANT governance and decision actions, controlled HTTPS source acquisition, evidence verification, audit inspection, tenant-scoped engineering proposals and human review, and in-memory API connection settings. The engineering workspace uses tenant credentials and requires HTTPS outside local development. API credentials are never written to browser storage; chat history remains in the current page session only. Remote console hosting requires an explicit, narrowly scoped CORS policy at the API deployment layer. The console does not expose model credentials, install models, or claim an Ollama runtime is reachable merely because its configuration exists.
+
+
+
+## Governed engineering proposals
+
+Tenant-scoped engineering jobs are durable proposals, not an autonomous code-execution service. The API supports creating, listing, and reading proposals plus a separately authorized human approval/rejection decision:
+
+- `POST /v1/tenant/engineering/jobs` — operator/admin/owner proposes a repository change with objective, base ref, ordered plan and optional patch text.
+- `GET /v1/tenant/engineering/jobs` and `GET /v1/tenant/engineering/jobs/{job_id}` — inspect tenant-visible proposals and verify the canonical proposal digest.
+- `POST /v1/tenant/engineering/jobs/{job_id}/decision` — admin/owner records an approval or rejection with a mandatory review note.
+
+The proposal payload and SHA-256 digest are immutable after creation. PostgreSQL forced row-level security scopes every row to the active tenant and principal; state transitions are restricted to a single `proposed` → `approved|rejected` decision and written with a tenant audit event in the same transaction. There is deliberately no execution endpoint, shell access, repository write credential, or automatic merge. Approval records intent only; implementation must still add isolated validation and an explicit execution boundary.

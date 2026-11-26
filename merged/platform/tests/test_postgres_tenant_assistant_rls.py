@@ -46,6 +46,7 @@ MIGRATIONS = (
     "015_tenant_audit_active_actor.sql",
     "016_tenant_evidence_and_rules_active_actor.sql",
     "017_tenant_lifecycle_storage_rls.sql",
+    "018_tenant_engineering_jobs.sql",
 )
 
 
@@ -85,6 +86,7 @@ def assistant_rls_dsn():
         db.execute(f"GRANT UPDATE (revoked_at) ON omnis.api_credential TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT, INSERT ON omnis.tenant_usage_event TO {TEST_ROLE}")
+        db.execute(f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT ON omnis.tenant_usage_policy TO {TEST_ROLE}")
     return DSN
 
@@ -531,3 +533,71 @@ def test_assistant_usage_and_credentials_fail_closed_on_lifecycle(assistant_rls_
         db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (suspended_tenant_actor,))
         assert db.execute("SELECT conversation_id FROM omnis.tenant_assistant_conversation WHERE tenant_id = %s",
                           (suspended_tenant,)).fetchall() == []
+
+
+
+def test_engineering_job_ledger_is_tenant_scoped_and_forces_rls(assistant_rls_dsn):
+    import psycopg
+
+    marker = uuid4().hex
+    tenant_a, actor_a, _, tenant_b, actor_b, _ = _seed_two_tenants(assistant_rls_dsn, marker)
+    job_a, job_b = uuid4(), uuid4()
+    proposal = {"title": "A", "objective": "A tenant proposal", "repository": "owner/repo",
+                "base_ref": "main", "plan": ["inspect"], "patch": ""}
+    import hashlib
+    import json
+    digest = hashlib.sha256(json.dumps(
+        proposal, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")).hexdigest()
+    with psycopg.connect(assistant_rls_dsn) as db:
+        db.execute(
+            """INSERT INTO omnis.tenant_engineering_job
+               (tenant_id, job_id, proposal, proposal_sha256, created_by)
+               VALUES (%s, %s, %s::jsonb, %s, %s), (%s, %s, %s::jsonb, %s, %s)""",
+            (tenant_a, job_a, json.dumps(proposal), digest, actor_a,
+             tenant_b, job_b, json.dumps(proposal), digest, actor_b),
+        )
+
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
+        rows = db.execute(
+            "SELECT job_id FROM omnis.tenant_engineering_job ORDER BY job_id"
+        ).fetchall()
+        assert rows == [(job_a,)]
+        hidden = db.execute(
+            "UPDATE omnis.tenant_engineering_job SET status='approved', decided_by=%s, "
+            "decided_at=now(), decision_note='not authorized' WHERE tenant_id=%s AND job_id=%s "
+            "RETURNING job_id",
+            (actor_a, tenant_b, job_b),
+        ).fetchall()
+        assert hidden == []
+
+    from omnis.engineering_jobs import EngineeringJobError, EngineeringJobStore
+    from omnis.postgres_tenant_audit import PostgresTenantAuditLog
+
+    connect = lambda: _runtime_dict_connection(assistant_rls_dsn)
+    store = EngineeringJobStore(assistant_rls_dsn, connect_factory=connect)
+    audit = PostgresTenantAuditLog(assistant_rls_dsn, connect_factory=connect)
+    visible = store.get(str(tenant_a), str(actor_a), str(job_a))
+    assert visible["job_id"] == str(job_a)
+    assert visible["proposal_sha256"] == digest
+    with pytest.raises(EngineeringJobError, match="not found"):
+        store.get(str(tenant_a), str(actor_a), str(job_b))
+
+    created = store.create(str(tenant_a), str(actor_a), proposal, audit)
+    assert created["status"] == "proposed"
+    decided = store.decide(str(tenant_a), str(actor_a), created["job_id"],
+                           "approved", "Reviewed and accepted", audit)
+    assert decided["status"] == "approved"
+    assert decided["decided_by"] == str(actor_a)
+    with pytest.raises(EngineeringJobError, match="only proposed"):
+        store.decide(str(tenant_a), str(actor_a), created["job_id"],
+                     "rejected", "Second decision blocked", audit)
+
+    with psycopg.connect(assistant_rls_dsn) as db:
+        flags = db.execute(
+            """SELECT relrowsecurity, relforcerowsecurity
+               FROM pg_class WHERE oid='omnis.tenant_engineering_job'::regclass"""
+        ).fetchone()
+        assert flags == (True, True)
