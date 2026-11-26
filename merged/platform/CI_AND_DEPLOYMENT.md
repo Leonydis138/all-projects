@@ -53,4 +53,4 @@ Vercel is not required for Android installation or backend operation. The APK ca
 
 Apply migration `018_tenant_engineering_jobs.sql` after migrations 001–017. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
 
-The endpoints require tenant API credentials and the `engineering:propose` or `engineering:approve` permissions. Operators can submit proposals; admins and owners can approve or reject them. This phase does not execute patches or write Git refs.
+The endpoints require tenant API credentials. All active tenant roles can inspect proposals with `engineering:read`; operators/admins/owners can propose with `engineering:propose`; admins/owners can approve or reject with `engineering:approve`. Operators can submit proposals; admins and owners can approve or reject them. This phase does not execute patches or write Git refs.
