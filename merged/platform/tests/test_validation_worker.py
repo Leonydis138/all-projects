@@ -100,9 +100,11 @@ def test_docker_args_enforce_isolation_and_do_not_mount_host_docker_socket(tmp_p
         "--network none", "--read-only", "--cap-drop ALL",
         "--security-opt no-new-privileges:true", "--pids-limit 128",
         "--memory 1g", "--memory-swap 1g", "--cpus 1.0",
-        "dst=/workspace", "dst=/input,readonly",
+        "--tmpfs /workspace:rw,nosuid,nodev,size=134217728",
+        "dst=/input,readonly",
     ):
         assert required in joined
+    assert "dst=/workspace" not in joined
     assert "/var/run/docker.sock" not in joined
     assert "--privileged" not in args
 
