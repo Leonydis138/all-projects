@@ -20,6 +20,11 @@ A catalogue entry is not a claim that a project is fully integrated or productio
 - SQLite remains the default evidence store; PostgreSQL is selected only when
   `OMNIS_DATABASE_URL` is explicitly configured.
 
+## Operator console
+
+The root route serves the responsive OMNIS Control Plane at `/`. It provides live service status, catalogue search, local assistant chat, COVENANT governance and decision actions, controlled HTTPS source acquisition, evidence verification, audit inspection, and in-memory API connection settings. API credentials are never written to browser storage; chat history remains in the current page session only. Remote console hosting requires an explicit, narrowly scoped CORS policy at the API deployment layer. The console does not expose model credentials, install models, or claim an Ollama runtime is reachable merely because its configuration exists.
+
+
 ## Run
 
 ```bash
