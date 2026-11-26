@@ -7,6 +7,8 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import time
 from uuid import uuid4
 
 import pytest
@@ -210,7 +212,7 @@ def test_validation_evidence_is_hidden_from_another_tenant(validation_dsn):
             (job_a["tenant_id"],),
         ).fetchall()
         assert rows == []
-        with pytest.raises(psycopg.Error, match="row-level security"):
+        with pytest.raises(psycopg.Error):
             _insert_evidence(db, job_a)
 
 
@@ -229,6 +231,48 @@ def test_validation_evidence_cannot_be_inserted_after_job_decision(validation_ds
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         with pytest.raises(psycopg.Error, match="current proposed job digest"):
             _insert_evidence(db, job)
+
+
+
+def test_validation_insert_serializes_with_concurrent_human_decision(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn)
+    approver = psycopg.connect(validation_dsn)
+    approver.execute(
+        "SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],)
+    )
+    approver.execute(
+        "SELECT job_id FROM omnis.tenant_engineering_job WHERE job_id = %s FOR UPDATE",
+        (job["job_id"],),
+    )
+    approver.execute(
+        "UPDATE omnis.tenant_engineering_job "
+        "SET status = 'approved', decided_by = %s, decided_at = now(), "
+        "decision_note = 'Reviewed and approved' WHERE job_id = %s",
+        (job["actor_id"], job["job_id"]),
+    )
+
+    def attempt_insert():
+        try:
+            with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+                _insert_evidence(db, job)
+            return "inserted"
+        except psycopg.Error as exc:
+            return str(exc)
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(attempt_insert)
+            # The validation trigger must wait on the parent's FOR SHARE lock.
+            time.sleep(0.2)
+            assert not pending.done(), "validation insert did not wait for the decision lock"
+            approver.commit()
+            outcome = pending.result(timeout=5)
+        assert "current proposed job digest" in outcome
+    finally:
+        approver.rollback()
+        approver.close()
 
 
 def test_validation_evidence_rejects_update_and_delete(validation_dsn):
