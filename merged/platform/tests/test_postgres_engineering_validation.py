@@ -521,3 +521,32 @@ def test_dispatch_insert_rejects_job_after_human_decision(validation_dsn):
             job_id=job["job_id"], worker_id="worker-ledger-test",
             signed_manifest=_signed_test_manifest(job, uuid4()),
         )
+
+
+
+def test_database_dispatch_guard_rejects_missing_manifest_identity(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn, "dispatch-missing-claim")
+    attempt_id = uuid4()
+    payload = {
+        "schema": "omnis-validation-manifest-v1",
+        "tenant_id": job["tenant_id"],
+        "job_id": job["job_id"],
+        "attempt_id": str(attempt_id),
+        "proposal_sha256": job["proposal_sha256"],
+        "patch_sha256": job["patch_sha256"],
+        "nonce": "test-only-never-a-real-secret",
+        # Deliberately omit audience: NULL must not pass the SQL guard.
+    }
+    envelope = {"key_id": "test-key", "signature": "test-signature", "payload": payload}
+    encoded = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        with pytest.raises(psycopg.Error, match="signed manifest identity"):
+            db.execute(
+                """INSERT INTO omnis.tenant_validation_dispatch
+                   (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
+                   VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
+                (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
+            )
