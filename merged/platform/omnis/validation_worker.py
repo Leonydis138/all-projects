@@ -36,17 +36,17 @@ class ValidationLimits:
     output_bytes: int = 1024 * 1024
 
     def __post_init__(self) -> None:
-        if isinstance(self.timeout_seconds, bool) or not 1 <= self.timeout_seconds <= 900:
+        if not isinstance(self.timeout_seconds, int) or isinstance(self.timeout_seconds, bool) or not 1 <= self.timeout_seconds <= 900:
             raise ValueError("timeout_seconds must be between 1 and 900")
         if self.memory not in {"256m", "512m", "1g", "2g"}:
             raise ValueError("memory must be one of 256m, 512m, 1g, or 2g")
         if self.cpus not in {"0.5", "1.0", "2.0"}:
             raise ValueError("cpus must be one of 0.5, 1.0, or 2.0")
-        if isinstance(self.pids, bool) or not 16 <= self.pids <= 256:
+        if not isinstance(self.pids, int) or isinstance(self.pids, bool) or not 16 <= self.pids <= 256:
             raise ValueError("pids must be between 16 and 256")
-        if not 1024 * 1024 <= self.workspace_bytes <= 512 * 1024 * 1024:
+        if not isinstance(self.workspace_bytes, int) or isinstance(self.workspace_bytes, bool) or not 1024 * 1024 <= self.workspace_bytes <= 512 * 1024 * 1024:
             raise ValueError("workspace_bytes must be between 1 MiB and 512 MiB")
-        if not 4096 <= self.output_bytes <= 4 * 1024 * 1024:
+        if not isinstance(self.output_bytes, int) or isinstance(self.output_bytes, bool) or not 4096 <= self.output_bytes <= 4 * 1024 * 1024:
             raise ValueError("output_bytes must be between 4 KiB and 4 MiB")
 
 
@@ -59,9 +59,9 @@ class ValidationPolicy:
     commands: tuple[tuple[str, ...], ...]
 
     def __post_init__(self) -> None:
-        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,100}", self.policy_id):
+        if not isinstance(self.policy_id, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,100}", self.policy_id):
             raise ValueError("policy_id is invalid")
-        if not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[0-9a-f]{64}", self.image):
+        if not isinstance(self.image, str) or not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[0-9a-f]{64}", self.image):
             raise ValueError("runner image must be pinned by sha256 digest")
         if not self.commands or len(self.commands) > 16:
             raise ValueError("policy must define 1-16 fixed commands")
@@ -106,7 +106,7 @@ class DockerValidationRunner:
         self.limits = limits or ValidationLimits()
         if not isinstance(docker_binary, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", docker_binary):
             raise ValueError("docker_binary must be an executable path")
-        if isinstance(create_timeout_seconds, bool) or not 1 <= create_timeout_seconds <= 120:
+        if not isinstance(create_timeout_seconds, int) or isinstance(create_timeout_seconds, bool) or not 1 <= create_timeout_seconds <= 120:
             raise ValueError("create_timeout_seconds must be between 1 and 120")
         self.docker_binary = docker_binary
         self.create_timeout_seconds = create_timeout_seconds
@@ -116,7 +116,8 @@ class DockerValidationRunner:
         lowered = name.lower()
         return (
             name in cls._EXCLUDED_NAMES
-            or name.startswith(".env.")
+            or name.startswith(".env")
+            or lowered.startswith(("credentials.", "secret."))
             or lowered.endswith((".pem", ".key", ".p12", ".pfx"))
             or lowered in {"id_rsa", "id_ed25519", "known_hosts", "authorized_keys"}
         )
