@@ -107,7 +107,7 @@ jobs:
                       if not test_script:
                           raise SystemExit(f"{item['path']}: declared test capability has no runnable script")
                       node_engine = package.get("engines", {}).get("node", "")
-                  match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
+                      match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
                       node_version = match.group(1) if match else "20"
                       selected.append({
                           "path": item["path"], "dir": str(directory), "kind": kind,
