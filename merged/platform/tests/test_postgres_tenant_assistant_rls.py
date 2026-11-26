@@ -828,3 +828,39 @@ def test_validation_nonce_concurrent_replay_has_one_winner(assistant_rls_dsn):
 
     assert outcomes.count(True) == 1
     assert outcomes.count(False) == 7
+
+
+def test_postgres_nonce_adapter_matches_signed_manifest_callback(assistant_rls_dsn):
+    from datetime import datetime, timedelta, timezone
+    from omnis.postgres_validation_nonce import PostgresValidationNonceRegistry
+
+    marker = uuid4().hex
+    tenant_id, actor_id, *_ = _seed_two_tenants(assistant_rls_dsn, marker)
+    attempt_id = str(uuid4())
+    audience = "omnis-validation-collector"
+    nonce = uuid4().hex + uuid4().hex
+    expiry = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    registry = PostgresValidationNonceRegistry(
+        assistant_rls_dsn,
+        connect_factory=lambda: _runtime_connection(assistant_rls_dsn),
+    )
+    registry.register(
+        tenant_id=tenant_id,
+        principal_id=actor_id,
+        attempt_id=attempt_id,
+        audience=audience,
+        nonce=nonce,
+        expires_at=expiry,
+    )
+    consume_nonce = registry.consumer(
+        tenant_id=tenant_id,
+        principal_id=actor_id,
+        attempt_id=attempt_id,
+        audience=audience,
+    )
+
+    # The signed expiry must match the scheduler's persisted expiry exactly.
+    assert consume_nonce(nonce, expiry + timedelta(seconds=1)) is False
+    assert consume_nonce(nonce, expiry) is True
+    assert consume_nonce(nonce, expiry) is False
