@@ -73,3 +73,14 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Add durable agent jobs, cancellation, budgets, replayable traces, and per-tenant usage controls.
 
 **Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
+
+
+## 6. Native mobile application and independent CI
+
+- [x] Replace the Synapse OS demonstration lock screen and fabricated dashboard values with a real OMNIS Android client.
+- [x] Authenticate through tenant-scoped credentials; encrypt credentials with Android Keystore and disable application backup.
+- [x] Connect mobile screens to live tenant identity, usage, persistent assistant conversations, and controlled source acquisition APIs.
+- [x] Add a CircleCI Free pipeline for catalog validation, PostgreSQL-backed platform tests, and Android APK build/test.
+- [ ] Enable the repository in the owner's CircleCI account and obtain the first passing pipeline.
+- [ ] Deploy the FastAPI/PostgreSQL/Ollama backend behind a trusted HTTPS endpoint reachable by the Android client.
+- [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
