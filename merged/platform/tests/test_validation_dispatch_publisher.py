@@ -204,9 +204,16 @@ def test_publisher_rejects_tenant_scope_mismatch_before_side_effect():
     assert queue.calls == []
 
 
-def test_publisher_rejects_caller_metadata_that_differs_from_persisted_row():
+@pytest.mark.parametrize("field,value", [
+    ("tenant_id", str(uuid4())),
+    ("job_id", str(uuid4())),
+    ("attempt_id", str(uuid4())),
+    ("worker_id", "different-worker"),
+    ("manifest_sha256", "b" * 64),
+])
+def test_publisher_rejects_caller_metadata_that_differs_from_persisted_row(field, value):
     dispatch = prepared_dispatch()
-    persisted = {**dispatch, "worker_id": "different-worker"}
+    persisted = {**dispatch, field: value}
     ledger, queue = FakeLedger(persisted), FakeQueue()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
