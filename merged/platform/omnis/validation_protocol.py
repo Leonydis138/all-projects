@@ -248,15 +248,19 @@ def validate_manifest(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def verify_manifest(document: dict[str, Any], trusted_scheduler_keys: Mapping[str, bytes],
-                    *, expected_audience: str, allowed_profiles: Mapping[str, Mapping[str, str]],
-                    consume_nonce: Callable[[str, datetime], bool],
-                    now: datetime | None = None) -> dict[str, Any]:
-    """Verify a scheduler manifest and atomically consume its one-time nonce.
+def verify_manifest_signature(
+    document: dict[str, Any],
+    trusted_scheduler_keys: Mapping[str, bytes],
+    *,
+    expected_audience: str,
+    allowed_profiles: Mapping[str, Mapping[str, str]],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify a scheduler manifest without requiring worker-side database access.
 
-    consume_nonce(nonce, expires_at) must durably and atomically reject a nonce
-    already consumed. This module intentionally does not provide in-memory replay
-    protection that could be lost on restart or bypassed across worker instances.
+    The scheduler must consume the durable nonce before publishing the manifest
+    to the queue. Workers verify this signed, worker-targeted dispatch envelope
+    but never receive a database credential or nonce-registry connection.
     """
     payload = verify_document(
         document, trusted_scheduler_keys, expected_purpose="omnis-validation-manifest"
@@ -284,8 +288,33 @@ def verify_manifest(document: dict[str, Any], trusted_scheduler_keys: Mapping[st
         raise ValidationProtocolError("manifest has expired")
     if expires <= issued or expires - issued > timedelta(seconds=_MAX_MANIFEST_LIFETIME):
         raise ValidationProtocolError("manifest lifetime exceeds policy")
+    return payload
+
+
+def verify_manifest(
+    document: dict[str, Any],
+    trusted_scheduler_keys: Mapping[str, bytes],
+    *,
+    expected_audience: str,
+    allowed_profiles: Mapping[str, Mapping[str, str]],
+    consume_nonce: Callable[[str, datetime], bool],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Verify a scheduler manifest and atomically consume its one-time nonce.
+
+    This is the scheduler-side dispatch operation. The durable nonce must be
+    consumed before the signed manifest is published to a worker queue.
+    """
+    payload = verify_manifest_signature(
+        document,
+        trusted_scheduler_keys,
+        expected_audience=expected_audience,
+        allowed_profiles=allowed_profiles,
+        now=now,
+    )
     if not callable(consume_nonce):
         raise ValidationProtocolError("durable nonce-consumption callback is required")
+    expires = _timestamp(payload["expires_at"], "expires_at")
     try:
         consumed = consume_nonce(payload["nonce"], expires)
     except Exception as exc:
