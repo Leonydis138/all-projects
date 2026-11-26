@@ -1,21 +1,46 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# OMNIS Android
 
-# Run and deploy your AI Studio app
+Native Android client for the OMNIS governed intelligence platform.
 
-This contains everything you need to run your app locally.
+## What this app does
 
-View your app in AI Studio: https://ai.studio/apps/fd197b01-c8ec-447a-af93-aadad92c3b03
+- Connects to an operator-managed OMNIS server over HTTPS.
+- Authenticates with a tenant-scoped OMNIS credential (never a shared server administrator token).
+- Stores the credential encrypted with Android Keystore and disables Android backup.
+- Reads the authenticated tenant identity and usage.
+- Uses the tenant-isolated, COVENANT-governed assistant conversation API.
+- Submits allowlisted HTTPS source acquisitions to the tenant evidence ledger.
 
-## Run Locally
+The application contains no paid-model API key. Assistant inference runs on the server's configured self-hosted Ollama model.
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+## Build
 
+Requirements: Android SDK 36.1, JDK 17, and Gradle 9.3.1 or newer.
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
+```sh
+gradle --no-daemon testDebugUnitTest assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Connect to a server
+
+1. Deploy the OMNIS backend and configure PostgreSQL migrations 001-017, including a non-owner runtime role.
+2. Configure a private Ollama service and download the selected model on the backend host.
+3. Configure the tenant credential with the required `identity:read`, `assistant:use`, and relevant evidence permissions.
+4. Make the backend reachable from the phone through a trusted HTTPS endpoint.
+5. Open OMNIS, enter the HTTPS server URL and tenant credential, then select **Connect securely**.
+
+The app rejects plain HTTP and does not bundle credentials. The credential is encrypted at rest using a per-install Android Keystore key. Clearing app data or uninstalling the app removes the local session.
+
+## Network and trust boundaries
+
+- Never expose the Ollama API directly to the public internet.
+- Never enter `OMNIS_API_TOKEN` (the legacy shared service token) into the mobile app.
+- Use a tenant-scoped credential issued by an OMNIS tenant administrator.
+- Use a valid TLS certificate and keep the backend on a private network or behind a properly configured HTTPS reverse proxy.
+- Source acquisition remains subject to the server's exact-host allowlist and signing-key configuration.
+
+## CI
+
+CircleCI builds and tests this Android application using the free plan's Android build environment. See the repository's `.circleci/config.yml` and `merged/platform/CI_AND_DEPLOYMENT.md`.
