@@ -92,6 +92,21 @@ class PostgresValidationEvidenceCollector:
                 cur.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor,))
                 lock_key = f"omnis.validation-evidence:{tenant}:{verified['attempt_id']}"
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (lock_key,))
+                manifest_digest = report["manifest_sha256"]
+                cur.execute(
+                    """SELECT state, worker_id, manifest_sha256, job_id
+                       FROM omnis.tenant_validation_dispatch
+                       WHERE tenant_id=%s AND attempt_id=%s
+                       FOR UPDATE""",
+                    (tenant, verified["attempt_id"]),
+                )
+                dispatch = cur.fetchone()
+                if dispatch is None:
+                    raise ValidationEvidenceError("validation attempt has no durable dispatch record")
+                if (str(dispatch["job_id"]) != job
+                        or dispatch["worker_id"] != verified["worker_id"]
+                        or dispatch["manifest_sha256"].strip() != manifest_digest):
+                    raise ValidationEvidenceError("worker result does not match the persisted dispatch identity")
                 cur.execute(
                     """SELECT validation_id, job_id, proposal_sha256, patch_sha256, status, runner_id, runner_version, report
                        FROM omnis.tenant_engineering_validation
@@ -100,7 +115,7 @@ class PostgresValidationEvidenceCollector:
                          AND report->'result_document'->'payload'->>'attempt_id' = %s
                        LIMIT 1""", (tenant, verified["attempt_id"]))
                 existing = cur.fetchone()
-                if existing is not None:
+                if dispatch["state"] in {"passed", "failed", "blocked"} and existing is not None:
                     stored_report = existing["report"]
                     if isinstance(stored_report, str):
                         stored_report = json.loads(stored_report)
@@ -111,9 +126,13 @@ class PostgresValidationEvidenceCollector:
                             or existing["runner_version"] != manifest["profile_version"]
                             or stored_report != report):
                         raise ValidationEvidenceError("attempt_id is already bound to different validation evidence")
+                    if dispatch["state"] != existing["status"]:
+                        raise ValidationEvidenceError("dispatch terminal state does not match stored validation evidence")
                     return {"validation_id": str(existing["validation_id"]), "tenant_id": tenant,
                             "job_id": job, "attempt_id": verified["attempt_id"],
                             "status": existing["status"], "idempotent_replay": True}
+                if dispatch["state"] != "running":
+                    raise ValidationEvidenceError("worker result is not collectable from the dispatch's current state")
                 cur.execute(
                     """INSERT INTO omnis.tenant_engineering_validation
                        (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
@@ -131,5 +150,14 @@ class PostgresValidationEvidenceCollector:
                      "attempt_id": verified["attempt_id"], "proposal_sha256": manifest["proposal_sha256"],
                      "patch_sha256": manifest["patch_sha256"], "result_sha256": report["result_sha256"],
                      "status": status, "worker_id": verified["worker_id"]}, actor=actor)
+                cur.execute(
+                    """UPDATE omnis.tenant_validation_dispatch
+                       SET state=%s, completed_at=%s
+                       WHERE tenant_id=%s AND attempt_id=%s AND state='running'
+                       RETURNING dispatch_id""",
+                    (status, completed, tenant, verified["attempt_id"]),
+                )
+                if cur.fetchone() is None:
+                    raise ValidationEvidenceError("dispatch state changed before evidence could be committed")
         return {"validation_id": validation_id, "tenant_id": tenant, "job_id": job,
                 "attempt_id": verified["attempt_id"], "status": status, "idempotent_replay": False}
