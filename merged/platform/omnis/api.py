@@ -19,6 +19,7 @@ from .postgres_audit import AuditIntegrityError, PostgresAuditLog
 from .decision import Rule, default_engine
 from .evidence import EvidenceLedger, EvidenceValidationError
 from .postgres_evidence import EvidenceIntegrityError, PostgresEvidenceLedger
+from .postgres_readiness import check_postgres_readiness
 from .postgres_tenant_evidence import PostgresTenantEvidenceLedger
 from .postgres_tenant_audit import (
     PostgresTenantAuditLog, TenantAuditIntegrityError, TenantAuditValidationError,
@@ -379,10 +380,15 @@ def health():
         except Exception:
             evidence_status = {"valid": False, "reason": "verification_error"}
 
-        healthy = audit_valid and evidence_status["valid"]
+        database_status = (
+            check_postgres_readiness(config.DATABASE_URL)
+            if config.DATABASE_URL else {"ready": True, "mode": "local"}
+        )
+        healthy = database_status["ready"] and audit_valid and evidence_status["valid"]
         payload = {"status": "ok" if healthy else "degraded", "version": __version__,
-                   "sources_present": config.SOURCES.is_dir(), "audit_chain_valid": audit_valid,
-                   "evidence_ledger": evidence_status, "assistant_configured": assistant.provider_status()["status"] == "configured"}
+                   "sources_present": config.SOURCES.is_dir(), "database": database_status,
+                   "audit_chain_valid": audit_valid, "evidence_ledger": evidence_status,
+                   "assistant_configured": assistant.provider_status()["status"] == "configured"}
         status_code = 200 if healthy else 503
         _health_cache["checked_at"] = time.monotonic()
         _health_cache["response"] = (status_code, payload)

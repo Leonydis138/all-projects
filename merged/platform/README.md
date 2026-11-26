@@ -62,8 +62,12 @@ preserved and marked with `X-OMNIS-Audit-Status: incomplete`; clients must not a
 that the operation was rolled back. Authentication failures are included in the request
 lifecycle log. Request bodies and bearer tokens are never included.
 
-Health probes validate the latest ledger entries without scanning full history.
-Use the explicit evidence and audit verification operations for full-chain checks.
+Health probes validate the latest ledger entries without scanning full history. In
+PostgreSQL mode, `/health` also checks required core and tenant relations (including
+engineering job and validation evidence) and verifies forced tenant RLS plus
+scoped policies. Missing relations, unenforced RLS, or unscoped policies make
+readiness return HTTP 503. Use the explicit evidence and audit verification
+operations for full-chain checks.
 Hash integrity does not prove source authenticity or actor identity and cannot
 independently detect deletion of a final suffix without an external checkpoint.
 Existing SQLite evidence and in-memory audit history are not automatically migrated;

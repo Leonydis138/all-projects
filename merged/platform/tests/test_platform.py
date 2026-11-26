@@ -149,7 +149,16 @@ def test_audit_endpoint_returns_snapshot_storage_failure_without_listing(monkeyp
 def test_health_probe_reuses_recent_database_result(monkeypatch):
     from omnis import api
 
-    calls = {"audit": 0, "evidence": 0}
+    calls = {"audit": 0, "evidence": 0, "database": 0}
+    monkeypatch.setattr(config, "DATABASE_URL", "postgresql://db.example/omnis")
+
+    def database_probe(dsn):
+        calls["database"] += 1
+        return {"ready": True, "mode": "postgresql", "missing_relations": [],
+                "rls_not_forced": [], "rls_policy_missing": [],
+                "tenant_scope_missing": [], "duplicate_catalog_rows": []}
+
+    monkeypatch.setattr(api, "check_postgres_readiness", database_probe)
 
     class Probe:
         def __init__(self, key):
@@ -165,7 +174,7 @@ def test_health_probe_reuses_recent_database_result(monkeypatch):
     api._health_cache["response"] = None
     assert c.get("/health").status_code == 200
     assert c.get("/health").status_code == 200
-    assert calls == {"audit": 1, "evidence": 1}
+    assert calls == {"audit": 1, "evidence": 1, "database": 1}
 
 
 def test_audit_endpoint_preserves_specific_integrity_failure(monkeypatch):
