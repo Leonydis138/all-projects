@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS omnis.tenant_engineering_job (
         (status = 'proposed' AND decided_by IS NULL AND decided_at IS NULL AND decision_note IS NULL)
         OR
         (status IN ('approved', 'rejected') AND decided_by IS NOT NULL
-         AND decided_at IS NOT NULL AND length(btrim(decision_note)) BETWEEN 8 AND 1000)
+         AND decided_at IS NOT NULL AND decision_note IS NOT NULL AND length(btrim(decision_note)) BETWEEN 8 AND 1000)
     ),
     CONSTRAINT tenant_engineering_job_tenant_id_uq UNIQUE (tenant_id, job_id)
 );
@@ -99,6 +99,7 @@ BEGIN
        OR NEW.status NOT IN ('approved', 'rejected')
        OR NEW.decided_by IS DISTINCT FROM nullif(current_setting('omnis.principal_id', true), '')::uuid
        OR NEW.decided_at IS NULL
+       OR NEW.decision_note IS NULL
        OR length(btrim(NEW.decision_note)) NOT BETWEEN 8 AND 1000
     THEN
         RAISE EXCEPTION 'invalid engineering job transition';
