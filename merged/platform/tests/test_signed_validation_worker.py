@@ -53,6 +53,8 @@ class FakeRunner:
                 "base_snapshot_sha256": self.snapshot_digest,
                 "stdout": "3 tests passed",
                 "stderr": "",
+                "stdout_sha256": hashlib.sha256(b"3 tests passed").hexdigest(),
+                "stderr_sha256": hashlib.sha256(b"").hexdigest(),
             },
         )
 
