@@ -83,3 +83,19 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Enable the repository in the owner's CircleCI account and obtain the first passing pipeline.
 - [ ] Deploy the FastAPI/PostgreSQL/Ollama backend behind a trusted HTTPS endpoint reachable by the Android client.
 - [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
+
+
+## 6. Governed engineering job ledger
+
+**Objective:** establish a durable, tenant-isolated review boundary before any autonomous code execution is introduced.
+
+- [x] Persist engineering proposals in PostgreSQL with forced tenant row-level security.
+- [x] Hash canonical proposal content and verify the digest on read and decision.
+- [x] Separate proposal permissions from owner/admin approval permissions.
+- [x] Record one immutable human approval/rejection decision with a mandatory review note and transactional tenant audit.
+- [ ] Add isolated, disposable validation workers with bounded CPU, memory, network, filesystem, and execution time.
+- [ ] Capture patch diffs, test output, dependency/security findings, and evidence references per job.
+- [ ] Require explicit approval of the exact validated patch digest before any repository write.
+- [ ] Create a pull request only; never push to a protected branch or auto-merge.
+
+**Exit criteria:** a proposal cannot execute code or write a repository; approval is tenant-scoped, attributable, digest-bound, one-way, and auditable.
