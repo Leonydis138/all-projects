@@ -86,10 +86,10 @@ class PostgresValidationEvidenceCollector:
                 cur.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 cur.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant,))
                 cur.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor,))
-                lock_key = f"omnis.validation-evidence:{tenant}:{job}:{verified['attempt_id']}"
+                lock_key = f"omnis.validation-evidence:{tenant}:{verified['attempt_id']}"
                 cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (lock_key,))
                 cur.execute(
-                    """SELECT validation_id, proposal_sha256, patch_sha256, status, runner_id, report
+                    """SELECT validation_id, job_id, proposal_sha256, patch_sha256, status, runner_id, runner_version, report
                        FROM omnis.tenant_engineering_validation
                        WHERE tenant_id = %s
                          AND report->>'schema' = 'omnis-verified-validation-evidence-v1'
@@ -100,9 +100,11 @@ class PostgresValidationEvidenceCollector:
                     stored_report = existing["report"]
                     if isinstance(stored_report, str):
                         stored_report = json.loads(stored_report)
-                    if (existing["proposal_sha256"].strip() != manifest["proposal_sha256"]
+                    if (str(existing["job_id"]) != job
+                            or existing["proposal_sha256"].strip() != manifest["proposal_sha256"]
                             or existing["patch_sha256"].strip() != manifest["patch_sha256"]
                             or existing["runner_id"] != verified["worker_id"]
+                            or existing["runner_version"] != manifest["profile_version"]
                             or stored_report != report):
                         raise ValidationEvidenceError("attempt_id is already bound to different validation evidence")
                     return {"validation_id": str(existing["validation_id"]), "tenant_id": tenant,
