@@ -11,7 +11,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Propagate failures across all selected projects instead of allowing a pipeline/subshell to return success.
 - [x] Cover Node, Expo, pnpm, Python, static-site, and Android catalog entries with the appropriate validation path.
 - [ ] Add deterministic lockfiles and pinned toolchains to projects that currently rely on floating dependency resolution.
-- [ ] Add per-project test/build capability metadata so CI can distinguish a real test run from an intentional skip.
+- [x] Add per-project test/build capability metadata so CI can distinguish a real test run from an intentional skip.
 - [ ] Establish a scheduled full validation run and retain machine-readable test artifacts.
 
 **Exit criteria:** a deliberately failing project command fails the workflow; catalog drift fails before matrix execution; skipped checks are labelled and never reported as passed tests.
@@ -55,9 +55,10 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 ## Current constraints
 
-- The Android client is compiled, unit-tested, and assembled as a debug APK in the CircleCI Android job. A checked-in Gradle wrapper remains a reproducibility improvement; the current job uses Gradle installed in the Android build image. A debug APK build is not a signed release or a physical-device validation.
+- The Android client is compiled, unit-tested, and assembled as a debug APK in the CircleCI Android job. A checked-in Gradle wrapper remains a reproducibility improvement; the current job uses Gradle installed in the Android build image. The root GitHub Actions workflow reports Android validation as deferred until a reproducible wrapper/runner is declared. A debug APK build is not a signed release or a physical-device validation.
+- The root Node.js CI toolchain uses Node 24 because the maintained Vantage-ARS and Project Genesis manifests require Node `>=22.12` and `>=24`, respectively.
 - Static projects are checked for an HTML entry point; this is structural validation, not a browser-based functional test.
-- A successful dependency installation or a command ending in `--if-present` is not evidence that a project has a test suite. Project-level test capability metadata remains an outstanding task.
+- A successful dependency installation is not evidence that a project has a test suite. The root catalog now declares each project's test/build capability (`pytest`, `npm`, `npm:test:security`, `compileall`, `pnpm`, `structural`, `none`, or `unconfigured`); CI runs only declared commands and reports capability states separately.
 - OMNIS PostgreSQL integration remains a separate CI job because it requires a PostgreSQL service and the platform's migration/test environment.
 
 ## 5. Free-model inference and autonomous engineering
