@@ -59,7 +59,7 @@ def _decode_b64(value: Any, expected_length: int, field: str) -> bytes:
     if not isinstance(value, str) or not value or len(value) > 512:
         raise ValidationProtocolError(f"{field} is malformed")
     try:
-        decoded = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        decoded = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
     except Exception as exc:
         raise ValidationProtocolError(f"{field} is malformed") from exc
     if len(decoded) != expected_length:
@@ -304,7 +304,8 @@ def validate_result(payload: dict[str, Any]) -> dict[str, Any]:
 
 def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, bytes],
                   *, manifest_document: dict[str, Any],
-                  trusted_scheduler_keys: Mapping[str, bytes]) -> dict[str, Any]:
+                  trusted_scheduler_keys: Mapping[str, bytes],
+                  trusted_worker_ids: Mapping[str, str]) -> dict[str, Any]:
     """Verify both signatures and bind the worker result to the exact scheduler manifest."""
     manifest_payload = verify_document(
         manifest_document, trusted_scheduler_keys,
@@ -315,6 +316,10 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         document, trusted_worker_keys, expected_purpose="omnis-validation-result"
     )
     validate_result(result)
+    if not isinstance(trusted_worker_ids, Mapping):
+        raise ValidationProtocolError("trusted worker identity registry is required")
+    if trusted_worker_ids.get(document.get("key_id")) != result["worker_id"]:
+        raise ValidationProtocolError("worker identity does not match the signing key")
     expected_manifest_digest = sha256_hex(canonical_json(manifest_document))
     if result["manifest_sha256"] != expected_manifest_digest:
         raise ValidationProtocolError("result does not bind to the supplied manifest digest")
