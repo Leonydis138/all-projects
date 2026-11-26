@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.value }}
+      build_matrix: ${{ steps.matrix.outputs.build_value }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -89,35 +90,55 @@ jobs:
 
           catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
           selected = []
+          builds = []
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
-              if item["validation"]["test"] != "available" or item["path"] == "merged/platform":
-                  continue
-              if kind in {"node", "expo", "pnpm"}:
+              validation = item["validation"]
+              package = None
+              if kind in {"node", "expo", "pnpm"} and (directory / "package.json").is_file():
                   package = json.loads((directory / "package.json").read_text(encoding="utf-8"))
-                  scripts = package.get("scripts", {})
-                  test_script = "test" if "test" in scripts else "test:security" if "test:security" in scripts else None
-                  if not test_script:
-                      raise SystemExit(f"{item['path']}: declared test capability has no runnable script")
+              if validation["test"] == "available" and item["path"] != "merged/platform":
+                  if kind in {"node", "expo", "pnpm"}:
+                      if package is None:
+                          raise SystemExit(f"{item['path']}: test suite has no package.json")
+                      scripts = package.get("scripts", {})
+                      test_script = "test" if "test" in scripts else "test:security" if "test:security" in scripts else None
+                      if not test_script:
+                          raise SystemExit(f"{item['path']}: declared test capability has no runnable script")
+                      node_engine = package.get("engines", {}).get("node", "")
+                      match = re.search(r"(?:>=|\\^|~)?\\s*(\\d+)", node_engine)
+                      node_version = match.group(1) if match else "20"
+                      selected.append({
+                          "path": item["path"], "dir": str(directory), "kind": kind,
+                          "node_version": node_version, "test_script": test_script,
+                      })
+                  elif kind == "python":
+                      manifests = ("requirements.txt", "pyproject.toml", "setup.py")
+                      if not any((directory / name).is_file() for name in manifests):
+                          raise SystemExit(f"{item['path']}: test-capable Python project has no dependency manifest")
+                      selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
+                  else:
+                      raise SystemExit(f"{item['path']}: unsupported test-capable project kind {kind}")
+              if validation["build"] == "available":
+                  if kind not in {"node", "expo", "pnpm"} or package is None:
+                      raise SystemExit(f"{item['path']}: available build currently requires a Node package manifest")
+                  if "build" not in package.get("scripts", {}):
+                      raise SystemExit(f"{item['path']}: build marked available but no build script exists")
                   node_engine = package.get("engines", {}).get("node", "")
-          match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
+                  match = re.search(r"(?:>=|\\^|~)?\\s*(\\d+)", node_engine)
                   node_version = match.group(1) if match else "20"
-                  selected.append({
+                  builds.append({
                       "path": item["path"], "dir": str(directory), "kind": kind,
-                      "node_version": node_version, "test_script": test_script,
+                      "node_version": node_version,
                   })
-              elif kind == "python":
-                  manifests = ("requirements.txt", "pyproject.toml", "setup.py")
-                  if not any((directory / name).is_file() for name in manifests):
-                      raise SystemExit(f"{item['path']}: test-capable Python project has no dependency manifest")
-                  selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
-              else:
-                  raise SystemExit(f"{item['path']}: unsupported test-capable project kind {kind}")
           if not selected:
               raise SystemExit("No projects declare executable tests for CI")
+          if not builds:
+              raise SystemExit("No projects declare reproducible Node builds for CI")
           print("value=" + json.dumps({"include": selected}, separators=(",", ":")))
-          print(f"Selected {len(selected)} projects with executable test suites.", file=sys.stderr)
+          print("build_value=" + json.dumps({"include": builds}, separators=(",", ":")))
+          print(f"Selected {len(selected)} test suites and {len(builds)} Node builds.", file=sys.stderr)
           PY
           bash -n scripts/projects.sh
           python -m unittest discover -s scripts/tests -p 'test_*.py' -v
@@ -155,6 +176,32 @@ jobs:
         if: matrix.kind != 'python'
         working-directory: ${{ matrix.dir }}
         run: npm run "${{ matrix.test_script }}"
+
+  project-builds:
+    needs: catalog
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.catalog.outputs.build_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node_version }}
+      - name: Enable pnpm
+        if: matrix.kind == 'pnpm'
+        run: corepack enable
+      - name: Install project dependencies
+        run: bash scripts/projects.sh install "${{ matrix.path }}"
+      - name: Build npm project
+        if: matrix.kind != 'pnpm'
+        working-directory: ${{ matrix.dir }}
+        run: npm run build
+      - name: Build pnpm project
+        if: matrix.kind == 'pnpm'
+        working-directory: ${{ matrix.dir }}
+        run: pnpm run build
 
   static-and-android:
     needs: catalog
