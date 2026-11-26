@@ -53,6 +53,8 @@ def test_recovery_runbook_encrypts_backups_and_restores_without_drop_flags():
     assert "pg_dump --no-password --format=custom" in runbook
     assert "age --recipient" in runbook
     assert "pg_restore --list" in runbook
+    assert "PGPASSFILE" in runbook
+    assert "sha256sum --check" in runbook
     assert "GET /v1/evidence/verify" in runbook
     assert "GET /v1/tenant/evidence/verify" in runbook
     assert "GET /v1/tenant/audit/verify" in runbook
