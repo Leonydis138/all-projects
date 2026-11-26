@@ -167,6 +167,7 @@ def test_result_signature_binds_exact_signed_manifest():
     verified = verify_result(
         result, worker_keys, manifest_document=manifest,
         trusted_scheduler_keys=scheduler_keys,
+        trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
     )
     assert verified["status"] == "passed"
 
@@ -176,6 +177,7 @@ def test_result_signature_binds_exact_signed_manifest():
         verify_result(
             result, worker_keys, manifest_document=altered_manifest,
             trusted_scheduler_keys=scheduler_keys,
+            trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
         )
 
 
@@ -191,6 +193,7 @@ def test_result_rejects_mismatched_manifest_digest_and_worker_key():
         verify_result(
             result, worker_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
+            trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
         )
 
     valid_result = sign_document(
@@ -200,6 +203,22 @@ def test_result_rejects_mismatched_manifest_digest_and_worker_key():
         verify_result(
             valid_result, scheduler_keys, manifest_document=manifest,
             trusted_scheduler_keys=scheduler_keys,
+        )
+
+
+def test_result_worker_id_must_match_trusted_key_identity():
+    scheduler, worker, scheduler_keys, worker_keys = _keys()
+    manifest = sign_document(
+        _manifest_payload(), scheduler, purpose="omnis-validation-manifest"
+    )
+    payload = _result_payload(manifest)
+    payload["worker_id"] = "unregistered-worker"
+    result = sign_document(payload, worker, purpose="omnis-validation-result")
+    with pytest.raises(ValidationProtocolError, match="worker identity"):
+        verify_result(
+            result, worker_keys, manifest_document=manifest,
+            trusted_scheduler_keys=scheduler_keys,
+            trusted_worker_ids={key_id: "worker-vm-012" for key_id in worker_keys},
         )
 
 
