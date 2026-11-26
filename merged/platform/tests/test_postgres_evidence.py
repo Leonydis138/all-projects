@@ -15,6 +15,20 @@ import pytest
 DSN = os.environ.get("OMNIS_TEST_DATABASE_URL", "").strip()
 
 
+def _apply_migration(db, migration_dir: Path, name: str) -> None:
+    """Run migration 004's concurrent index build as a separate autocommit statement."""
+    script = (migration_dir / name).read_text(encoding="utf-8")
+    if name == "004_evidence_idempotency.sql":
+        marker = "CREATE UNIQUE INDEX CONCURRENTLY"
+        if script.count(marker) != 1:
+            raise RuntimeError("migration 004 must contain exactly one concurrent unique-index statement")
+        schema_change, index_build = script.split(marker, 1)
+        db.execute(schema_change)
+        db.execute(marker + index_build)
+        return
+    db.execute(script)
+
+
 @pytest.fixture(scope="session")
 def postgres_dsn():
     if not DSN:
@@ -42,7 +56,7 @@ def postgres_dsn():
     )
     with psycopg.connect(DSN, autocommit=True) as db:
         for name in migrations:
-            db.execute((migration_dir / name).read_text(encoding="utf-8"))
+            _apply_migration(db, migration_dir, name)
     return DSN
 
 
