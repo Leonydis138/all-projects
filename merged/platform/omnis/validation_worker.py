@@ -106,6 +106,8 @@ class DockerValidationRunner:
         self.limits = limits or ValidationLimits()
         if not isinstance(docker_binary, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", docker_binary):
             raise ValueError("docker_binary must be an executable path")
+        if isinstance(create_timeout_seconds, bool) or not 1 <= create_timeout_seconds <= 120:
+            raise ValueError("create_timeout_seconds must be between 1 and 120")
         self.docker_binary = docker_binary
         self.create_timeout_seconds = create_timeout_seconds
 
@@ -121,6 +123,8 @@ class DockerValidationRunner:
 
     @classmethod
     def _copy_snapshot(cls, source: Path, destination: Path, max_bytes: int) -> int:
+        if source.is_symlink():
+            raise ValidationWorkerError("repository snapshot root may not be a symlink")
         source = source.resolve(strict=True)
         if not source.is_dir():
             raise ValidationWorkerError("repository snapshot must be a directory")
@@ -210,6 +214,8 @@ class DockerValidationRunner:
             raise ValidationWorkerError("patch must be non-empty UTF-8 text no larger than 100 KB")
         if not isinstance(policy, ValidationPolicy):
             raise ValidationWorkerError("an operator-defined ValidationPolicy is required")
+        if os.getuid() == 0:
+            raise ValidationWorkerError("validation worker must run as a non-root host user")
         patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
         started = datetime.now(timezone.utc)
         started_clock = time.monotonic()
@@ -315,8 +321,15 @@ class DockerValidationRunner:
                 raise ValidationWorkerError("isolated validation execution failed") from exc
             finally:
                 if created:
-                    subprocess.run([self.docker_binary, "rm", "--force", container_id],
-                                   capture_output=True, timeout=15, check=False)
+                    try:
+                        removed = subprocess.run(
+                            [self.docker_binary, "rm", "--force", container_id],
+                            capture_output=True, timeout=15, check=False,
+                        )
+                    except (OSError, subprocess.TimeoutExpired) as exc:
+                        raise ValidationWorkerError("unable to remove validation container") from exc
+                    if removed.returncode != 0:
+                        raise ValidationWorkerError("Docker could not remove validation container")
 
         completed = datetime.now(timezone.utc)
         report = {
