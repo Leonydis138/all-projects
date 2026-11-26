@@ -57,6 +57,7 @@ def postgres_dsn():
         "019_tenant_engineering_validation_evidence.sql",
         "020_engineering_validation_parent_lock.sql",
     "021_tenant_validation_nonce_registry.sql",
+    "022_verified_validation_attempt_idempotency.sql",
     )
     with psycopg.connect(DSN, autocommit=True) as db:
         for name in migrations:
