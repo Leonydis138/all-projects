@@ -24,6 +24,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 20. `020_engineering_validation_parent_lock.sql` serializes validation-evidence insertion against the proposal's approval/rejection transition so the proposed-state check remains valid through commit.
 21. `021_tenant_validation_nonce_registry.sql` stores only nonce digests and provides an atomic, tenant-scoped, one-time consume operation for signed validation manifests.
 22. `022_verified_validation_attempt_idempotency.sql` enforces one verified signed worker-result envelope per tenant-scoped attempt.
+23. `023_tenant_validation_dispatch_ledger.sql` adds a tenant-scoped signed-manifest dispatch ledger with immutable attempt identity and fail-closed delivery state transitions.
 
 Example:
 
@@ -50,6 +51,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 019_tenant_engineering_validati
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 020_engineering_validation_parent_lock.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 021_tenant_validation_nonce_registry.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 022_verified_validation_attempt_idempotency.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 023_tenant_validation_dispatch_ledger.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
@@ -74,7 +76,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-021, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-023, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
