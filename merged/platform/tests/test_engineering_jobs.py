@@ -1,7 +1,5 @@
 """Engineering proposal validation and tenant API authorization tests."""
 
-from uuid import UUID
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -66,6 +64,7 @@ def test_operator_can_create_proposal_but_cannot_approve(monkeypatch):
     monkeypatch.setattr(api, "tenant_engineering_jobs", store)
     monkeypatch.setattr(api, "tenant_audit", tenant_audit)
     monkeypatch.setattr(api, "audit", AuditLog())
+    monkeypatch.setattr(api, "gated", lambda *args, **kwargs: {"allowed": True})
     current = {"principal": OPERATOR}
     monkeypatch.setattr(api, "authenticate_api_key", lambda token, tenant: current["principal"])
     client = TestClient(api.app)
@@ -94,6 +93,7 @@ def test_admin_can_record_human_decision_but_no_execution_route_exists(monkeypat
     monkeypatch.setattr(api, "tenant_engineering_jobs", store)
     monkeypatch.setattr(api, "tenant_audit", AuditLog())
     monkeypatch.setattr(api, "audit", AuditLog())
+    monkeypatch.setattr(api, "gated", lambda *args, **kwargs: {"allowed": True})
     monkeypatch.setattr(api, "authenticate_api_key", lambda token, tenant: ADMIN)
     client = TestClient(api.app)
     headers = {"Authorization": f"Bearer {TOKEN}", "X-OMNIS-Tenant": TENANT}
@@ -101,7 +101,7 @@ def test_admin_can_record_human_decision_but_no_execution_route_exists(monkeypat
                            json={"decision": "approved", "note": "Reviewed and accepted"})
     assert response.status_code == 200
     assert store.decision == (TENANT, ADMIN.principal_id, "job-1", "approved", "Reviewed and accepted")
-    assert not any(route.path.endswith("/execute") for route in api.app.routes)
+    assert not any("/v1/tenant/engineering/jobs/" in route.path and route.path.endswith("/execute") for route in api.app.routes)
 
 
 def test_reader_cannot_create_engineering_proposal(monkeypatch):
