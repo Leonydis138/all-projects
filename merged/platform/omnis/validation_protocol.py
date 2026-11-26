@@ -376,13 +376,16 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         expected_purpose="omnis-validation-manifest",
     )
     validate_manifest(manifest_payload)
+    result = verify_document(
+        document, trusted_worker_keys, expected_purpose="omnis-validation-result"
+    )
     if not isinstance(trusted_worker_ids, Mapping):
         raise ValidationProtocolError("trusted worker identity registry is required")
-    trusted_worker_id = trusted_worker_ids.get(document.get("key_id"))
+    trusted_worker_id = trusted_worker_ids.get(document["key_id"])
     if not isinstance(trusted_worker_id, str) or not trusted_worker_id:
         raise ValidationProtocolError("worker signing key has no trusted worker identity")
     if isinstance(expected_audience, Mapping):
-        target_audience = expected_audience.get(document.get("key_id"))
+        target_audience = expected_audience.get(document["key_id"])
         if target_audience != trusted_worker_id:
             raise ValidationProtocolError("trusted worker audience does not match the signing identity")
     else:
@@ -395,9 +398,6 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         for field in ("profile_version", "image_digest", "command_sha256")
     ):
         raise ValidationProtocolError("manifest execution profile is not in the collector allowlist")
-    result = verify_document(
-        document, trusted_worker_keys, expected_purpose="omnis-validation-result"
-    )
     validate_result(result)
     if trusted_worker_id != result["worker_id"]:
         raise ValidationProtocolError("worker identity does not match the signing key")
