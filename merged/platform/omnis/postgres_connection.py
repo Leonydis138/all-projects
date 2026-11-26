@@ -12,7 +12,7 @@ def _sslmode_for_params(params: dict[str, str]) -> str:
     raw_host = params.get("host") or ""
     raw_hostaddr = params.get("hostaddr")
     if not raw_host and os.environ.get("PGHOST"):
-        raise ValueError("PostgreSQL host resolved from PGHOST is unsupported; specify host in OMNIS_DATABASE_URL")
+        raise ValueError("hostless PostgreSQL DSNs using PGHOST are unsupported; specify host in OMNIS_DATABASE_URL")
     if not raw_hostaddr and os.environ.get("PGHOSTADDR"):
         raw_hostaddr = os.environ["PGHOSTADDR"]
     hosts = [item.strip().lower() for item in raw_host.split(",") if item.strip()]
