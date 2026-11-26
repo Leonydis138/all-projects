@@ -238,7 +238,7 @@ prefect==3.6.28.dev2
 
 # Geospatial
 geopy==2.5.0
-shapely==2.0.2
+shapely==2.2.0
 
 # Financial & Crypto
 ccxt==4.2.25
