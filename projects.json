@@ -114,8 +114,8 @@
    "kind": "android",
    "summary": "Synapse OS Android app (Kotlin)",
    "validation": {
-    "test": "deferred",
-    "build": "deferred"
+    "test": "available",
+    "build": "available"
    }
   },
   {
