@@ -105,6 +105,8 @@ def test_sites_served():
     console = c.get("/")
     assert console.status_code == 200
     assert "evidence ledger" in console.text.lower()
+    assert "controlled internet source acquisition" in console.text.lower()
+    assert "/v1/source/fetch" in console.text
 
 
 def test_assistant_provider_uses_free_local_runtime_without_paid_key(monkeypatch):
