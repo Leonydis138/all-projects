@@ -1,0 +1,148 @@
+# OMNIS isolated engineering validation worker
+
+**Status:** architecture and security contract only. This document does not claim that a sandbox or worker currently exists.
+
+## Purpose and non-goals
+
+OMNIS currently stores tenant-scoped engineering proposals and human decisions. Migrations 019–020 add append-only validation evidence, database-side digest checks, forced tenant RLS, and serialization between evidence insertion and a human decision. The proposal store explicitly does not execute code.
+
+This document defines the trust boundary required before proposal patches or repository content are executed. It is a prerequisite for implementation, not permission to execute proposals in the API process.
+
+The worker may produce validation evidence. After a separate human approval, a publisher may prepare a pull request. The worker must never deploy, merge, push to a protected branch, or convert a model-generated proposal into autonomous authorization.
+
+## Non-negotiable security invariants
+
+1. **API/worker separation.** The FastAPI process never invokes a shell, subprocess, container runtime, build tool, or model-supplied command. It has no Docker/Podman socket, worker-host SSH key, worker signing key, or validation-worker database credential.
+2. **Dedicated execution boundary.** Untrusted repository content runs only on a disposable, dedicated worker VM or equivalent hardened host. A container is defense in depth inside that boundary, not the boundary itself. Never mount a host container-runtime socket into an execution container.
+3. **Server-owned execution profiles.** The caller selects an allowlisted profile identifier. The platform maps it to a fixed, versioned image digest and fixed executable/argument vector. Never accept shell strings, arbitrary executable paths, image names, runtime flags, environment-variable names, or network policy from a proposal.
+4. **No secrets in the sandbox.** The execution environment receives no GitHub token, database DSN, cloud credential, signing key, API token, SSH agent, host environment, or production configuration. Repository-fetch credentials, if needed, are used by a separate trusted fetcher and never mounted into the sandbox.
+5. **No network by default.** The sandbox has no network connectivity or egress. Dependency acquisition occurs in a separately controlled cache-population stage using explicit allowlists and integrity-checked lockfiles. The sandbox consumes only the prepared immutable dependency snapshot.
+6. **Immutable input.** The trusted intake service fetches a repository snapshot by immutable commit SHA, applies the exact proposed patch, and calculates the resulting source-tree and patch digests. Mutable branch names are descriptive metadata, never execution identity.
+7. **Bounded execution.** Enforce wall-clock, CPU, memory, swap, PID, disk, inode, file-size, and output limits. Cancellation and timeout are terminal outcomes. Cleanup runs after normal completion, crashes, and worker restarts.
+8. **Evidence is not approval.** A passing report is technical evidence, not a human decision. A reviewer decision binds to exact proposal and patch digests. Any change invalidates the decision and requires new validation and review.
+9. **Authenticated provenance.** Worker identity is cryptographically authenticated independently of user-supplied report fields. Evidence is immutable and tenant-scoped.
+10. **No autonomous deployment.** The worker cannot deploy, merge, update a protected branch, or grant itself additional permissions. Pull-request creation is a separate post-approval operation.
+
+## Trust zones
+
+| Zone | Component | Permitted responsibilities | Forbidden responsibilities |
+| --- | --- | --- | --- |
+| Control plane | OMNIS API | Validate proposal shape; create/read jobs; request validation; expose status/evidence | Execute code; hold worker credentials; access runtime socket |
+| Queue/control | Dispatcher | Enqueue opaque tenant/job IDs; enforce idempotency and state | Interpret proposal text as commands; provide secrets |
+| Trusted intake | Repository fetcher | Enforce repository allowlist; fetch immutable commit; verify patch; stage snapshot | Execute build scripts; expose fetch credential to sandbox |
+| Execution plane | Disposable worker VM | Run fixed profile against read-only source and bounded scratch; capture results | Network egress; production access; credentials; persistent state |
+| Evidence plane | Collector | Authenticate worker; validate signed result; append evidence | Trust caller-supplied tenant/actor identity |
+| Approval plane | Human reviewer | Review exact diff and evidence; approve/reject exact digests | Approve a moving branch or different digest |
+| PR publisher | Separate service | Create PR after approval using short-lived repository-scoped token | Push protected branches; merge; deploy |
+
+A worker VM should be single-job and destroyed after each run. A warm pool, if introduced, must still provide a fresh VM boundary, identity, and verified teardown per job. Deleting a container alone is insufficient.
+
+## Job lifecycle
+
+The execution state is monotonic:
+
+proposed → queued → running → passed | failed | blocked | cancelled | timed_out | infrastructure_error
+
+Human approval is a separate proposal state: proposed → approved or rejected. A validation result is never approval. Evidence insertion must continue to serialize against the human decision through the parent-row lock introduced by migration 020.
+
+1. The API validates and stores a proposal through EngineeringJobStore. It creates no process and sends no code to an execution runtime.
+2. The dispatcher enqueues only tenant ID, job ID, and an opaque request nonce. Queue messages contain no patch, credentials, or commands.
+3. Trusted intake reloads the proposal from PostgreSQL, recomputes the canonical proposal digest, checks tenant/job state, and resolves the repository through a server-side allowlist.
+4. Intake resolves the base ref to an immutable commit SHA, verifies the patch applies cleanly, stages an immutable snapshot, and calculates source-tree and patch digests.
+5. The scheduler assigns a fresh worker VM and a server-selected profile. The worker receives a one-time job capability limited to that attempt and result submission. It receives no database DSN.
+6. The worker verifies the signed manifest, runs the fixed profile, captures bounded output, and returns a structured result. It does not write directly to PostgreSQL.
+7. The evidence collector authenticates the worker, validates manifest/result binding, recomputes digests, confirms the job remains eligible, and inserts evidence using the dedicated database role and transaction-local tenant/principal context.
+8. The worker VM and scratch artifacts are destroyed. Evidence retains profile/image identity, result metadata, digests, and bounded logs or log digests under a defined retention policy.
+9. A human reviewer inspects the exact source commit, patch digest, profile, image digest, result, and report. Approval binds to the proposal and patch digests.
+10. Only after approval may the separate publisher create a pull request. It rechecks approved digests and uses a short-lived GitHub App installation token scoped to the one repository and required PR permissions.
+
+## Sandbox hardening baseline
+
+The VM boundary must be provisioned and attested independently of proposal content. Inside it, each job should use all applicable controls:
+
+- Dedicated non-root UID/GID, no supplementary groups.
+- Read-only root filesystem and source mount; separate size-limited scratch is the only writable path.
+- Drop all Linux capabilities; enable no-new-privileges; apply restrictive seccomp and AppArmor/SELinux policy.
+- Disable network interfaces and egress. DNS blocking or proxy variables alone are not network isolation.
+- Apply cgroup v2 CPU, memory, swap, PID, and I/O limits; enforce an external wall-clock watchdog.
+- Apply filesystem quota and inode limits; reject device nodes, setuid/setgid files, path traversal, and symlinks escaping the staged snapshot.
+- Use a minimal fixed environment, working directory, locale, and timezone. Never inherit host environment variables.
+- Use an immutable image digest signed by the platform build pipeline. Record image digest, SBOM digest, and profile version.
+- Limit stdout/stderr bytes, line length, artifact count, and artifact size. Redact defensively even though secrets must not be present.
+- Terminate the entire cgroup/process tree on timeout or cancellation, not just the immediate child.
+- Destroy VM and ephemeral storage after result handoff. Verify teardown; quarantine the host if cleanup cannot be confirmed.
+
+A container on the API host, a subprocess with a timeout, or a container with a mounted runtime socket does not satisfy this baseline.
+
+## Execution profile contract
+
+Profiles are platform-owned, reviewed, and versioned. Each profile defines a stable ID/version, immutable runtime image digest, fixed executable and argument array, supported project/runtime detection rules, fixed environment allowlist, working directory, dependency snapshot policy, lockfile requirements, resource ceilings, timeout, output limits, report schema, owner, review date, and retirement status.
+
+Reject unknown profiles. Do not install dependencies dynamically during untrusted execution. Do not infer commands from README files, package scripts, Makefiles, workflow YAML, agent plans, or model-generated text unless the selected profile explicitly runs that file as part of its documented test behavior. Such scripts remain untrusted and execute only inside the disposable VM.
+
+## Signed manifest and evidence envelope
+
+The trusted scheduler signs a canonical manifest containing:
+
+- schema version, unique attempt ID, tenant ID, engineering job ID;
+- proposal SHA-256 and patch SHA-256;
+- repository identity, immutable base commit SHA, and staged source-tree digest;
+- profile ID/version, immutable image digest, and fixed command-vector digest;
+- dependency snapshot and SBOM digests where applicable;
+- resource ceilings, start/deadline, worker audience, expiry, and one-time nonce.
+
+The worker signs a canonical result envelope bound to the manifest digest. It includes worker identity/key ID, timestamps, terminal status, exit code or normalized termination reason, profile/image/command digests, bounded stdout/stderr digests, test summaries, artifact digests, and teardown result.
+
+The evidence collector independently verifies scheduler and worker signatures, key status, nonce/expiry, tenant/job binding, profile allowlist, timestamps, output limits, and digest consistency. It calculates the patch digest from staged bytes and the report digest from the canonical persisted representation. Caller-computed hashes are not proof.
+
+**Current schema limitation:** migration 019 stores proposal and patch digests, status, runner ID/version, actor ID, timestamps, JSON report, and a database-checked report digest. It does not itself provide a cryptographic worker-signature column or prove that runner_id is an authenticated worker. The first implementation must add a reviewed schema change for signed provenance or store a verifiable signed envelope inside the immutable report with strict schema validation. The existing report hash must never be described as a worker signature.
+
+## Database and credential boundaries
+
+- Keep the OMNIS API role separate from the validation worker/evidence collector. The API role must not receive INSERT on the validation table.
+- Do not put the worker role DSN in the API environment or sandbox. Prefer a small collector service that alone can reach PostgreSQL.
+- The collector role may read only required job, tenant, principal, and active-membership rows and insert validation rows. It must not UPDATE, DELETE, TRUNCATE, own schema objects, create schema objects, or bypass RLS.
+- Bind tenant and principal context transaction-locally. The principal must be an active, authorized worker identity for that tenant/job; never accept actor identity from the report body.
+- The worker has no database network access. Only the evidence collector connects to PostgreSQL.
+- Use a distinct short-lived queue capability per attempt. Enforce audience, expiry, nonce, and one-time consumption to prevent replay.
+- The PR publisher uses a separate GitHub App installation token scoped to one repository and minimum PR permissions. Never place it in the worker or collector.
+
+## Failure handling and observability
+
+Normalize outcomes without losing forensic detail: passed, failed, blocked, cancelled, timed_out, and infrastructure_error. A failed test is not an infrastructure failure. Missing signatures, stale nonce, digest mismatch, policy violation, or cleanup failure is never passed.
+
+Use idempotent attempt IDs and reject duplicate result submission. Retries create new attempt IDs and preserve earlier immutable evidence. Do not overwrite earlier reports. Operational logs may include tenant/job/attempt IDs, profile/image digests, timestamps, normalized outcome, and correlation IDs; never log secrets or unbounded source contents.
+
+If VM teardown cannot be confirmed, quarantine the host and block new jobs on it. If evidence insertion fails, retain the signed envelope in a restricted bounded retry queue. Do not report evidence as durable until the database transaction commits.
+
+## Required acceptance tests
+
+Before enabling execution for any tenant, demonstrate:
+
+1. API request handling cannot spawn a process and has no runtime socket or worker secret mounted.
+2. Outbound TCP, DNS, UDP, IPv6, loopback-to-host, metadata-service, and Unix-socket access from an untrusted test all fail.
+3. Reads of host paths, environment secrets, other tenants' snapshots, and prior-job scratch all fail.
+4. CPU, memory, PID, disk, inode, output, and wall-clock exhaustion terminate the entire job with a non-passing outcome.
+5. Cancellation, worker crash, host reboot, and collector outage leave no reusable sandbox state and no false success.
+6. Any changed base commit, patch, profile, image, command vector, dependency snapshot, or manifest invalidates prior evidence and approval.
+7. Forged worker ID, invalid/revoked signature, expired manifest, replayed nonce, mismatched tenant/job, malformed report, and digest mismatch are rejected.
+8. Evidence remains tenant-isolated and append-only, and serializes against approval/rejection under migration 020.
+9. API role cannot insert evidence; worker cannot access PostgreSQL; collector cannot mutate evidence.
+10. PR publisher cannot push protected branches, merge, deploy, or act on an unapproved repository.
+11. Teardown is verified; teardown failure quarantines the host and cannot yield passed.
+12. An end-to-end run produces independently verifiable provenance from proposal through signed result, immutable evidence, human approval, and PR creation.
+
+No production tenant should be enabled until the threat model, runbook, key rotation/revocation procedure, retention policy, and acceptance evidence have been reviewed.
+
+## Implementation sequence
+
+1. Approve the trust model, worker identity, report schema, and profile registry.
+2. Implement canonical signed manifests/results, key rotation/revocation, nonce replay protection, and verifier tests without executing code.
+3. Implement the separate evidence collector and least-privilege DB role; prove API-role denial and tenant binding.
+4. Provision the disposable VM boundary, resource enforcement, cancellation, teardown verification, and audit trail.
+5. Support one narrowly defined runtime through one immutable profile; do not support arbitrary commands.
+6. Expose evidence and exact digests in human review; invalidate stale approvals.
+7. Add post-approval PR creation only, with repository-scoped short-lived credentials and protected-branch denial tests.
+8. Test in a non-production tenant, complete isolation acceptance, then enable tenants deliberately.
+
+Until these steps are complete, OMNIS must continue to treat validation as externally supplied evidence and must not execute repository patches.
