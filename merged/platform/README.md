@@ -252,9 +252,13 @@ the tenant assistant endpoints. Tenant credentials can list and create conversat
 and send messages through `POST /v1/tenant/assistant/conversations/{conversation_id}/messages`.
 The server loads history from the selected tenant's database rows; client-supplied
 history is not accepted. Every conversation and exchange is attributed to the
-authenticated principal and tenant audit chain. The provider call uses the configured
-OMNIS Anthropic account key; tenant data is isolated in storage and request context,
-but provider billing and credentials remain platform-managed. Message content is sent to the configured Anthropic API for generation; apply the provider's data-processing and retention terms to tenant deployments.
+authenticated principal and tenant audit chain. The provider call uses the operator-managed Ollama runtime configured through
+`OMNIS_OLLAMA_BASE_URL` and `OMNIS_OLLAMA_MODEL`. No Anthropic or other paid
+hosted-inference credential is required. Tenant data is isolated in storage and
+request context; message content is sent to the configured private Ollama endpoint
+for generation. Keep that endpoint on a trusted network and apply the operator's
+security, access-control, and retention policies to the model host. See
+[FREE_MODEL_RUNTIME.md](./FREE_MODEL_RUNTIME.md) for setup and verification.
 
 
 ## Tenant usage metering and limits
