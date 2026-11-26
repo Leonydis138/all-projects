@@ -10,13 +10,17 @@ class Cursor:
     def __init__(self):
         self.statements = []
         self.returned = {"validation_id": uuid4()}
+        self.dispatch = None
     def __enter__(self): return self
     def __exit__(self, *args): return False
     def execute(self, sql, params=None): self.statements.append((sql, params))
     def fetchone(self):
         sql = self.statements[-1][0]
-        if "SELECT validation_id, proposal_sha256" in sql: return None
+        if "SELECT state, worker_id, manifest_sha256, job_id" in sql: return self.dispatch
+        if "SELECT validation_id, job_id, proposal_sha256" in sql: return None
         if "RETURNING validation_id" in sql: return self.returned
+        if "UPDATE omnis.tenant_validation_dispatch" in sql and "RETURNING dispatch_id" in sql:
+            return {"dispatch_id": uuid4()}
         return None
 
 class DB:
@@ -65,6 +69,8 @@ def fixture():
 def test_verified_result_is_inserted_and_audited():
     collector, manifest, result, tenant, job, actor = fixture()
     cursor, audit = Cursor(), Audit()
+    cursor.dispatch = {"state": "running", "worker_id": "worker-east-01",
+        "manifest_sha256": sha256_hex(canonical_json(manifest)), "job_id": job}
     collector._connect_factory = lambda: DB(cursor)
     saved = collector.record_verified_result(manifest_document=manifest, result_document=result,
         tenant_id=tenant, job_id=job, audit_log=audit)
@@ -75,6 +81,8 @@ def test_verified_result_is_inserted_and_audited():
     assert insert[1][3] == manifest["payload"]["patch_sha256"]
     assert len(audit.events) == 1
     assert audit.events[0][0] == "tenant.engineering.validation.verified"
+    completion = next(item for item in cursor.statements if "UPDATE omnis.tenant_validation_dispatch" in item[0])
+    assert completion[1][0] == "passed"
 
 def test_manifest_tenant_job_mismatch_is_rejected_before_database_access():
     collector, manifest, result, tenant, job, actor = fixture()
@@ -94,3 +102,28 @@ def test_invalid_worker_signature_is_rejected_before_database_access():
         collector.record_verified_result(manifest_document=manifest, result_document=result,
             tenant_id=tenant, job_id=job, audit_log=Audit())
     assert opened == []
+
+
+
+@pytest.mark.parametrize("dispatch_state", ["prepared", "publishing", "published", "abandoned", "failed"])
+def test_result_requires_matching_running_dispatch(dispatch_state):
+    collector, manifest, result, tenant, job, actor = fixture()
+    cursor = Cursor()
+    cursor.dispatch = {"state": dispatch_state, "worker_id": "worker-east-01",
+        "manifest_sha256": sha256_hex(canonical_json(manifest)), "job_id": job}
+    collector._connect_factory = lambda: DB(cursor)
+    with pytest.raises(ValidationEvidenceError, match="not collectable"):
+        collector.record_verified_result(manifest_document=manifest, result_document=result,
+            tenant_id=tenant, job_id=job, audit_log=Audit())
+    assert not any("INSERT INTO omnis.tenant_engineering_validation" in sql for sql, _ in cursor.statements)
+
+
+def test_result_rejects_dispatch_manifest_or_worker_mismatch():
+    collector, manifest, result, tenant, job, actor = fixture()
+    cursor = Cursor()
+    cursor.dispatch = {"state": "running", "worker_id": "different-worker",
+        "manifest_sha256": sha256_hex(canonical_json(manifest)), "job_id": job}
+    collector._connect_factory = lambda: DB(cursor)
+    with pytest.raises(ValidationEvidenceError, match="dispatch identity"):
+        collector.record_verified_result(manifest_document=manifest, result_document=result,
+            tenant_id=tenant, job_id=job, audit_log=Audit())
