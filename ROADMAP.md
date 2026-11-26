@@ -82,7 +82,8 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Keep API credentials in page memory only; do not persist tokens in browser storage or expose provider credentials to the UI.
 - [ ] Add streaming assistant responses with cancellation and bounded context, preserving tenant isolation and server-side usage accounting.
 - [ ] Implement a governed engineering workspace with inspect → plan → diff → validate → human approval → apply; never execute model-generated code directly in the running service.
-- [ ] Add a durable task ledger and per-task evidence bundle, with an auditable approval record before repository writes.
+- [x] Add a durable tenant-scoped engineering proposal ledger with immutable content digests and auditable human approval/rejection.
+- [ ] Attach per-task validation output, security findings, and evidence references to each engineering proposal.
 - [ ] Add connector health and operator-visible capability discovery for configured integrations, with explicit unavailable states.
 
 **Exit criteria:** operators can execute the supported workflows from the console using live services; all writes are authenticated, authorized, reviewable, and auditable; no fake service health or synthetic operational data is displayed.
