@@ -162,10 +162,14 @@ class DockerValidationRunner:
             source,
             destination,
             ignore=lambda _directory, names: [name for name in names if cls._ignored(name)],
-            symlinks=False,
+            # Preserve links during the copy; never dereference a link that
+            # appears after the preflight walk (TOCTOU).
+            symlinks=True,
         )
-        for root, _dirs, files in os.walk(destination):
+        for root, dirs, files in os.walk(destination):
             root_path = Path(root)
+            if any((root_path / name).is_symlink() for name in dirs + files):
+                raise ValidationWorkerError("repository snapshots may not contain symlinks")
             os.chmod(root_path, root_path.stat().st_mode | 0o700)
             for name in files:
                 item = root_path / name
@@ -181,8 +185,8 @@ class DockerValidationRunner:
             if not item.is_file():
                 continue
             relative = item.relative_to(root).as_posix().encode("utf-8")
-            digest.update(relative + b"\\x00")
-            digest.update(f"{stat.S_IMODE(item.stat().st_mode):o}".encode("ascii") + b"\\x00")
+            digest.update(relative + b"\0")
+            digest.update(f"{stat.S_IMODE(item.stat().st_mode):o}".encode("ascii") + b"\0")
             with item.open("rb") as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(chunk)
