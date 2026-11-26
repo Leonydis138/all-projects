@@ -17,7 +17,7 @@ The root `projects.json` catalog is the authoritative inventory for repository a
 |---|---|---|
 | `available` | A concrete automated command or test suite exists. | Executed by CI when the project is in the relevant workflow matrix. |
 | `none` | No automated check is currently declared. | Not selected as a passing test; remains visible as an explicit gap. |
-| `structural` | Only a limited repository-shape or syntax check is available. | Reported as structural validation, never as a functional test or successful build. |
+| `structural` | Only a limited repository-shape or syntax check is available. | HTML entry points are checked; Python projects receive `compileall`. These are never reported as functional tests. |
 | `deferred` | Execution requires a missing reproducible runner, environment, or safe prerequisite. | Not counted as passed; the reason belongs in this document or the roadmap. |
 
 The two fields are independent. A project can have tests but no safe CI build, or a build command but no test suite.
