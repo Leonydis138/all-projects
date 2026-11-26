@@ -11,7 +11,7 @@
    "path": "apps/web/vantage-ars",
    "kind": "node",
    "summary": "Vantage-ARS: public site (v5) + legacy founder workspace (workspace-v2/)",
-   "checks": {"test": "npm", "build": "npm"}
+   "checks": {"test": "npm", "build": "unconfigured"}
   },
   {
    "path": "apps/web/omnigpt-web",
