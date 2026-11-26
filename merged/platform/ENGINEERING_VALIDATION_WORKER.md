@@ -151,10 +151,13 @@ Until these steps are complete, OMNIS must continue to treat validation as exter
 ## Implemented signed worker handoff
 
 `SignedValidationWorker` is the protocol adapter between the existing
-`DockerValidationRunner` and the evidence collector. It verifies the signed
-scheduler manifest before execution, consumes its nonce through an injected
-callback, and refuses to start unless the local policy ID, image digest,
-profile version, and fixed command-vector digest match the signed profile.
+`DockerValidationRunner` and the evidence collector. The scheduler consumes
+the durable nonce before dispatch through `verify_manifest` and
+`PostgresValidationNonceRegistry`. The worker verifies the signed manifest
+offline through `verify_manifest_signature`; it does not consume the nonce or
+make a network call. It refuses to start unless the audience equals its unique
+worker identity and the local policy ID, image digest, profile version, and
+fixed command-vector digest match the signed profile.
 
 The command-vector digest is SHA-256 over the protocol canonical JSON encoding
 of the ordered argument vectors:
