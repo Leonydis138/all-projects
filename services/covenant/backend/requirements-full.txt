@@ -171,7 +171,7 @@ minio==7.2.20
 launchdarkly-server-sdk==9.2.1
 python-decouple==3.8
 environs==11.0.0
-dynaconf==3.2.13
+dynaconf==3.3.5
 
 # Rate Limiting
 slowapi==0.1.9
