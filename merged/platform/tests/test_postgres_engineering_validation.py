@@ -544,9 +544,10 @@ def test_database_dispatch_guard_rejects_missing_manifest_identity(validation_ds
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         with pytest.raises(psycopg.Error, match="signed manifest identity"):
-            db.execute(
-                """INSERT INTO omnis.tenant_validation_dispatch
-                   (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
-                   VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
-                (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
-            )
+            with db.transaction():
+                db.execute(
+                    """INSERT INTO omnis.tenant_validation_dispatch
+                       (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
+                       VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
+                    (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
+                )
