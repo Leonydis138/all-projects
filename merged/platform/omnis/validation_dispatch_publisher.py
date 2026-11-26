@@ -111,9 +111,41 @@ class ValidationDispatchPublisher:
         attempt_id = message["attempt_id"]
 
         # This durable transition must commit before the external side effect.
-        self.ledger.begin_publish(
+        publishing = self.ledger.begin_publish(
             tenant_id=tenant, principal_id=principal, attempt_id=attempt_id
         )
+        # Never trust caller-supplied queue metadata after changing ledger state.
+        # Compare it with the row returned by the tenant-scoped UPDATE ... RETURNING.
+        persisted_matches = (
+            isinstance(publishing, Mapping)
+            and publishing.get("state") == "publishing"
+            and publishing.get("tenant_id") == tenant
+            and str(publishing.get("job_id")) == message["job_id"]
+            and publishing.get("worker_id") == message["worker_id"]
+            and str(publishing.get("manifest_sha256", "")).strip() == message["manifest_sha256"]
+            and str(publishing.get("attempt_id")) == attempt_id
+        )
+        if not persisted_matches:
+            try:
+                self.ledger.abandon(
+                    tenant_id=tenant,
+                    principal_id=principal,
+                    attempt_id=attempt_id,
+                    failure_code="persisted_dispatch_metadata_mismatch",
+                )
+            except Exception as exc:
+                raise ValidationDispatchPublishError(
+                    "persisted dispatch metadata did not match the requested message and "
+                    "abandonment failed; no queue publish was attempted",
+                    attempt_id=attempt_id,
+                    outcome_uncertain=False,
+                ) from exc
+            raise ValidationDispatchPublishError(
+                "persisted dispatch metadata did not match the requested message; "
+                "attempt was abandoned without publishing",
+                attempt_id=attempt_id,
+                outcome_uncertain=False,
+            )
 
         try:
             broker_message_id = self.queue.publish(
