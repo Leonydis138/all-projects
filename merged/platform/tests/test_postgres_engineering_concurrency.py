@@ -233,3 +233,51 @@ def test_validation_insert_holds_parent_lock_until_commit(postgres_dsn):
         ).fetchone()[0]
     assert status == "approved"
     assert evidence_count == 1
+
+
+
+def test_validation_insert_is_rejected_after_human_decision(postgres_dsn):
+    """Evidence cannot be attached after approval has already committed."""
+    import psycopg
+
+    seeded = _seed_proposal(postgres_dsn)
+    with _runtime_connection(postgres_dsn, seeded["tenant_id"], seeded["principal_id"]) as db:
+        db.execute(
+            """
+            UPDATE omnis.tenant_engineering_job
+               SET status = 'approved', decided_by = %s,
+                   decided_at = now(), decision_note = 'Approved before worker evidence'
+             WHERE tenant_id = %s AND job_id = %s
+            """,
+            (seeded["principal_id"], seeded["tenant_id"], seeded["job_id"]),
+        )
+
+    with pytest.raises(psycopg.Error, match="current proposed job digest"):
+        with _runtime_connection(postgres_dsn, seeded["tenant_id"], seeded["principal_id"]) as db:
+            db.execute(
+                """
+                INSERT INTO omnis.tenant_engineering_validation
+                    (tenant_id, job_id, proposal_sha256, patch_sha256, status,
+                     runner_id, runner_version, actor_id, started_at, completed_at,
+                     report, report_sha256)
+                VALUES (%s, %s, %s, %s, 'passed', 'late-worker', '1.0.0',
+                        %s, now(), now(), %s::jsonb, %s)
+                """,
+                (
+                    seeded["tenant_id"], seeded["job_id"], seeded["proposal_digest"],
+                    seeded["patch_digest"], seeded["principal_id"],
+                    json.dumps(seeded["report"]), seeded["report_digest"],
+                ),
+            )
+
+    with psycopg.connect(postgres_dsn) as db:
+        status = db.execute(
+            "SELECT status FROM omnis.tenant_engineering_job WHERE job_id = %s",
+            (seeded["job_id"],),
+        ).fetchone()[0]
+        evidence_count = db.execute(
+            "SELECT count(*) FROM omnis.tenant_engineering_validation WHERE job_id = %s",
+            (seeded["job_id"],),
+        ).fetchone()[0]
+    assert status == "approved"
+    assert evidence_count == 0
