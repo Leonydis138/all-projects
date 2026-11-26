@@ -1,6 +1,6 @@
 -- Durable, tenant-scoped validation evidence.
 -- pgcrypto supplies database-side SHA-256 checks for the patch and report.
-CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA omnis;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
 
 -- This migration creates storage only: no API route or runtime grant can mint
 -- validation results. A separately provisioned worker role is required.
@@ -94,7 +94,7 @@ BEGIN
     END IF;
     parent_patch := parent_proposal ->> 'patch';
     expected_patch_digest := encode(
-        omnis.digest(convert_to(parent_patch, 'UTF8'), 'sha256'), 'hex'
+        public.digest(convert_to(parent_patch, 'UTF8'), 'sha256'), 'hex'
     );
     IF NEW.patch_sha256 IS DISTINCT FROM expected_patch_digest THEN
         RAISE EXCEPTION 'validation evidence patch digest does not match the proposed patch';
@@ -103,7 +103,7 @@ BEGIN
     -- Hash PostgreSQL's canonical JSONB text representation so the value
     -- persisted in this row can be checked without trusting client encoding.
     expected_report_digest := encode(
-        omnis.digest(convert_to(NEW.report::text, 'UTF8'), 'sha256'), 'hex'
+        public.digest(convert_to(NEW.report::text, 'UTF8'), 'sha256'), 'hex'
     );
     IF NEW.report_sha256 IS DISTINCT FROM expected_report_digest THEN
         RAISE EXCEPTION 'validation evidence report digest does not match the stored report';
