@@ -112,6 +112,7 @@ jobs:
         if: matrix.kind == 'pnpm'
         run: corepack enable
       - name: Install project dependencies
+        if: matrix.test == 'pytest' || matrix.test == 'npm' || matrix.test == 'npm:test:security' || matrix.test == 'pnpm' || matrix.build == 'npm' || matrix.build == 'pnpm'
         run: bash scripts/projects.sh install "${{ matrix.path }}"
       - name: Report declared validation capabilities
         run: |
