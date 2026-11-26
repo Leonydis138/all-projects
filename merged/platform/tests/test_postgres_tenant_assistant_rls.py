@@ -651,36 +651,40 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
         assert visible == [(job_a, proposal_digest, patch_digest)]
 
         with pytest.raises(psycopg.Error):
-            db.execute(
-                """INSERT INTO omnis.tenant_engineering_validation
-                   (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
-                    runner_version, actor_id, started_at, completed_at, report, report_sha256)
-                   VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
-                           %s, now(), now(), '{}'::jsonb, %s)""",
-                (tenant_a, job_a, "f" * 64, patch_digest, actor_a, "e" * 64),
-            )
+            with db.transaction():
+                db.execute(
+                    """INSERT INTO omnis.tenant_engineering_validation
+                       (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
+                        runner_version, actor_id, started_at, completed_at, report, report_sha256)
+                       VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
+                               %s, now(), now(), '{}'::jsonb, %s)""",
+                    (tenant_a, job_a, "f" * 64, patch_digest, actor_a, "e" * 64),
+                )
 
         validation_id = db.execute(
             "SELECT validation_id FROM omnis.tenant_engineering_validation"
         ).fetchone()[0]
         with pytest.raises(psycopg.Error):
-            db.execute(
-                "UPDATE omnis.tenant_engineering_validation SET status='failed' WHERE validation_id=%s",
-                (validation_id,),
-            )
+            with db.transaction():
+                db.execute(
+                    "UPDATE omnis.tenant_engineering_validation SET status='failed' WHERE validation_id=%s",
+                    (validation_id,),
+                )
         with pytest.raises(psycopg.Error):
-            db.execute(
-                "DELETE FROM omnis.tenant_engineering_validation WHERE validation_id=%s",
-                (validation_id,),
-            )
+            with db.transaction():
+                db.execute(
+                    "DELETE FROM omnis.tenant_engineering_validation WHERE validation_id=%s",
+                    (validation_id,),
+                )
 
     with _runtime_connection(assistant_rls_dsn) as db:
         db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_b,))
         db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_b,))
         assert db.execute("SELECT validation_id FROM omnis.tenant_engineering_validation").fetchall() == []
 
-    # Even a table owner cannot rewrite or erase an inserted evidence record:
-    # the trigger enforces append-only semantics independently of runtime grants.
+    # The privileged migration connection cannot rewrite or erase an inserted
+    # evidence record either: the trigger enforces append-only semantics independently
+    # of runtime grants.
     with psycopg.connect(assistant_rls_dsn) as db:
         with pytest.raises(psycopg.Error, match="append-only"):
             with db.transaction():
