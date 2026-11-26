@@ -83,6 +83,9 @@ def validation_dsn():
         db.execute(
             f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}"
         )
+        db.execute(
+            f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
+        )
     return DSN
 
 
@@ -362,15 +365,107 @@ def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
                RETURNING dispatch_id""",
             (job["tenant_id"], job["job_id"], str(attempt_id), digest, manifest_json),
         ).fetchone()[0]
-        with db.transaction():
-            with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
+        with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
+            with db.transaction():
                 db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET state='published' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
-        with db.transaction():
-            with pytest.raises(psycopg.Error, match="immutable-field mutation"):
+        with pytest.raises(psycopg.Error, match="immutable-field mutation"):
+            with db.transaction():
                 db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET worker_id='worker-other' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
+
+
+
+def _dispatch_ledger(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute(f"SET ROLE {TEST_ROLE}")
+        return db
+
+    return PostgresValidationDispatchLedger(dsn, connect_factory=connect)
+
+
+def _signed_test_manifest(job: dict, attempt_id):
+    return {
+        "key_id": "test-scheduler-key",
+        "signature": "test-signature-not-used-by-storage-adapter",
+        "payload": {
+            "schema": "omnis-validation-manifest-v1",
+            "tenant_id": job["tenant_id"],
+            "job_id": job["job_id"],
+            "attempt_id": str(attempt_id),
+            "audience": "worker-ledger-test",
+            "nonce": "test-only-never-a-real-credential",
+        },
+    }
+
+
+def test_postgres_dispatch_adapter_persists_and_advances_attempt(validation_dsn):
+    job = _seed_job(validation_dsn, "dispatch-adapter-happy")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    prepared = ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    assert prepared["state"] == "prepared"
+    assert len(prepared["manifest_sha256"]) == 64
+
+    publishing = ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    assert publishing["state"] == "publishing"
+    published = ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id="broker-ack-001",
+    )
+    assert published["state"] == "published"
+    assert published["broker_message_id"] == "broker-ack-001"
+    running = ledger.mark_running(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    assert running["state"] == "running"
+    completed = ledger.complete(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), status="passed",
+    )
+    assert completed["state"] == "passed"
+
+
+def test_postgres_dispatch_adapter_never_republishes_attempt(validation_dsn):
+    from omnis.postgres_validation_dispatch import ValidationDispatchLedgerError
+
+    job = _seed_job(validation_dsn, "dispatch-adapter-no-replay")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    with pytest.raises(ValidationDispatchLedgerError, match="transition conflict"):
+        ledger.begin_publish(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+        )
+    abandoned = ledger.abandon(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), failure_code="broker_ack_unknown",
+    )
+    assert abandoned["state"] == "abandoned"
+    with pytest.raises(ValidationDispatchLedgerError):
+        ledger.mark_published(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            attempt_id=str(attempt_id), broker_message_id="late-ack",
+        )
