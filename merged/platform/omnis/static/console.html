@@ -56,6 +56,16 @@ B conv <input id="cb" value="70" size="5"> / n <input id="nb" value="1000" size=
 <section id="assistant"><label>Message (governed local Ollama chat – no paid inference API)</label>
 <p><button onclick="get('/v1/assistant/provider','a_out')">Model / runtime status</button></p>
 <textarea id="a_in">What can this platform do?</textarea><p><button onclick="call('/v1/assistant',{message:v('a_in')},'a_out')">Send</button></p><pre id="a_out">Provider metadata is available above. Inference runs on the configured self-hosted Ollama instance.</pre></section>
+<section id="research">
+<h2>Controlled internet source acquisition</h2>
+<p>Fetch real HTTPS sources into the evidence ledger. Only exact hosts in <code>OMNIS_SOURCE_ALLOWLIST</code> are accepted; redirects, query strings, fragments, non-public IPs, and responses over 2 MiB are rejected. A platform-signed fetch observation is recorded; this does not certify the publisher's claims or licence.</p>
+<label>HTTPS source URL</label><input id="src_uri" type="url" placeholder="https://docs.example.org/path" style="width:100%">
+<label>Declared licence / terms basis</label><input id="src_license" maxlength="256" value="unspecified" style="width:100%">
+<div class="row"><button onclick="call('/v1/source/fetch',{source_uri:v('src_uri'),license:v('src_license')},'src_out')">Fetch and attest source</button>
+<button onclick="get('/v1/source/attestation-key','src_out')">Read attestation key</button>
+<button onclick="get('/v1/evidence/verify','src_out')">Verify evidence chain</button></div>
+<pre id="src_out">Configure OMNIS_SOURCE_ALLOWLIST and OMNIS_PROVENANCE_PRIVATE_KEY_B64 on the server before acquisition is enabled.</pre>
+</section>
 <section id="audit"><p><button onclick="get('/v1/audit','au_out')">Refresh</button></p><pre id="au_out"></pre></section>
 <section id="tenant">
   <div class="tenant-panel">
@@ -115,7 +125,7 @@ B conv <input id="cb" value="70" size="5"> / n <input id="nb" value="1000" size=
 </main>
 <script>
 const $=id=>document.getElementById(id),v=id=>$(id).value;
-const tabs=['catalog','govern','decide','protocols','stats','assistant','audit','tenant'];
+const tabs=['catalog','govern','decide','protocols','stats','assistant','research','audit','tenant'];
 $('nav').innerHTML=tabs.map(t=>`<button data-t="${t}">${t}</button>`).join('');
 $('nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;tabs.forEach(x=>{$(x).classList.toggle('on',x===t)});
  [...$('nav').children].forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t==='catalog')loadCatalog();if(t==='tenant'&&tenantSession)refreshTenantWorkspace()};
