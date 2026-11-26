@@ -480,3 +480,44 @@ def test_postgres_dispatch_adapter_never_republishes_attempt(validation_dsn):
             tenant_id=job["tenant_id"], principal_id=job["actor_id"],
             attempt_id=str(attempt_id), broker_message_id="late-ack",
         )
+
+
+
+def test_dispatch_insert_rejects_patch_digest_mismatch(validation_dsn):
+    import psycopg
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    job = _seed_job(validation_dsn, "dispatch-wrong-patch")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    manifest = _signed_test_manifest(job, attempt_id)
+    manifest["payload"]["patch_sha256"] = "0" * 64
+    with pytest.raises(psycopg.Error, match="patch digest"):
+        ledger.prepare(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            job_id=job["job_id"], worker_id="worker-ledger-test",
+            signed_manifest=manifest,
+        )
+
+
+def test_dispatch_insert_rejects_job_after_human_decision(validation_dsn):
+    import psycopg
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    job = _seed_job(validation_dsn, "dispatch-decided-job")
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            """UPDATE omnis.tenant_engineering_job
+               SET status='approved', decided_by=%s, decided_at=now(),
+                   decision_note='Approved before validation dispatch'
+               WHERE tenant_id=%s AND job_id=%s""",
+            (job["actor_id"], job["tenant_id"], job["job_id"]),
+        )
+    ledger = _dispatch_ledger(validation_dsn)
+    with pytest.raises(psycopg.Error, match="requires the current proposed job digest"):
+        ledger.prepare(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            job_id=job["job_id"], worker_id="worker-ledger-test",
+            signed_manifest=_signed_test_manifest(job, uuid4()),
+        )
