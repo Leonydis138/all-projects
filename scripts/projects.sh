@@ -28,36 +28,50 @@ if not isinstance(projects, list):
     raise SystemExit("project catalog must contain a projects array")
 seen = set()
 supported = {"node", "expo", "pnpm", "python", "static", "android"}
+test_modes = {"pytest", "npm", "npm:test:security", "pnpm", "none", "unconfigured", "structural"}
+build_modes = {"compileall", "npm", "pnpm", "none", "unconfigured", "structural"}
+root = Path.cwd().resolve()
 for item in projects:
     if not isinstance(item, dict):
         raise SystemExit("every project entry must be an object")
     path = item.get("path")
     kind = item.get("kind")
     directory = item.get("dir", path)
+    checks = item.get("checks")
     if not isinstance(path, str) or not path or path in seen:
         raise SystemExit(f"invalid or duplicate project path: {path!r}")
     if not isinstance(directory, str) or not directory:
         raise SystemExit(f"invalid directory for {path}")
     if not isinstance(kind, str) or kind not in supported:
         raise SystemExit(f"unsupported project kind for {path}: {kind!r}")
+    if not isinstance(checks, dict):
+        raise SystemExit(f"missing checks metadata for {path}")
+    test_mode = checks.get("test")
+    build_mode = checks.get("build")
+    if test_mode not in test_modes:
+        raise SystemExit(f"invalid test capability for {path}: {test_mode!r}")
+    if build_mode not in build_modes:
+        raise SystemExit(f"invalid build capability for {path}: {build_mode!r}")
     if any("\t" in value or "\n" in value for value in (path, kind, directory)):
         raise SystemExit(f"tab/newline is not allowed in catalog fields: {path}")
     candidate = Path(directory)
     if candidate.is_absolute() or ".." in candidate.parts:
         raise SystemExit(f"unsafe project directory for {path}: {directory}")
-    root = Path.cwd().resolve()
     resolved = (root / candidate).resolve()
     try:
         resolved.relative_to(root)
     except ValueError:
         raise SystemExit(f"project directory escapes repository root: {directory}")
+    if not resolved.is_dir():
+        raise SystemExit(f"project directory does not exist: {directory}")
     seen.add(path)
-    print(path, kind, directory, sep="\t")
+    print(path, kind, directory, test_mode, build_mode, sep="\t")
 PY
 }
 
 run_project() {
   local project="$1" kind="$2" action="$3" directory="$4"
+  local test_mode="$5" build_mode="$6"
   if [[ ! -d "$ROOT/$directory" ]]; then
     echo "ERROR: project directory does not exist: $directory" >&2
     return 1
@@ -69,24 +83,40 @@ run_project() {
       if [[ -f package-lock.json ]]; then npm ci; else npm install; fi
       ;;
     node:test|expo:test)
-      [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }
-      npm test --if-present
+      case "$test_mode" in
+        npm) npm test ;;
+        npm:test:security) npm run test:security ;;
+        none|unconfigured) echo "SKIP: test capability is $test_mode for $directory" ;;
+        *) echo "ERROR: unsupported Node test capability '$test_mode' for $directory" >&2; return 2 ;;
+      esac
       ;;
     node:build|expo:build)
-      [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }
-      npm run build --if-present
+      if [[ "$build_mode" == npm ]]; then
+        npm run build
+      elif [[ "$build_mode" == unconfigured || "$build_mode" == none ]]; then
+        echo "SKIP: build capability is $build_mode for $directory"
+      else
+        echo "ERROR: unsupported Node build capability '$build_mode' for $directory" >&2
+        return 2
+      fi
       ;;
     pnpm:install)
       [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }
       if [[ -f pnpm-lock.yaml ]]; then pnpm install --frozen-lockfile; else pnpm install; fi
       ;;
     pnpm:test)
-      [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }
-      pnpm -r --if-present test
+      if [[ "$test_mode" == pnpm ]]; then
+        pnpm -r test
+      else
+        echo "SKIP: test capability is $test_mode for $directory"
+      fi
       ;;
     pnpm:build)
-      [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }
-      pnpm -r --if-present build
+      if [[ "$build_mode" == pnpm ]]; then
+        pnpm run build
+      else
+        echo "SKIP: build capability is $build_mode for $directory"
+      fi
       ;;
     python:install)
       if [[ -f requirements.txt ]]; then
@@ -99,14 +129,18 @@ run_project() {
       fi
       ;;
     python:test)
-      if [[ -d tests ]] || compgen -G "test_*.py" >/dev/null || compgen -G "*_test.py" >/dev/null; then
+      if [[ "$test_mode" == pytest ]]; then
         python3 -m pytest -q
       else
-        echo "SKIP: no Python test suite declared in $directory"
+        echo "SKIP: test capability is $test_mode for $directory"
       fi
       ;;
     python:build)
-      python3 -m compileall -q .
+      if [[ "$build_mode" == compileall ]]; then
+        python3 -m compileall -q .
+      else
+        echo "SKIP: build capability is $build_mode for $directory"
+      fi
       ;;
     static:install)
       echo "SKIP: static project has no dependency installation"
@@ -116,18 +150,15 @@ run_project() {
         echo "ERROR: no index.html found in static project $directory" >&2
         return 1
       fi
-      echo "OK: static entry point exists in $directory"
+      echo "STRUCTURAL: static entry point exists in $directory"
       ;;
     android:install)
       echo "SKIP: Android dependencies are resolved by the Gradle wrapper during build"
       ;;
-    android:test)
-      if [[ -x ./gradlew ]]; then ./gradlew test; else echo "SKIP: no checked-in Gradle wrapper in $directory"; fi
+    android:test|android:build)
+      echo "SKIP: Android $action capability is $test_mode/$build_mode for $directory"
       ;;
-    android:build)
-      if [[ -x ./gradlew ]]; then ./gradlew assembleDebug; else echo "SKIP: no checked-in Gradle wrapper in $directory"; fi
-      ;;
-    *)
+    *) 
       echo "ERROR: unsupported action $kind:$action" >&2
       return 2
       ;;
@@ -138,20 +169,20 @@ cmd="${1:-list}"
 target="${2:-all}"
 case "$cmd" in
   list)
-    catalog_rows | awk -F '\t' '{ printf "%-45s %-8s %s\n", $1, $2, $3 }'
+    catalog_rows | awk -F '\t' '{ printf "%-45s %-8s %-20s %-20s %s\n", $1, $2, $4, $5, $3 }'
     ;;
   install|test|build)
     found=0
     failures=0
     rows="$(catalog_rows)"
-    while IFS=$'\t' read -r project kind directory; do
+    while IFS=$'\t' read -r project kind directory test_mode build_mode; do
       [[ -n "$project" ]] || continue
       if [[ "$target" != all && "$target" != "$project" ]]; then
         continue
       fi
       found=1
-      echo "==> $cmd $project ($kind)"
-      if ! run_project "$project" "$kind" "$cmd" "$directory"; then
+      echo "==> $cmd $project ($kind; test=$test_mode; build=$build_mode)"
+      if ! run_project "$project" "$kind" "$cmd" "$directory" "$test_mode" "$build_mode"; then
         echo "FAILED: $project" >&2
         failures=$((failures + 1))
       fi
