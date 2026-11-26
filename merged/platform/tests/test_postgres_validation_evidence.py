@@ -82,7 +82,7 @@ def test_manifest_tenant_job_mismatch_is_rejected_before_database_access():
     collector._connect_factory = lambda: opened.append(True)
     with pytest.raises(ValidationEvidenceError, match="tenant/job binding"):
         collector.record_verified_result(manifest_document=manifest, result_document=result,
-            tenant_id=tenant, job_id=str(uuid4()), actor_id=actor, audit_log=Audit())
+            tenant_id=tenant, job_id=str(uuid4()), audit_log=Audit())
     assert opened == []
 
 def test_invalid_worker_signature_is_rejected_before_database_access():
@@ -92,5 +92,5 @@ def test_invalid_worker_signature_is_rejected_before_database_access():
     collector._connect_factory = lambda: opened.append(True)
     with pytest.raises(ValidationEvidenceError, match="verification failed"):
         collector.record_verified_result(manifest_document=manifest, result_document=result,
-            tenant_id=tenant, job_id=job, actor_id=actor, audit_log=Audit())
+            tenant_id=tenant, job_id=job, audit_log=Audit())
     assert opened == []
