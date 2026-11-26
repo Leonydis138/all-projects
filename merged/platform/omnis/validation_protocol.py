@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping
@@ -38,14 +39,35 @@ class ValidationProtocolError(ValueError):
     """A signed validation document is malformed, untrusted, or out of policy."""
 
 
+def _assert_json_value(value: Any) -> None:
+    if value is None or isinstance(value, (str, bool, int)):
+        return
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValidationProtocolError("non-finite JSON numbers are not accepted")
+        return
+    if isinstance(value, list):
+        for item in value:
+            _assert_json_value(item)
+        return
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise ValidationProtocolError("JSON object keys must be strings")
+        for item in value.values():
+            _assert_json_value(item)
+        return
+    raise ValidationProtocolError("document contains a value outside the JSON data model")
+
+
 def canonical_json(value: Any) -> bytes:
     """Return deterministic UTF-8 JSON; reject values outside the JSON data model."""
+    _assert_json_value(value)
     try:
         return json.dumps(
             value, sort_keys=True, separators=(",", ":"),
             ensure_ascii=False, allow_nan=False,
         ).encode("utf-8")
-    except (TypeError, ValueError, UnicodeError) as exc:
+    except (TypeError, ValueError, UnicodeError, RecursionError) as exc:
         raise ValidationProtocolError("document is not canonicalizable JSON data") from exc
 
 
@@ -56,7 +78,7 @@ def sha256_hex(data: bytes) -> str:
 
 
 def _decode_b64(value: Any, expected_length: int, field: str) -> bytes:
-    if not isinstance(value, str) or not value or len(value) > 512:
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value) or len(value) > 512:
         raise ValidationProtocolError(f"{field} is malformed")
     try:
         decoded = base64.b64decode(value + "=" * (-len(value) % 4), altchars=b"-_", validate=True)
@@ -329,6 +351,14 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         raise ValidationProtocolError("trusted worker identity registry is required")
     if trusted_worker_ids.get(document.get("key_id")) != result["worker_id"]:
         raise ValidationProtocolError("worker identity does not match the signing key")
+    if result["attempt_id"] != manifest_payload["attempt_id"]:
+        raise ValidationProtocolError("result attempt_id differs from the signed manifest")
+    issued = _timestamp(manifest_payload["issued_at"], "issued_at")
+    expires = _timestamp(manifest_payload["expires_at"], "expires_at")
+    started = _timestamp(result["started_at"], "started_at")
+    completed = _timestamp(result["completed_at"], "completed_at")
+    if started < issued - timedelta(seconds=_CLOCK_SKEW) or completed > expires + timedelta(seconds=_CLOCK_SKEW):
+        raise ValidationProtocolError("result timestamps fall outside the signed manifest lifetime")
     expected_manifest_digest = sha256_hex(canonical_json(manifest_document))
     if result["manifest_sha256"] != expected_manifest_digest:
         raise ValidationProtocolError("result does not bind to the supplied manifest digest")
