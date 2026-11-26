@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""
-AEON: The Conscious Context Engine
-----------------------------------
-Main entry point for the application.
-"""
+"""Launch the AEON Tkinter application."""
 
-from aeon.core.app import AeonApp
+import tkinter as tk
 
-def main():
-    """Initialize and run the AEON application."""
-    app = AeonApp()
-    app.run()
+from aeon import AEONApp
+
+
+def main() -> None:
+    """Create the root window and start the Tk event loop."""
+    root = tk.Tk()
+    AEONApp(root)
+    root.mainloop()
+
 
 if __name__ == "__main__":
     main()
