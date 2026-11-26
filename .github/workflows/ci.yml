@@ -31,9 +31,10 @@ jobs:
               raise SystemExit("projects.json must contain a non-empty projects array")
           seen = set()
           supported = {"node", "expo", "pnpm", "python", "static", "android"}
+          states = {"available", "none", "structural", "deferred"}
           for item in projects:
               if not isinstance(item, dict):
-                  raise SystemExit("every project entry must be an object")
+                  raise SystemExit("every catalog entry must be an object")
               path = item.get("path")
               kind = item.get("kind")
               directory = item.get("dir", path)
@@ -45,7 +46,26 @@ jobs:
               candidate = Path(directory)
               if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
                   raise SystemExit(f"project directory is missing or unsafe: {directory}")
-          print(f"Validated {len(projects)} catalog entries across {len(supported)} supported kinds.")
+              validation = item.get("validation")
+              if not isinstance(validation, dict) or set(validation) != {"test", "build"}:
+                  raise SystemExit(f"{path}: validation.test and validation.build are required")
+              for operation, state in validation.items():
+                  if state not in states:
+                      raise SystemExit(f"{path}: invalid validation.{operation} state {state!r}")
+              if kind == "static" and validation["test"] != "structural":
+                  raise SystemExit(f"{path}: static projects must declare structural test validation")
+              if kind in {"node", "expo", "pnpm"} and validation["test"] == "available":
+                  manifest = candidate / "package.json"
+                  if not manifest.is_file():
+                      raise SystemExit(f"{path}: test marked available but package.json is missing")
+                  scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {})
+                  if not ("test" in scripts or "test:security" in scripts):
+                      raise SystemExit(f"{path}: test marked available but no supported test script exists")
+              if kind == "python" and validation["test"] == "available":
+                  test_files = list(candidate.rglob("test_*.py")) + list(candidate.rglob("*_test.py"))
+                  if not test_files:
+                      raise SystemExit(f"{path}: test marked available but no pytest files exist")
+          print(f"Validated {len(projects)} catalog entries and explicit test/build states.")
           PY
       - id: matrix
         name: Build supported project test matrix
@@ -62,23 +82,32 @@ jobs:
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
-              if kind in {"node", "expo", "pnpm"} and (directory / "package.json").is_file():
+              if item["validation"]["test"] != "available" or item["path"] == "merged/platform":
+                  continue
+              if kind in {"node", "expo", "pnpm"}:
                   package = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+                  scripts = package.get("scripts", {})
+                  test_script = "test" if "test" in scripts else "test:security" if "test:security" in scripts else None
+                  if not test_script:
+                      raise SystemExit(f"{item['path']}: declared test capability has no runnable script")
                   node_engine = package.get("engines", {}).get("node", "")
-                  match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
+                  match = re.search(r"(?:>=|\\^|~)?\\s*(\\d+)", node_engine)
                   node_version = match.group(1) if match else "20"
                   selected.append({
-                      "path": item["path"],
-                      "dir": str(directory),
-                      "kind": kind,
-                      "node_version": node_version,
+                      "path": item["path"], "dir": str(directory), "kind": kind,
+                      "node_version": node_version, "test_script": test_script,
                   })
-              elif kind == "python" and item["path"] != "merged/platform" and any((directory / name).is_file() for name in ("requirements.txt", "pyproject.toml", "setup.py")):
+              elif kind == "python":
+                  manifests = ("requirements.txt", "pyproject.toml", "setup.py")
+                  if not any((directory / name).is_file() for name in manifests):
+                      raise SystemExit(f"{item['path']}: test-capable Python project has no dependency manifest")
                   selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
+              else:
+                  raise SystemExit(f"{item['path']}: unsupported test-capable project kind {kind}")
           if not selected:
-              raise SystemExit("No installable Node/Python projects found for CI")
+              raise SystemExit("No projects declare executable tests for CI")
           print("value=" + json.dumps({"include": selected}, separators=(",", ":")))
-          print(f"Selected {len(selected)} installable projects.", file=sys.stderr)
+          print(f"Selected {len(selected)} projects with executable test suites.", file=sys.stderr)
           PY
           bash -n scripts/projects.sh
           python -m unittest discover -s scripts/tests -p 'test_*.py' -v
@@ -106,8 +135,16 @@ jobs:
         run: corepack enable
       - name: Install project dependencies
         run: bash scripts/projects.sh install "${{ matrix.path }}"
+      - name: Install pytest for Python project tests
+        if: matrix.kind == 'python'
+        run: python -m pip install pytest
       - name: Run project tests
+        if: matrix.kind == 'python'
         run: bash scripts/projects.sh test "${{ matrix.path }}"
+      - name: Run declared Node project test script
+        if: matrix.kind != 'python'
+        working-directory: ${{ matrix.dir }}
+        run: npm run "${{ matrix.test_script }}"
 
   static-and-android:
     needs: catalog
