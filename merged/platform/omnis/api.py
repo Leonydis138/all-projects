@@ -983,7 +983,7 @@ def math_gcd_lcm(body: NumbersIn) -> dict:
         raise HTTPException(422, str(e))
 
 
-@app.post("/v1/assistant", dependencies=[Depends(auth)])
+@app.get("/v1/assistant/provider", dependencies=[Depends(auth)])\ndef assistant_provider() -> dict:\n    """Return non-secret metadata for the configured self-hosted inference runtime."""\n    return assistant.provider_status()\n\n\n@app.post("/v1/assistant", dependencies=[Depends(auth)])
 async def assistant_chat(body: ChatIn) -> dict:
     gated("assistant.chat", body.attributes)
     try:
