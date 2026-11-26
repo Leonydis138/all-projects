@@ -25,6 +25,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 21. `021_tenant_validation_nonce_registry.sql` stores only nonce digests and provides an atomic, tenant-scoped, one-time consume operation for signed validation manifests.
 22. `022_verified_validation_attempt_idempotency.sql` enforces one verified signed worker-result envelope per tenant-scoped attempt.
 23. `023_tenant_validation_dispatch_ledger.sql` adds a tenant-scoped signed-manifest dispatch ledger with immutable attempt identity and fail-closed delivery state transitions.
+24. `024_validation_dispatch_proposed_job_guard.sql` requires every dispatch to bind to the exact current proposal and patch digest while the job remains proposed.
 
 Example:
 
@@ -52,13 +53,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 020_engineering_validation_pare
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 021_tenant_validation_nonce_registry.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 022_verified_validation_attempt_idempotency.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 023_tenant_validation_dispatch_ledger.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 024_validation_dispatch_proposed_job_guard.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-three migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-four migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -76,7 +78,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-023, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-024, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
@@ -306,3 +308,5 @@ in proposed state.
 
 
 Migration 023 runtime access is intentionally not granted by the migration. Provision separate non-owner roles for the scheduler and result collector. Grant the scheduler only `SELECT, INSERT, UPDATE` on `omnis.tenant_validation_dispatch`; grant the collector only `SELECT, UPDATE` on that table in addition to its existing validation-evidence and audit permissions. Both roles must set transaction-local `omnis.tenant_id` and `omnis.principal_id` so forced RLS can verify active membership. Do not grant dispatch-table access to the worker VM or tenant-facing API role, and do not grant either role ownership, BYPASSRLS, or superuser privileges.
+
+Migration 024 takes a parent-row `FOR SHARE` lock while creating a dispatch, requires the engineering job to remain `proposed`, and checks that the signed manifest tenant/job/attempt/worker audience and proposal/patch digests match the persisted job. This serializes dispatch creation against the one-way human decision transition; decided jobs cannot start new validation attempts.
