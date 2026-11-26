@@ -261,3 +261,15 @@ serialize on the row update, so at most one can return true. The function is
 SECURITY INVOKER and does not bypass RLS. Retention/purge must be a separately
 reviewed owner-operated maintenance process; runtime roles receive no DELETE,
 TRUNCATE, ownership, or BYPASSRLS privileges.
+
+
+The `omnis.postgres_validation_nonce.PostgresValidationNonceRegistry` adapter
+implements the scheduler/collector boundary. Call `register(...)` before
+dispatching a signed manifest, using its tenant, attempt, audience, nonce, and
+expiry. At the collector, pass `registry.consumer(...)` as
+`verify_manifest(..., consume_nonce=...)`. The callback hashes the presented
+nonce, locks the matching tenant/attempt/audience row, requires the stored expiry
+to equal the signed manifest expiry, and invokes the database's atomic consume
+function. The raw nonce is never persisted. Configure the adapter with the
+dedicated scheduler or collector DSN; do not reuse the ordinary API or sandbox
+database credentials.
