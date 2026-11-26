@@ -368,7 +368,7 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
                   *, manifest_document: dict[str, Any],
                   trusted_scheduler_keys: Mapping[str, bytes],
                   trusted_worker_ids: Mapping[str, str],
-                  expected_audience: str,
+                  expected_audience: str | Mapping[str, str],
                   allowed_profiles: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     """Verify both signatures and bind the worker result to the exact scheduler manifest."""
     manifest_payload = verify_document(
@@ -376,7 +376,18 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         expected_purpose="omnis-validation-manifest",
     )
     validate_manifest(manifest_payload)
-    if not isinstance(expected_audience, str) or manifest_payload["audience"] != expected_audience:
+    if not isinstance(trusted_worker_ids, Mapping):
+        raise ValidationProtocolError("trusted worker identity registry is required")
+    trusted_worker_id = trusted_worker_ids.get(document.get("key_id"))
+    if not isinstance(trusted_worker_id, str) or not trusted_worker_id:
+        raise ValidationProtocolError("worker signing key has no trusted worker identity")
+    if isinstance(expected_audience, Mapping):
+        target_audience = expected_audience.get(document.get("key_id"))
+        if target_audience != trusted_worker_id:
+            raise ValidationProtocolError("trusted worker audience does not match the signing identity")
+    else:
+        target_audience = expected_audience
+    if not isinstance(target_audience, str) or manifest_payload["audience"] != target_audience:
         raise ValidationProtocolError("manifest audience does not match the evidence collector")
     profile = allowed_profiles.get(manifest_payload["profile_id"]) if isinstance(allowed_profiles, Mapping) else None
     if not isinstance(profile, Mapping) or any(
@@ -388,9 +399,7 @@ def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, by
         document, trusted_worker_keys, expected_purpose="omnis-validation-result"
     )
     validate_result(result)
-    if not isinstance(trusted_worker_ids, Mapping):
-        raise ValidationProtocolError("trusted worker identity registry is required")
-    if trusted_worker_ids.get(document.get("key_id")) != result["worker_id"]:
+    if trusted_worker_id != result["worker_id"]:
         raise ValidationProtocolError("worker identity does not match the signing key")
     if result["attempt_id"] != manifest_payload["attempt_id"]:
         raise ValidationProtocolError("result attempt_id differs from the signed manifest")
