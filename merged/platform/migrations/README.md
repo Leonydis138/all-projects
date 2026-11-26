@@ -19,6 +19,9 @@ Apply migrations in numeric order using a database-owner or migration role befor
 15. `015_tenant_audit_active_actor.sql` requires every tenant audit insert to be attributed to the transaction's authenticated principal, with active membership, principal, and tenant status.
 16. `016_tenant_evidence_and_rules_active_actor.sql` binds tenant evidence submissions and decision-rule mutations to the transaction principal, requiring active membership, principal, and tenant status.
 17. `017_tenant_lifecycle_storage_rls.sql` requires active tenant/principal/membership state for assistant and usage operations, makes message and usage-event history append-only, and separates credential read, issue, and revocation policies.
+18. `018_tenant_engineering_jobs.sql` adds tenant-isolated engineering proposals and one-way, human-attributed approval/rejection decisions.
+19. `019_tenant_engineering_validation_evidence.sql` adds append-only validation evidence bound to the exact proposal and patch digests, with database-side report hashing and forced RLS.
+20. `020_engineering_validation_parent_lock.sql` serializes validation-evidence insertion against the proposal's approval/rejection transition so the proposed-state check remains valid through commit.
 
 Example:
 
@@ -40,13 +43,16 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 014_tenant_usage_policy_member_
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 015_tenant_audit_active_actor.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 016_tenant_evidence_and_rules_active_actor.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 017_tenant_lifecycle_storage_rls.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 018_tenant_engineering_jobs.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 019_tenant_engineering_validation_evidence.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 020_engineering_validation_parent_lock.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all seventeen migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -82,6 +88,7 @@ GRANT SELECT, INSERT ON omnis.tenant_assistant_message TO omnis_app;
 GRANT SELECT ON omnis.tenant_usage_policy TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_usage_event TO omnis_app;
+GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO omnis_app;
 ```
 
 Do not grant DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. Migration
@@ -212,3 +219,10 @@ The runtime role can read but cannot modify quota policy. Monthly quota rejectio
 are persisted and return HTTP 429. `GET /v1/tenant/usage` returns the selected
 tenant's current calendar-month usage summary and requires `usage:read`. Usage
 events, minute counters, and policy reads are protected by forced RLS.
+
+
+## Engineering proposal and validation evidence storage
+
+Migration 018 adds the tenant-scoped proposal ledger. The application role may read, create, and record the one-way human decision on proposals; it must not receive DELETE or TRUNCATE privileges. Migration 019 adds immutable validation evidence. Do not grant the validation table to `omnis_app`: provision a separate, non-owner validation-worker role only after the worker host and execution boundary have been independently secured.
+
+The dedicated worker role requires `USAGE` on schema `omnis`; `SELECT` on `tenant_engineering_job`, `tenant`, `principal`, and `tenant_membership`; and `SELECT, INSERT` on `tenant_engineering_validation`. It must not receive UPDATE, DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. The worker sets transaction-local `omnis.tenant_id` and `omnis.principal_id` before reading the proposal or inserting evidence. Migration 020 locks the parent proposal row with `FOR SHARE` during evidence insertion; this conflicts with the reviewer transaction's row update and prevents an approval/rejection race from invalidating the proposed-state check before evidence commit.
