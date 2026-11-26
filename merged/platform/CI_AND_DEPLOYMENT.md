@@ -58,7 +58,7 @@ The endpoints require tenant API credentials. All active tenant roles can inspec
 
 ## Engineering validation evidence storage
 
-Migration `019_tenant_engineering_validation_evidence.sql` adds an append-only, tenant-scoped evidence ledger. Each record binds a validation report to both the immutable proposal digest and the exact patch digest, records the runner identity/version and execution window, and stores a bounded JSON report with its SHA-256 digest.
+Migration `019_tenant_engineering_validation_evidence.sql` adds an append-only, tenant-scoped evidence ledger. Each record binds a validation report to both the immutable proposal digest and the exact patch digest, records the runner identity/version and execution window, and stores a bounded JSON report with its SHA-256 digest. PostgreSQL independently recomputes the SHA-256 of the patch text held in the proposal and of the persisted report's JSONB text representation before accepting an evidence row. The parent proposal is share-locked during insertion so a concurrent approval cannot race the validation write.
 
 The migration intentionally grants no table privileges to PUBLIC and does not add an API endpoint that can claim a validation passed. Production deployment must provision a dedicated validation-worker database role and grant it only the required SELECT/INSERT privileges after the worker has been independently isolated and authenticated. Do not grant INSERT to the ordinary OMNIS API role. The worker identity must be an active tenant principal and set both transaction-local tenant/principal context values.
 
