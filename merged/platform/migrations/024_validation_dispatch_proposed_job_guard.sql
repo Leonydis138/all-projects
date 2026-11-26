@@ -12,12 +12,12 @@ BEGIN
     RAISE EXCEPTION 'validation dispatch must be created in prepared state';
   END IF;
   manifest_payload := NEW.signed_manifest -> 'payload';
-  IF jsonb_typeof(manifest_payload) <> 'object'
-     OR manifest_payload ->> 'schema' <> 'omnis-validation-manifest-v1'
-     OR manifest_payload ->> 'tenant_id' <> NEW.tenant_id::text
-     OR manifest_payload ->> 'job_id' <> NEW.job_id::text
-     OR manifest_payload ->> 'attempt_id' <> NEW.attempt_id::text
-     OR manifest_payload ->> 'audience' <> NEW.worker_id
+  IF jsonb_typeof(manifest_payload) IS DISTINCT FROM 'object'
+     OR manifest_payload ->> 'schema' IS DISTINCT FROM 'omnis-validation-manifest-v1'
+     OR manifest_payload ->> 'tenant_id' IS DISTINCT FROM NEW.tenant_id::text
+     OR manifest_payload ->> 'job_id' IS DISTINCT FROM NEW.job_id::text
+     OR manifest_payload ->> 'attempt_id' IS DISTINCT FROM NEW.attempt_id::text
+     OR manifest_payload ->> 'audience' IS DISTINCT FROM NEW.worker_id
   THEN
     RAISE EXCEPTION 'signed manifest identity does not match validation dispatch';
   END IF;
