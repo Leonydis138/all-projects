@@ -1,0 +1,108 @@
+version: 2.1
+
+jobs:
+  catalog-validation:
+    docker:
+      - image: cimg/python:3.12
+    steps:
+      - checkout
+      - run:
+          name: Validate monorepo catalog
+          command: |
+            python - <<'PY'
+            import json
+            from pathlib import Path
+
+            catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
+            projects = catalog.get("projects")
+            if not isinstance(projects, list) or not projects:
+                raise SystemExit("projects.json must contain a non-empty projects array")
+            seen = set()
+            supported = {"node", "expo", "pnpm", "python", "static", "android"}
+            for item in projects:
+                if not isinstance(item, dict):
+                    raise SystemExit("project entries must be objects")
+                path = item.get("path")
+                kind = item.get("kind")
+                directory = item.get("dir", path)
+                candidate = Path(directory)
+                if not isinstance(path, str) or not path or path in seen:
+                    raise SystemExit(f"invalid or duplicate project path: {path!r}")
+                if kind not in supported:
+                    raise SystemExit(f"unsupported project kind: {kind!r}")
+                if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
+                    raise SystemExit(f"missing or unsafe project directory: {directory}")
+                seen.add(path)
+            print(f"Validated {len(projects)} real project directories.")
+            PY
+      - run:
+          name: Test repository scripts
+          command: |
+            set -euo pipefail
+            bash -n scripts/projects.sh
+            python -m unittest discover -s scripts/tests -p 'test_*.py' -v
+            bash scripts/projects.sh list
+
+  platform-tests:
+    docker:
+      - image: cimg/python:3.12
+      - image: postgres:16
+        environment:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: omnis_test
+    environment:
+      PYTHONPATH: merged/platform
+      OMNIS_API_TOKEN: ci-test-token
+      OMNIS_EVIDENCE_DB: /tmp/omnis-evidence.sqlite3
+      OMNIS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/omnis_test
+    steps:
+      - checkout
+      - run:
+          name: Wait for PostgreSQL
+          command: |
+            for attempt in $(seq 1 40); do
+              if python -c "import socket; socket.create_connection(('localhost', 5432), timeout=2).close()" 2>/dev/null; then
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "PostgreSQL did not become ready" >&2
+            exit 1
+      - run:
+          name: Install platform dependencies
+          command: |
+            python -m pip install -r merged/platform/requirements.txt
+            python -m pip check
+      - run:
+          name: Run OMNIS platform and PostgreSQL contract tests
+          command: python -m pytest -vv --tb=short merged/platform/tests
+
+  android-app:
+    docker:
+      - image: cimg/android:2026.11.3
+    steps:
+      - checkout
+      - run:
+          name: Verify Android toolchain
+          command: |
+            java -version
+            gradle --version
+            sdkmanager --list_installed
+      - run:
+          name: Test and build OMNIS Android application
+          command: |
+            cd apps/mobile/synapse-os
+            gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
+      - store_test_results:
+          path: apps/mobile/synapse-os/app/build/test-results/testDebugUnitTest
+      - store_artifacts:
+          path: apps/mobile/synapse-os/app/build/outputs/apk/debug/app-debug.apk
+          destination: omnIs-debug.apk
+
+workflows:
+  omnIs-platform:
+    jobs:
+      - catalog-validation
+      - platform-tests
+      - android-app
