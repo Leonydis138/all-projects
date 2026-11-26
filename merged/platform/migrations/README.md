@@ -303,3 +303,6 @@ do not grant validation INSERT to the public API role. The collector
 does not approve a proposal or write Git refs; a separate human decision remains
 required and the database rejects evidence insertion once the job is no longer
 in proposed state.
+
+
+Migration 023 runtime access is intentionally not granted by the migration. Provision separate non-owner roles for the scheduler and result collector. Grant the scheduler only `SELECT, INSERT, UPDATE` on `omnis.tenant_validation_dispatch`; grant the collector only `SELECT, UPDATE` on that table in addition to its existing validation-evidence and audit permissions. Both roles must set transaction-local `omnis.tenant_id` and `omnis.principal_id` so forced RLS can verify active membership. Do not grant dispatch-table access to the worker VM or tenant-facing API role, and do not grant either role ownership, BYPASSRLS, or superuser privileges.
