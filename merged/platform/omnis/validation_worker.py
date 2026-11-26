@@ -1,0 +1,334 @@
+"""Disposable, no-network Docker validation runner.
+
+This module is deliberately not wired into the API. It must run as a dedicated
+worker on a host whose Docker daemon is not shared with untrusted workloads.
+Only operator-defined command policies are executed; proposal text is never
+interpreted as a command.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import selectors
+import shlex
+import shutil
+import subprocess
+import tempfile
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Sequence
+from uuid import uuid4
+
+
+class ValidationWorkerError(RuntimeError):
+    """The worker could not safely prepare or start an isolated validation."""
+
+
+@dataclass(frozen=True)
+class ValidationLimits:
+    timeout_seconds: int = 300
+    memory: str = "1g"
+    cpus: str = "1.0"
+    pids: int = 128
+    workspace_bytes: int = 128 * 1024 * 1024
+    output_bytes: int = 1024 * 1024
+
+    def __post_init__(self) -> None:
+        if isinstance(self.timeout_seconds, bool) or not 1 <= self.timeout_seconds <= 900:
+            raise ValueError("timeout_seconds must be between 1 and 900")
+        if self.memory not in {"256m", "512m", "1g", "2g"}:
+            raise ValueError("memory must be one of 256m, 512m, 1g, or 2g")
+        if self.cpus not in {"0.5", "1.0", "2.0"}:
+            raise ValueError("cpus must be one of 0.5, 1.0, or 2.0")
+        if isinstance(self.pids, bool) or not 16 <= self.pids <= 256:
+            raise ValueError("pids must be between 16 and 256")
+        if not 1024 * 1024 <= self.workspace_bytes <= 512 * 1024 * 1024:
+            raise ValueError("workspace_bytes must be between 1 MiB and 512 MiB")
+        if not 4096 <= self.output_bytes <= 4 * 1024 * 1024:
+            raise ValueError("output_bytes must be between 4 KiB and 4 MiB")
+
+
+@dataclass(frozen=True)
+class ValidationPolicy:
+    """Trusted, operator-owned policy. Never construct this from proposal JSON."""
+
+    policy_id: str
+    image: str
+    commands: tuple[tuple[str, ...], ...]
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,100}", self.policy_id):
+            raise ValueError("policy_id is invalid")
+        if not re.fullmatch(r"[A-Za-z0-9./:_-]+@sha256:[0-9a-f]{64}", self.image):
+            raise ValueError("runner image must be pinned by sha256 digest")
+        if not self.commands or len(self.commands) > 16:
+            raise ValueError("policy must define 1-16 fixed commands")
+        for command in self.commands:
+            if not isinstance(command, tuple) or not 1 <= len(command) <= 32:
+                raise ValueError("each command must be a non-empty argv tuple")
+            if any(not isinstance(arg, str) or not arg or len(arg) > 512 or "\x00" in arg
+                   for arg in command):
+                raise ValueError("command arguments must be non-empty bounded strings")
+
+
+@dataclass(frozen=True)
+class ValidationResult:
+    status: str
+    exit_code: int | None
+    patch_sha256: str
+    runner_id: str
+    runner_version: str
+    started_at: str
+    completed_at: str
+    report: dict
+
+
+class DockerValidationRunner:
+    """Run fixed validation commands in a disposable, constrained container."""
+
+    VERSION = "0.1.0"
+    RUNNER_ID = "omnis-docker-validation"
+    _EXCLUDED_NAMES = {
+        ".git", ".hg", ".svn", ".env", ".venv", "venv", "node_modules",
+        "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+        ".ssh", ".aws", ".azure", ".config", ".npmrc", ".pypirc",
+        ".netrc", "credentials.json", "service-account.json",
+    }
+
+    def __init__(
+        self,
+        limits: ValidationLimits | None = None,
+        docker_binary: str = "docker",
+        create_timeout_seconds: int = 20,
+    ) -> None:
+        self.limits = limits or ValidationLimits()
+        if not isinstance(docker_binary, str) or not re.fullmatch(r"[A-Za-z0-9_./-]{1,200}", docker_binary):
+            raise ValueError("docker_binary must be an executable path")
+        self.docker_binary = docker_binary
+        self.create_timeout_seconds = create_timeout_seconds
+
+    @classmethod
+    def _ignored(cls, name: str) -> bool:
+        return name in cls._EXCLUDED_NAMES or name.startswith(".env.")
+
+    @classmethod
+    def _copy_snapshot(cls, source: Path, destination: Path, max_bytes: int) -> int:
+        source = source.resolve(strict=True)
+        if not source.is_dir():
+            raise ValidationWorkerError("repository snapshot must be a directory")
+        total = 0
+        file_count = 0
+        for root, dirs, files in os.walk(source, topdown=True, followlinks=False):
+            root_path = Path(root)
+            kept_dirs = []
+            for name in dirs:
+                candidate = root_path / name
+                if candidate.is_symlink():
+                    raise ValidationWorkerError("repository snapshots may not contain symlinks")
+                if not cls._ignored(name):
+                    kept_dirs.append(name)
+            dirs[:] = kept_dirs
+            for name in files:
+                candidate = root_path / name
+                if candidate.is_symlink():
+                    raise ValidationWorkerError("repository snapshots may not contain symlinks")
+                if cls._ignored(name):
+                    continue
+                try:
+                    size = candidate.stat().st_size
+                except OSError as exc:
+                    raise ValidationWorkerError("unable to inspect repository snapshot") from exc
+                total += size
+                file_count += 1
+                if total > max_bytes:
+                    raise ValidationWorkerError("repository snapshot exceeds the configured size limit")
+                if file_count > 20000:
+                    raise ValidationWorkerError("repository snapshot exceeds the file-count limit")
+        shutil.copytree(
+            source,
+            destination,
+            ignore=lambda _directory, names: [name for name in names if cls._ignored(name)],
+            symlinks=False,
+        )
+        return total
+
+    @staticmethod
+    def _script(policy: ValidationPolicy) -> str:
+        lines = [
+            "set -eu",
+            "git apply --check --whitespace=error /input/patch",
+            "git apply --whitespace=error /input/patch",
+        ]
+        for index, argv in enumerate(policy.commands, start=1):
+            lines.append("printf '\\n[omnis] validation command %d\\n' " + str(index))
+            lines.append(" ".join(shlex.quote(arg) for arg in argv))
+        return "\n".join(lines)
+
+    def _docker_create_args(self, name: str, workspace: Path, patch_file: Path,
+                            policy: ValidationPolicy) -> list[str]:
+        return [
+            self.docker_binary, "create",
+            "--name", name,
+            "--label", "org.omnis.validation=true",
+            "--label", "org.omnis.validation.policy=" + policy.policy_id,
+            "--network", "none",
+            "--read-only",
+            "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges:true",
+            "--pids-limit", str(self.limits.pids),
+            "--memory", self.limits.memory,
+            "--cpus", self.limits.cpus,
+            "--user", "65532:65532",
+            "--workdir", "/workspace",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
+            "--env", "HOME=/tmp",
+            "--env", "TMPDIR=/tmp",
+            "--mount", f"type=bind,src={workspace},dst=/workspace",
+            "--mount", f"type=bind,src={patch_file},dst=/input/patch,readonly",
+            policy.image,
+            "/bin/sh", "-lc", self._script(policy),
+        ]
+
+    def run(self, repository_snapshot: str | Path, patch: str,
+            policy: ValidationPolicy) -> ValidationResult:
+        if not isinstance(patch, str) or not patch or len(patch.encode("utf-8")) > 100_000:
+            raise ValidationWorkerError("patch must be non-empty UTF-8 text no larger than 100 KB")
+        if not isinstance(policy, ValidationPolicy):
+            raise ValidationWorkerError("an operator-defined ValidationPolicy is required")
+        patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+        started = datetime.now(timezone.utc)
+        started_clock = time.monotonic()
+        status = "failed"
+        exit_code: int | None = None
+        output = ""
+        timed_out = False
+        output_limited = False
+        container_name = "omnis-validation-" + uuid4().hex
+        created = False
+
+        with tempfile.TemporaryDirectory(prefix="omnis-validation-") as temp:
+            root = Path(temp)
+            workspace = root / "workspace"
+            patch_dir = root / "input"
+            workspace.mkdir()
+            patch_dir.mkdir()
+            self._copy_snapshot(Path(repository_snapshot), workspace, self.limits.workspace_bytes)
+            patch_file = patch_dir / "patch"
+            patch_file.write_text(patch, encoding="utf-8", newline="\n")
+
+            try:
+                inspect = subprocess.run(
+                    [self.docker_binary, "image", "inspect", policy.image],
+                    capture_output=True, text=True, timeout=self.create_timeout_seconds,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise ValidationWorkerError("Docker image inspection failed") from exc
+            if inspect.returncode != 0:
+                raise ValidationWorkerError("pinned validation image is not present locally")
+
+            try:
+                create = subprocess.run(
+                    self._docker_create_args(container_name, workspace, patch_file, policy),
+                    capture_output=True, text=True, timeout=self.create_timeout_seconds,
+                    check=False,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise ValidationWorkerError("unable to create isolated validation container") from exc
+            if create.returncode != 0:
+                detail = (create.stderr or create.stdout or "unknown Docker error")[-2000:]
+                raise ValidationWorkerError("Docker container creation failed: " + detail)
+            container_id = create.stdout.strip()
+            if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
+                raise ValidationWorkerError("Docker returned an invalid container identifier")
+            created = True
+            try:
+                process = subprocess.Popen(
+                    [self.docker_binary, "start", "--attach", container_id],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
+                )
+                collected = bytearray()
+                deadline = time.monotonic() + self.limits.timeout_seconds
+                with selectors.DefaultSelector() as selector:
+                    assert process.stdout is not None
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    while True:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            timed_out = True
+                            break
+                        events = selector.select(min(0.25, remaining))
+                        for key, _ in events:
+                            chunk = os.read(key.fd, 65536)
+                            if not chunk:
+                                selector.unregister(key.fileobj)
+                                continue
+                            available = self.limits.output_bytes - len(collected)
+                            collected.extend(chunk[:max(0, available)])
+                            if len(chunk) > available:
+                                output_limited = True
+                                break
+                        if output_limited:
+                            break
+                        if process.poll() is not None and not selector.get_map():
+                            break
+                        if process.poll() is not None and not events:
+                            # Drain any bytes still buffered after process exit.
+                            chunk = os.read(process.stdout.fileno(), 65536)
+                            if not chunk:
+                                break
+                            available = self.limits.output_bytes - len(collected)
+                            collected.extend(chunk[:max(0, available)])
+                            if len(chunk) > available:
+                                output_limited = True
+                                break
+                if timed_out or output_limited:
+                    subprocess.run([self.docker_binary, "kill", container_id],
+                                   capture_output=True, timeout=10, check=False)
+                    process.terminate()
+                try:
+                    exit_code = process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    exit_code = process.wait(timeout=5)
+                output = bytes(collected).decode("utf-8", errors="replace")
+                if timed_out or output_limited:
+                    status = "blocked"
+                    exit_code = 124 if timed_out else 125
+                else:
+                    status = "passed" if exit_code == 0 else "failed"
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise ValidationWorkerError("isolated validation execution failed") from exc
+            finally:
+                if created:
+                    subprocess.run([self.docker_binary, "rm", "--force", container_id],
+                                   capture_output=True, timeout=15, check=False)
+
+        completed = datetime.now(timezone.utc)
+        report = {
+            "schema_version": 1,
+            "policy_id": policy.policy_id,
+            "runner_image": policy.image,
+            "patch_sha256": patch_digest,
+            "exit_code": exit_code,
+            "timed_out": timed_out,
+            "output_limited": output_limited,
+            "duration_ms": round((time.monotonic() - started_clock) * 1000),
+            "output": output,
+        }
+        # Return evidence only. Persistence and PostgreSQL JSONB digesting are
+        # intentionally separate responsibilities and are not implied here.
+        return ValidationResult(
+            status=status,
+            exit_code=exit_code,
+            patch_sha256=patch_digest,
+            runner_id=self.RUNNER_ID,
+            runner_version=self.VERSION,
+            started_at=started.isoformat(),
+            completed_at=completed.isoformat(),
+            report=report,
+        )
