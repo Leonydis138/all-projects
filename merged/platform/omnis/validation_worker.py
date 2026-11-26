@@ -8,7 +8,6 @@ interpreted as a command.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import selectors
@@ -20,7 +19,6 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Sequence
 from uuid import uuid4
 
 
@@ -113,7 +111,13 @@ class DockerValidationRunner:
 
     @classmethod
     def _ignored(cls, name: str) -> bool:
-        return name in cls._EXCLUDED_NAMES or name.startswith(".env.")
+        lowered = name.lower()
+        return (
+            name in cls._EXCLUDED_NAMES
+            or name.startswith(".env.")
+            or lowered.endswith((".pem", ".key", ".p12", ".pfx"))
+            or lowered in {"id_rsa", "id_ed25519", "known_hosts", "authorized_keys"}
+        )
 
     @classmethod
     def _copy_snapshot(cls, source: Path, destination: Path, max_bytes: int) -> int:
@@ -154,6 +158,12 @@ class DockerValidationRunner:
             ignore=lambda _directory, names: [name for name in names if cls._ignored(name)],
             symlinks=False,
         )
+        for root, _dirs, files in os.walk(destination):
+            root_path = Path(root)
+            os.chmod(root_path, root_path.stat().st_mode | 0o700)
+            for name in files:
+                item = root_path / name
+                os.chmod(item, item.stat().st_mode | 0o200)
         return total
 
     @staticmethod
@@ -182,13 +192,14 @@ class DockerValidationRunner:
             "--pids-limit", str(self.limits.pids),
             "--memory", self.limits.memory,
             "--cpus", self.limits.cpus,
-            "--user", "65532:65532",
+            "--user", f"{os.getuid()}:{os.getgid()}",
+            "--memory-swap", self.limits.memory,
             "--workdir", "/workspace",
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
             "--env", "HOME=/tmp",
             "--env", "TMPDIR=/tmp",
             "--mount", f"type=bind,src={workspace},dst=/workspace",
-            "--mount", f"type=bind,src={patch_file},dst=/input/patch,readonly",
+            "--mount", f"type=bind,src={patch_file.parent},dst=/input,readonly",
             policy.image,
             "/bin/sh", "-lc", self._script(policy),
         ]
@@ -214,8 +225,7 @@ class DockerValidationRunner:
             root = Path(temp)
             workspace = root / "workspace"
             patch_dir = root / "input"
-            workspace.mkdir()
-            patch_dir.mkdir()
+            patch_dir.mkdir(mode=0o700)
             self._copy_snapshot(Path(repository_snapshot), workspace, self.limits.workspace_bytes)
             patch_file = patch_dir / "patch"
             patch_file.write_text(patch, encoding="utf-8", newline="\n")
