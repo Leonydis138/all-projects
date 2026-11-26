@@ -4,128 +4,153 @@
   {
    "path": "merged/platform",
    "kind": "python",
-   "summary": "OMNIS: one gateway combining governance, decisions, protocols, stats, recommender, assistant and a catalog of all projects"
+   "summary": "OMNIS: one gateway combining governance, decisions, protocols, stats, recommender, assistant and a catalog of all projects",
+   "checks": {"test": "pytest", "build": "compileall"}
   },
   {
    "path": "apps/web/vantage-ars",
    "kind": "node",
-   "summary": "Vantage-ARS: public site (v5) + legacy founder workspace (workspace-v2/)"
+   "summary": "Vantage-ARS: public site (v5) + legacy founder workspace (workspace-v2/)",
+   "checks": {"test": "npm", "build": "npm"}
   },
   {
    "path": "apps/web/omnigpt-web",
    "kind": "node",
-   "summary": "OmniGPT web assistant (React + Vite)"
+   "summary": "OmniGPT web assistant (React + Vite)",
+   "checks": {"test": "unconfigured", "build": "npm"}
   },
   {
    "path": "apps/web/quantum-flow-os",
    "kind": "node",
-   "summary": "Quantum Flow OS ethical ontology framework (+ prototypes/vite-ui)"
+   "summary": "Quantum Flow OS ethical ontology framework (+ prototypes/vite-ui)",
+   "checks": {"test": "npm", "build": "npm"}
   },
   {
    "path": "apps/web/neural-sovereign",
    "kind": "node",
-   "summary": "Omni Neural Sovereign AI operating environment"
+   "summary": "Omni Neural Sovereign AI operating environment",
+   "checks": {"test": "npm:test:security", "build": "npm"}
   },
   {
    "path": "apps/web/project-genesis",
    "kind": "node",
-   "summary": "Project Genesis autonomous AI lab"
+   "summary": "Project Genesis autonomous AI lab",
+   "checks": {"test": "unconfigured", "build": "npm"}
   },
   {
    "path": "apps/web/codeevolve-ai",
    "kind": "node",
-   "summary": "CodeEvolveAI"
+   "summary": "CodeEvolveAI",
+   "checks": {"test": "none", "build": "npm"}
   },
   {
    "path": "apps/web/sa-threads",
    "kind": "node",
-   "summary": "SA Threads online fashion store"
+   "summary": "SA Threads online fashion store",
+   "checks": {"test": "unconfigured", "build": "unconfigured"}
   },
   {
    "path": "apps/web/hybrid-sat-solver-portal",
    "kind": "static",
-   "summary": "Hybrid SAT solver benchmark portal"
+   "summary": "Hybrid SAT solver benchmark portal",
+   "checks": {"test": "structural", "build": "structural"}
   },
   {
    "path": "apps/web/site-mirror-studio",
    "kind": "pnpm",
-   "summary": "Site Mirror authorized website archiving tool"
+   "summary": "Site Mirror authorized website archiving tool",
+   "checks": {"test": "unconfigured", "build": "pnpm"}
   },
   {
    "path": "apps/sites/portfolio",
    "kind": "static",
-   "summary": "Personal GitHub Pages site (+ restricted/ page)"
+   "summary": "Personal GitHub Pages site (+ restricted/ page)",
+   "checks": {"test": "structural", "build": "structural"}
   },
   {
    "path": "apps/sites/jacobsbay-site",
    "kind": "static",
-   "summary": "Jacobs Bay accommodation site (+ _drafts/)"
+   "summary": "Jacobs Bay accommodation site (+ _drafts/)",
+   "checks": {"test": "structural", "build": "structural"}
   },
   {
    "path": "apps/mobile/synapse-os",
    "kind": "android",
-   "summary": "Synapse OS Android app (Kotlin)"
+   "summary": "Synapse OS Android app (Kotlin)",
+   "checks": {"test": "unconfigured", "build": "unconfigured"}
   },
   {
    "path": "apps/mobile/chatgpt-android-os",
    "kind": "android",
-   "summary": "ChatGPT Android OS starter"
+   "summary": "ChatGPT Android OS starter",
+   "checks": {"test": "unconfigured", "build": "unconfigured"}
   },
   {
    "path": "apps/mobile/omnigpt-mobile",
    "kind": "expo",
-   "summary": "OmniGPT React Native / Expo"
+   "summary": "OmniGPT React Native / Expo",
+   "checks": {"test": "unconfigured", "build": "unconfigured"}
   },
   {
    "path": "services/covenant",
    "kind": "python",
    "summary": "COVENANT constitutional multi-agent platform: V5 backend/frontend + merged covenant-ai and covenant-enterprise modules (agents, 10 commandments, zero-trust, optimizer)",
-   "dir": "services/covenant/backend"
+   "dir": "services/covenant/backend",
+   "checks": {"test": "pytest", "build": "compileall"}
   },
   {
    "path": "services/autonomous-ai",
    "kind": "python",
-   "summary": "GPT-2 + PPO autonomous agent script"
+   "summary": "GPT-2 + PPO autonomous agent script",
+   "checks": {"test": "none", "build": "compileall"}
   },
   {
    "path": "services/aeon-engine",
    "kind": "python",
-   "summary": "AEON conscious context engine"
+   "summary": "AEON conscious context engine",
+   "checks": {"test": "none", "build": "compileall"}
   },
   {
    "path": "services/codegenie",
    "kind": "python",
-   "summary": "Codegenie"
+   "summary": "Codegenie",
+   "checks": {"test": "none", "build": "compileall"}
   },
   {
    "path": "research/gcd-pvsnp",
    "kind": "python",
-   "summary": "Geometric-Computational Duality, P vs NP"
+   "summary": "Geometric-Computational Duality, P vs NP",
+   "checks": {"test": "none", "build": "none"}
   },
   {
    "path": "research/circuit-lower-bounds",
    "kind": "python",
-   "summary": "Circuit lower bounds research platform"
+   "summary": "Circuit lower bounds research platform",
+   "checks": {"test": "unconfigured", "build": "compileall"}
   },
   {
    "path": "research/uuma",
    "kind": "python",
-   "summary": "UUMA compositional proof-of-work framework"
+   "summary": "UUMA compositional proof-of-work framework",
+   "checks": {"test": "pytest", "build": "compileall"}
   },
   {
    "path": "tools/omgithub",
    "kind": "node",
-   "summary": "OMGithub automation scripts and workflows (+ _variants/combined)"
+   "summary": "OMGithub automation scripts and workflows (+ _variants/combined)",
+   "checks": {"test": "unconfigured", "build": "unconfigured"}
   },
   {
    "path": "tools/self-improving-code-analyzer",
    "kind": "python",
-   "summary": "Self-improving code analyzer (latest v14)"
+   "summary": "Self-improving code analyzer (latest v14)",
+   "checks": {"test": "pytest", "build": "compileall"}
   },
   {
    "path": "services/streamlit/discussion-bot",
    "kind": "python",
-   "summary": "Streamlit chatbot"
+   "summary": "Streamlit chatbot",
+   "checks": {"test": "none", "build": "compileall"}
   }
  ]
 }
