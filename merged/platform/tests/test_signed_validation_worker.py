@@ -50,7 +50,7 @@ class FakeRunner:
             completed_at=datetime.now(timezone.utc).isoformat(),
             report={
                 "base_snapshot_sha256": self.snapshot_digest,
-                "output": "3 tests passed",
+                "stdout": "3 tests passed",\n                "stderr": "",
             },
         )
 
@@ -134,7 +134,7 @@ def test_worker_consumes_nonce_runs_profile_and_returns_verifiable_signature():
         },
     )
     assert verified["status"] == "passed"
-    assert verified["cleanup_verified"] is True
+    assert verified["cleanup_verified"] is True\n    assert verified["stderr_sha256"] == hashlib.sha256(b"").hexdigest()
     assert len(consumed) == 1
     assert len(runner.calls) == 1
 
