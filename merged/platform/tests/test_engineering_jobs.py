@@ -45,6 +45,7 @@ def test_proposal_hash_is_deterministic_and_patch_is_not_executed():
     {"base_ref": "refs/heads/release.lock"},
     {"base_ref": "refs/heads/name with spaces"},
     {"base_ref": "refs/heads/name~1"},
+    {"base_ref": "refs/heads/name\\segment"},
     {"plan": []},
     {"patch": "x" * 100001},
     {"objective": " "},
