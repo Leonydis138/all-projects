@@ -6,7 +6,6 @@ PostgreSQL dependency and no nonce-registry network dependency.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
@@ -113,11 +112,15 @@ class SignedValidationWorker:
             raise SignedValidationWorkerError("source snapshot digest differs from the signed manifest")
         if execution.status not in {"passed", "failed", "blocked"}:
             raise SignedValidationWorkerError("runner returned an unsupported terminal status")
-        if not isinstance(report.get("stdout"), str) or not isinstance(report.get("stderr"), str):
-            raise SignedValidationWorkerError("runner stdout/stderr are missing or malformed")
-
-        stdout_bytes = report["stdout"].encode("utf-8", errors="replace")
-        stderr_bytes = report["stderr"].encode("utf-8", errors="replace")
+        stdout_digest = report.get("stdout_sha256")
+        stderr_digest = report.get("stderr_sha256")
+        if (
+            not isinstance(stdout_digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", stdout_digest)
+            or not isinstance(stderr_digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", stderr_digest)
+        ):
+            raise SignedValidationWorkerError("runner raw stdout/stderr digests are missing or malformed")
         result_payload = {
             "schema": RESULT_SCHEMA,
             "attempt_id": manifest["attempt_id"],
@@ -130,8 +133,8 @@ class SignedValidationWorker:
             "completed_at": execution.completed_at or completed_at.isoformat(),
             "status": execution.status,
             "exit_code": execution.exit_code,
-            "stdout_sha256": hashlib.sha256(stdout_bytes).hexdigest(),
-            "stderr_sha256": hashlib.sha256(stderr_bytes).hexdigest(),
+            "stdout_sha256": stdout_digest,
+            "stderr_sha256": stderr_digest,
             "cleanup_verified": True,
         }
         try:
