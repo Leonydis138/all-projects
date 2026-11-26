@@ -166,19 +166,21 @@ jobs:
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
-              if kind == "static":
+              if kind == "static" or (kind in {"node", "expo", "pnpm"} and item["validation"]["test"] == "structural"):
                   if not any(directory.rglob("index.html")):
-                      raise SystemExit(f"static project has no index.html: {directory}")
-                  print(f"STATIC OK: {item['path']}")
+                      raise SystemExit(f"structural HTML validation failed: {directory}")
+                  print(f"STRUCTURAL OK: {item['path']}")
               elif kind == "android":
                   gradle_files = list(directory.glob("build.gradle")) + list(directory.glob("build.gradle.kts")) + list(directory.glob("app/build.gradle")) + list(directory.glob("app/build.gradle.kts"))
                   if not gradle_files:
                       raise SystemExit(f"Android project has no Gradle build file: {directory}")
                   wrapper = directory / "gradlew"
                   if wrapper.is_file():
-                      print(f"ANDROID BUILD: {item['path']}")
+                      print(f"ANDROID BUILD AVAILABLE: {item['path']}")
                   else:
-                      print(f"ANDROID INPUTS OK; compile deferred (no checked-in Gradle wrapper): {item['path']}")
+                      if item["validation"]["build"] != "deferred":
+                          raise SystemExit(f"{item['path']}: no Gradle wrapper but build is not marked deferred")
+                      print(f"ANDROID BUILD DEFERRED: {item['path']} (no checked-in Gradle wrapper)")
           PY
           while IFS=$'\t' read -r path kind dir; do
             if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
