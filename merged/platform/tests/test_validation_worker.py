@@ -97,6 +97,7 @@ def test_docker_args_enforce_isolation_and_do_not_mount_host_docker_socket(tmp_p
     for required in (
         "--network none", "--read-only", "--cap-drop ALL",
         "--security-opt no-new-privileges:true", "--pids-limit 128",
+        "--ulimit core=0", "--ulimit nofile=1024:1024",
         "--memory 1g", "--memory-swap 1g", "--cpus 1.0",
         "dst=/input,readonly",
     ):
