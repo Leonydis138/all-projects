@@ -13,7 +13,7 @@ class PostgresValidationEvidenceCollector:
     """Persist verified results using a dedicated, tenant-scoped collector DSN."""
     def __init__(self, dsn: str, *, trusted_scheduler_keys: Mapping[str, bytes],
                  trusted_worker_keys: Mapping[str, bytes], trusted_worker_ids: Mapping[str, str],
-                 allowed_profiles: Mapping[str, Mapping[str, str]], expected_audience: str,
+                 allowed_profiles: Mapping[str, Mapping[str, str]], expected_audience: str, collector_principal_id: str,
                  connect_factory: Callable[[], Any] | None = None) -> None:
         if not isinstance(dsn, str) or not dsn.strip():
             raise ValueError("collector DSN must be a non-empty PostgreSQL connection string")
@@ -25,6 +25,7 @@ class PostgresValidationEvidenceCollector:
         self.trusted_worker_ids = trusted_worker_ids
         self.allowed_profiles = allowed_profiles
         self.expected_audience = expected_audience
+        self.collector_principal_id = self._uuid(collector_principal_id, "collector_principal_id")
         self._connect_factory = connect_factory
 
     def _connect(self):
@@ -43,11 +44,11 @@ class PostgresValidationEvidenceCollector:
 
     def record_verified_result(self, *, manifest_document: dict[str, Any],
                                result_document: dict[str, Any], tenant_id: str,
-                               job_id: str, actor_id: str, audit_log) -> dict[str, Any]:
+                               job_id: str, audit_log) -> dict[str, Any]:
         """Verify both signatures, then append one immutable result per attempt."""
         tenant = self._uuid(tenant_id, "tenant_id")
         job = self._uuid(job_id, "job_id")
-        actor = self._uuid(actor_id, "actor_id")
+        actor = self.collector_principal_id
         manifest = manifest_document.get("payload") if isinstance(manifest_document, dict) else None
         if not isinstance(manifest, dict):
             raise ValidationEvidenceError("signed manifest payload is required")
