@@ -217,7 +217,10 @@ class DockerValidationRunner:
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--memory-swap", self.limits.memory,
             "--workdir", "/workspace",
-            "--tmpfs", f"/workspace:rw,nosuid,nodev,size={self.limits.workspace_bytes}",
+            "--tmpfs", (
+                f"/workspace:rw,nosuid,nodev,size={self.limits.workspace_bytes},"
+                f"uid={os.getuid()},gid={os.getgid()},mode=0700"
+            ),
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
             "--env", "HOME=/tmp",
             "--env", "TMPDIR=/tmp",
