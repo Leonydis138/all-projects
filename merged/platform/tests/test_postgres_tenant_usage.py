@@ -10,6 +10,20 @@ from uuid import uuid4
 import pytest
 
 DSN = os.environ.get("OMNIS_TEST_DATABASE_URL", "").strip()
+
+
+def _apply_migration(db, migration_dir: Path, name: str) -> None:
+    """Run migration 004's concurrent index build as a separate autocommit statement."""
+    script = (migration_dir / name).read_text(encoding="utf-8")
+    if name == "004_evidence_idempotency.sql":
+        marker = "CREATE UNIQUE INDEX CONCURRENTLY"
+        if script.count(marker) != 1:
+            raise RuntimeError("migration 004 must contain exactly one concurrent unique-index statement")
+        schema_change, index_build = script.split(marker, 1)
+        db.execute(schema_change)
+        db.execute(marker + index_build)
+        return
+    db.execute(script)
 MIGRATIONS = (
     "001_evidence_and_audit.sql",
     "002_ledger_immutability.sql",
@@ -52,7 +66,7 @@ def postgres_dsn():
     migration_dir = Path(__file__).resolve().parents[1] / "migrations"
     with psycopg.connect(DSN, autocommit=True) as db:
         for name in MIGRATIONS:
-            db.execute((migration_dir / name).read_text(encoding="utf-8"))
+            _apply_migration(db, migration_dir, name)
     return DSN
 
 
