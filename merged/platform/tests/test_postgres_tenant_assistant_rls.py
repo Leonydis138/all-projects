@@ -47,6 +47,7 @@ MIGRATIONS = (
     "016_tenant_evidence_and_rules_active_actor.sql",
     "017_tenant_lifecycle_storage_rls.sql",
     "018_tenant_engineering_jobs.sql",
+    "019_tenant_engineering_validation_evidence.sql",
 )
 
 
@@ -87,6 +88,7 @@ def assistant_rls_dsn():
         db.execute(f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT, INSERT ON omnis.tenant_usage_event TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO {TEST_ROLE}")
+        db.execute(f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT ON omnis.tenant_usage_policy TO {TEST_ROLE}")
     return DSN
 
@@ -601,3 +603,98 @@ def test_engineering_job_ledger_is_tenant_scoped_and_forces_rls(assistant_rls_ds
                FROM pg_class WHERE oid='omnis.tenant_engineering_job'::regclass"""
         ).fetchone()
         assert flags == (True, True)
+
+
+def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assistant_rls_dsn):
+    import hashlib
+    import json
+    import psycopg
+
+    marker = uuid4().hex
+    tenant_a, actor_a, _, tenant_b, actor_b, _ = _seed_two_tenants(assistant_rls_dsn, marker)
+    job_a, job_b = uuid4(), uuid4()
+    proposal = {"title": "A", "objective": "A tenant proposal", "repository": "owner/repo",
+                "base_ref": "main", "plan": ["inspect"], "patch": "diff --git a/a b/a"}
+    proposal_digest = hashlib.sha256(json.dumps(
+        proposal, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")).hexdigest()
+    patch_digest = hashlib.sha256(proposal["patch"].encode("utf-8")).hexdigest()
+    report = {"tests": {"passed": 12, "failed": 0}, "security": {"findings": []}}
+    report_digest = hashlib.sha256(json.dumps(
+        report, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")).hexdigest()
+
+    with psycopg.connect(assistant_rls_dsn) as db:
+        db.execute(
+            """INSERT INTO omnis.tenant_engineering_job
+               (tenant_id, job_id, proposal, proposal_sha256, created_by)
+               VALUES (%s, %s, %s::jsonb, %s, %s), (%s, %s, %s::jsonb, %s, %s)""",
+            (tenant_a, job_a, json.dumps(proposal), proposal_digest, actor_a,
+             tenant_b, job_b, json.dumps(proposal), proposal_digest, actor_b),
+        )
+
+    values = (tenant_a, job_a, proposal_digest, patch_digest, "passed",
+              "worker-test-01", "test-runner/1", actor_a, report, report_digest)
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
+        db.execute(
+            """INSERT INTO omnis.tenant_engineering_validation
+               (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
+                runner_version, actor_id, started_at, completed_at, report, report_sha256)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now(), now(), %s::jsonb, %s)""",
+            (*values[:8], json.dumps(report), report_digest),
+        )
+        visible = db.execute(
+            "SELECT job_id, proposal_sha256, patch_sha256 FROM omnis.tenant_engineering_validation"
+        ).fetchall()
+        assert visible == [(job_a, proposal_digest, patch_digest)]
+
+        with pytest.raises(psycopg.Error):
+            with db.transaction():
+                db.execute(
+                    """INSERT INTO omnis.tenant_engineering_validation
+                       (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
+                        runner_version, actor_id, started_at, completed_at, report, report_sha256)
+                       VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
+                               %s, now(), now(), '{}'::jsonb, %s)""",
+                    (tenant_a, job_a, "f" * 64, patch_digest, actor_a, "e" * 64),
+                )
+
+        validation_id = db.execute(
+            "SELECT validation_id FROM omnis.tenant_engineering_validation"
+        ).fetchone()[0]
+        with pytest.raises(psycopg.Error):
+            with db.transaction():
+                db.execute(
+                    "UPDATE omnis.tenant_engineering_validation SET status='failed' WHERE validation_id=%s",
+                    (validation_id,),
+                )
+        with pytest.raises(psycopg.Error):
+            with db.transaction():
+                db.execute(
+                    "DELETE FROM omnis.tenant_engineering_validation WHERE validation_id=%s",
+                    (validation_id,),
+                )
+
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_b,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_b,))
+        assert db.execute("SELECT validation_id FROM omnis.tenant_engineering_validation").fetchall() == []
+
+    # The privileged migration connection cannot rewrite or erase an inserted
+    # evidence record either: the trigger enforces append-only semantics independently
+    # of runtime grants.
+    with psycopg.connect(assistant_rls_dsn) as db:
+        with pytest.raises(psycopg.Error, match="append-only"):
+            with db.transaction():
+                db.execute(
+                    "UPDATE omnis.tenant_engineering_validation SET status='failed' WHERE tenant_id=%s",
+                    (tenant_a,),
+                )
+        with pytest.raises(psycopg.Error, match="append-only"):
+            with db.transaction():
+                db.execute(
+                    "DELETE FROM omnis.tenant_engineering_validation WHERE tenant_id=%s",
+                    (tenant_a,),
+                )
