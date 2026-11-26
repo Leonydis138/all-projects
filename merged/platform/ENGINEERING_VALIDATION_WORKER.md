@@ -50,7 +50,7 @@ Human approval is a separate proposal state: proposed → approved or rejected. 
 3. Trusted intake reloads the proposal from PostgreSQL, recomputes the canonical proposal digest, checks tenant/job state, and resolves the repository through a server-side allowlist.
 4. Intake resolves the base ref to an immutable commit SHA, verifies the patch applies cleanly, stages an immutable snapshot, and calculates source-tree and patch digests.
 5. The scheduler assigns a fresh, single-job worker VM and a server-selected profile. The signed manifest audience is the selected worker's unique identity, not a shared worker-pool audience. The worker receives no database DSN and no general-purpose API credential.
-6. The worker verifies the scheduler signature and audience, consumes the one-time nonce through an injected narrowly scoped control-plane callback, checks the exact local profile, runs the fixed Docker profile, compares the staged source and patch digests, and signs the structured result. It has no PostgreSQL DSN and does not write directly to PostgreSQL. The current adapter is `omnis.signed_validation_worker.SignedValidationWorker`; production must supply a remote nonce-capability callback rather than a database connection.
+6. The worker verifies the scheduler signature and audience offline, checks the exact local profile, runs the fixed Docker profile, compares the staged source and patch digests, and signs the structured result. The scheduler consumes the durable nonce before queue publication. The worker has no PostgreSQL DSN, nonce callback, or network dependency and does not write directly to PostgreSQL. The current adapter is `omnis.signed_validation_worker.SignedValidationWorker`.
 7. The evidence collector authenticates the worker, validates manifest/result binding, recomputes digests, confirms the job remains eligible, and inserts evidence using the dedicated database role and transaction-local tenant/principal context.
 8. The worker VM and scratch artifacts are destroyed. Evidence retains profile/image identity, result metadata, digests, and bounded logs or log digests under a defined retention policy.
 9. A human reviewer inspects the exact source commit, patch digest, profile, image digest, result, and report. Approval binds to the proposal and patch digests.
@@ -206,3 +206,15 @@ new one rather than replaying the manifest.
 This issuer does not fetch repositories, resolve mutable refs, stage source
 trees, update job lifecycle state, or publish queue messages. Those remain
 separate scheduler/intake responsibilities.
+
+
+## Durable dispatch ledger (migration 023)
+
+Migration 023 adds `omnis.tenant_validation_dispatch`, a tenant-scoped record of the signed manifest and its one-time dispatch lifecycle. The attempt ID, worker identity, manifest digest, signed manifest, and creation timestamp are immutable. State changes are monotonic: `prepared` → `publishing` → `published` → `running` → one terminal result, or `abandoned` from any nonterminal stage.
+
+The publisher must commit `prepared` → `publishing` before contacting the broker. Only a confirmed broker acknowledgement permits `publishing` → `published`, with the broker message ID. A crash or ambiguous broker response leaves the attempt in `publishing`; it must be explicitly abandoned and replaced with a fresh attempt and nonce. Never automatically retry or republish a `publishing` or `published` attempt. This deliberately chooses at-most-once dispatch over transparent retry because the worker currently verifies manifests offline and cannot independently consult a replay registry.
+
+The migration creates storage and RLS policies only. It does not grant runtime privileges, implement a broker adapter, or enable execution. Provision a dedicated scheduler principal/role with only the minimum required table permissions after reviewing the deployment role model. The signed manifest contains a short-lived nonce; protect the table and its backups as dispatch-sensitive data. Do not expose this table through tenant-facing APIs.
+
+
+The dispatch ledger does not create or grant a production database role. Keep `omnis_validation_scheduler` separate from `omnis_app`; grant the scheduler only the required `SELECT`, `INSERT`, and `UPDATE` privileges on `omnis.tenant_validation_dispatch`, and keep the table out of tenant-facing API responses. Do not grant these privileges to the worker VM or general application role. Apply RLS tenant/principal context transaction-locally for each scheduler operation.
