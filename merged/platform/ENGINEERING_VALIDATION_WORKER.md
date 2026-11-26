@@ -46,10 +46,10 @@ proposed → queued → running → passed | failed | blocked | cancelled | time
 Human approval is a separate proposal state: proposed → approved or rejected. A validation result is never approval. Evidence insertion must continue to serialize against the human decision through the parent-row lock introduced by migration 020.
 
 1. The API validates and stores a proposal through EngineeringJobStore. It creates no process and sends no code to an execution runtime.
-2. The dispatcher enqueues only tenant ID, job ID, and an opaque request nonce. Queue messages contain no patch, credentials, or commands.
+2. The scheduler creates a fresh attempt and nonce, registers the nonce digest in PostgreSQL, signs a manifest for the selected worker's unique identity, and atomically consumes the nonce through the scheduler-only registry adapter before publishing the queue message. Queue messages contain no patch, credentials, or commands. If dispatch outcome is uncertain, the scheduler abandons that attempt and creates a new attempt/nonce rather than replaying the signed manifest.
 3. Trusted intake reloads the proposal from PostgreSQL, recomputes the canonical proposal digest, checks tenant/job state, and resolves the repository through a server-side allowlist.
 4. Intake resolves the base ref to an immutable commit SHA, verifies the patch applies cleanly, stages an immutable snapshot, and calculates source-tree and patch digests.
-5. The scheduler assigns a fresh worker VM and a server-selected profile. The worker receives a one-time job capability limited to that attempt and result submission. It receives no database DSN.
+5. The scheduler assigns a fresh, single-job worker VM and a server-selected profile. The signed manifest audience is the selected worker's unique identity, not a shared worker-pool audience. The worker receives no database DSN and no general-purpose API credential.
 6. The worker verifies the scheduler signature and audience, consumes the one-time nonce through an injected narrowly scoped control-plane callback, checks the exact local profile, runs the fixed Docker profile, compares the staged source and patch digests, and signs the structured result. It has no PostgreSQL DSN and does not write directly to PostgreSQL. The current adapter is `omnis.signed_validation_worker.SignedValidationWorker`; production must supply a remote nonce-capability callback rather than a database connection.
 7. The evidence collector authenticates the worker, validates manifest/result binding, recomputes digests, confirms the job remains eligible, and inserts evidence using the dedicated database role and transaction-local tenant/principal context.
 8. The worker VM and scratch artifacts are destroyed. Evidence retains profile/image identity, result metadata, digests, and bounded logs or log digests under a defined retention policy.
@@ -171,9 +171,11 @@ applying one combined byte ceiling. The worker signs the independently captured
 stream digests in `stdout_sha256` and `stderr_sha256`; raw output is not included
 in the signed result.
 
-The nonce callback is deliberately an injected boundary. The worker must not
-receive a PostgreSQL DSN. A production deployment still needs a control-plane
-capability endpoint that authorizes one attempt's nonce consumption without
-granting general database access, plus scheduler/worker provisioning and
-end-to-end integration tests. The adapter and its unit tests do not claim that
+The worker has no nonce callback, database credential, or network dependency.
+The scheduler alone uses its dedicated nonce-registry DSN to register and
+consume attempts before queue publication. A production deployment still needs
+scheduler/queue integration, repository intake, disposable VM provisioning,
+worker-key provisioning/rotation, and end-to-end integration tests. A queue
+redelivery must never replay the original manifest: create a new attempt and
+nonce whenever dispatch certainty is lost. The adapter and its unit tests do not claim that
 production dispatch or VM isolation has been deployed.
