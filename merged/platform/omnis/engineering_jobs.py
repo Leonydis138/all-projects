@@ -49,7 +49,7 @@ class EngineeringJobStore:
         if (not isinstance(value, str) or not value or len(value.encode("utf-8")) > 255
                 or value.startswith("/") or value.endswith("/") or value.endswith(".")
                 or value.endswith(".lock") or ".." in value or "@{" in value
-                or "//" in value or "\\\\" in value):
+                or "//" in value or "\\" in value):
             return False
         forbidden = set(" ~^:?*[")
         for segment in value.split("/"):
