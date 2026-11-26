@@ -678,3 +678,17 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
         db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_b,))
         db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_b,))
         assert db.execute("SELECT validation_id FROM omnis.tenant_engineering_validation").fetchall() == []
+
+    # Even a table owner cannot rewrite or erase an inserted evidence record:
+    # the trigger enforces append-only semantics independently of runtime grants.
+    with psycopg.connect(assistant_rls_dsn) as db:
+        with pytest.raises(psycopg.Error, match="append-only"):
+            db.execute(
+                "UPDATE omnis.tenant_engineering_validation SET status='failed' WHERE tenant_id=%s",
+                (tenant_a,),
+            )
+        with pytest.raises(psycopg.Error, match="append-only"):
+            db.execute(
+                "DELETE FROM omnis.tenant_engineering_validation WHERE tenant_id=%s",
+                (tenant_a,),
+            )
