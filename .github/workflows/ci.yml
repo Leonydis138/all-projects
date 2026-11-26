@@ -161,6 +161,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -191,6 +194,18 @@ jobs:
                       if item["validation"]["build"] != "deferred":
                           raise SystemExit(f"{item['path']}: no Gradle wrapper but build is not marked deferred")
                       print(f"ANDROID BUILD DEFERRED: {item['path']} (no checked-in Gradle wrapper)")
+          PY
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+
+          catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
+          for item in catalog["projects"]:
+              if item["kind"] == "python" and item["validation"]["build"] == "structural":
+                  directory = item.get("dir", item["path"])
+                  subprocess.run(["python", "-m", "compileall", "-q", directory], check=True)
+                  print(f"PYTHON STRUCTURAL OK: {item['path']}")
           PY
           while IFS=$'\t' read -r path kind dir; do
             if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
