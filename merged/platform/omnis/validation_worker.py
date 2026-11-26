@@ -169,7 +169,7 @@ class DockerValidationRunner:
             os.chmod(root_path, root_path.stat().st_mode | 0o700)
             for name in files:
                 item = root_path / name
-                os.chmod(item, item.stat().st_mode | 0o200)
+                os.chmod(item, item.stat().st_mode | 0o600)
         return total
 
     @staticmethod
