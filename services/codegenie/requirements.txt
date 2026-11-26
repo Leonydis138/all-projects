@@ -1,10 +1,8 @@
-python
-pip>=25.3
 streamlit>=1.28.0
 matplotlib>=3.7.0
 networkx>=3.0
 Jinja2>=3.1.0
-pytest>=7.0.0 
+pytest>=7.0.0
 fastapi
 uvicorn
 websocket-client
@@ -14,5 +12,8 @@ pandas
 streamlit-sortables
 tensorflow
 requests
-pysat
-pysat.formula
+numpy>=1.24.0
+scikit-learn>=1.3.0
+python-sat>=1.8.dev13
+psycopg2-binary>=2.9.0
+duckduckgo-search>=6.0.0
