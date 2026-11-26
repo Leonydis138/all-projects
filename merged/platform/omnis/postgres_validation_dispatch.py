@@ -186,8 +186,12 @@ class PostgresValidationDispatchLedger:
                  status: str, failure_code: str | None = None):
         if status not in _TERMINAL:
             raise ValidationDispatchLedgerError("completion status is not terminal")
-        if status == "passed" and failure_code is not None:
-            raise ValidationDispatchLedgerError("passing dispatch cannot have a failure code")
+        if status in {"passed", "failed", "blocked"}:
+            raise ValidationDispatchLedgerError(
+                "validation result states may only be committed by the signed evidence collector"
+            )
+        if failure_code is None:
+            raise ValidationDispatchLedgerError("operational terminal completion requires a failure code")
         return self._transition(tenant_id=tenant_id, principal_id=principal_id,
             attempt_id=attempt_id, expected_state="running", next_state=status,
             timestamp_column="completed_at", failure_code=failure_code)
