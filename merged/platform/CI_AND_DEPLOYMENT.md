@@ -94,8 +94,10 @@ The verified-result collector is a separate trusted service, not an API route.
 It uses out-of-band scheduler/worker keyrings and a dedicated active tenant
 principal; it verifies both signed envelopes before inserting the immutable
 validation row and audit event in one transaction. Apply migration 022 after
-021. Provision only SELECT on tenant engineering jobs, SELECT/INSERT on
-tenant engineering validation, and SELECT/INSERT on tenant audit events (plus
-the required sequence usage) to the collector role. Never grant this insert
+021. Provision SELECT on tenant, principal, membership, tenant engineering jobs,
+and tenant engineering validation; INSERT on tenant engineering validation;
+and SELECT/INSERT on tenant audit events to the collector role. Identity-table
+reads are needed by the forced-RLS policy subqueries. Pin the collector principal
+in trusted service configuration rather than accepting it from a request. Never grant this insert
 capability to the ordinary API role. Human approval remains a separate,
 digest-bound action.
