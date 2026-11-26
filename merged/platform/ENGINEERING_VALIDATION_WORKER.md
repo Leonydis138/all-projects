@@ -189,3 +189,20 @@ identity. Configure `expected_audience` as the same key-ID-to-worker-ID mapping;
 the verifier requires the signed manifest audience, trusted key identity, and
 result worker ID to agree. A shared pool audience is not accepted for this
 worker-targeted dispatch mode.
+
+
+## Scheduler manifest issuer
+
+`omnis.signed_validation_scheduler.ValidationDispatchIssuer` is the scheduler
+preparation primitive. It accepts only operator-configured repository, worker,
+and profile registries; creates a fresh attempt ID and high-entropy nonce;
+signs the worker-targeted manifest; registers the nonce digest; and calls
+`verify_manifest` with the nonce-registry consumer. It returns the manifest
+only after durable consumption succeeds. Queue publication is intentionally a
+separate caller action and must happen only after `issue` returns. If queue
+publication is uncertain, the scheduler must abandon that attempt and issue a
+new one rather than replaying the manifest.
+
+This issuer does not fetch repositories, resolve mutable refs, stage source
+trees, update job lifecycle state, or publish queue messages. Those remain
+separate scheduler/intake responsibilities.
