@@ -13,12 +13,15 @@ class PostgresValidationEvidenceCollector:
     """Persist verified results using a dedicated, tenant-scoped collector DSN."""
     def __init__(self, dsn: str, *, trusted_scheduler_keys: Mapping[str, bytes],
                  trusted_worker_keys: Mapping[str, bytes], trusted_worker_ids: Mapping[str, str],
-                 allowed_profiles: Mapping[str, Mapping[str, str]], expected_audience: str, collector_principal_id: str,
+                 allowed_profiles: Mapping[str, Mapping[str, str]], expected_audience: str | Mapping[str, str], collector_principal_id: str,
                  connect_factory: Callable[[], Any] | None = None) -> None:
         if not isinstance(dsn, str) or not dsn.strip():
             raise ValueError("collector DSN must be a non-empty PostgreSQL connection string")
-        if not isinstance(expected_audience, str) or not expected_audience.strip():
-            raise ValueError("expected_audience is required")
+        if isinstance(expected_audience, str):
+            if not expected_audience.strip():
+                raise ValueError("expected_audience is required")
+        elif not isinstance(expected_audience, Mapping) or not expected_audience:
+            raise ValueError("expected_audience must be a worker audience or trusted key-to-worker mapping")
         self.dsn = dsn
         self.trusted_scheduler_keys = trusted_scheduler_keys
         self.trusted_worker_keys = trusted_worker_keys
