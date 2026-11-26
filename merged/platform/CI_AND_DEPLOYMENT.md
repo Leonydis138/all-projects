@@ -51,7 +51,7 @@ Vercel is not required for Android installation or backend operation. The APK ca
 
 ## Engineering job ledger
 
-Apply migrations 001–021 in numeric order, including `018_tenant_engineering_jobs.sql` and `021_tenant_validation_nonce_registry.sql`. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
+Apply migrations 001–022 in numeric order, including `018_tenant_engineering_jobs.sql` and `021_tenant_validation_nonce_registry.sql`. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
 
 The endpoints require tenant API credentials. All active tenant roles can inspect proposals with `engineering:read`; operators/admins/owners can propose with `engineering:propose`; admins/owners can approve or reject with `engineering:approve`. Operators can submit proposals; admins and owners can approve or reject them. This phase does not execute patches or write Git refs.
 
@@ -88,3 +88,16 @@ Before running it:
 Each run uses a disposable container with `--network none`, a read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, a non-root container UID, bounded CPU/memory/PIDs, a size-limited tmpfs workspace, a read-only patch input, a wall-clock timeout, and bounded captured output. The container is forcibly removed after execution. The report binds the run to the copied snapshot digest, immutable Docker image ID, and patch digest. The validator image must already be present locally and must include `git` plus every tool required by its policy.
 
 This is an isolation foundation, not yet a production trust attestation. The worker is not yet wired to the tenant job queue or migration 019; no worker role or evidence INSERT grant is provisioned. A later phase must bind the run to an immutable base snapshot, independently verify the patch and report digests, sign or otherwise attest the runner result, persist it through a dedicated least-privilege role, and require a human decision over the exact validated patch digest before any repository write. Never interpret a container exit code alone as proof of trustworthy validation.
+
+
+The verified-result collector is a separate trusted service, not an API route.
+It uses out-of-band scheduler/worker keyrings and a dedicated active tenant
+principal; it verifies both signed envelopes before inserting the immutable
+validation row and audit event in one transaction. Apply migration 022 after
+021. Provision SELECT on tenant, principal, membership, tenant engineering jobs,
+and tenant engineering validation; INSERT on tenant engineering validation;
+and SELECT/INSERT on tenant audit events to the collector role. Identity-table
+reads are needed by the forced-RLS policy subqueries. Pin the collector principal
+in trusted service configuration rather than accepting it from a request. Never grant this insert
+capability to the ordinary API role. Human approval remains a separate,
+digest-bound action.

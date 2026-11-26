@@ -23,6 +23,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 19. `019_tenant_engineering_validation_evidence.sql` adds append-only validation evidence bound to the exact proposal and patch digests, with database-side report hashing and forced RLS.
 20. `020_engineering_validation_parent_lock.sql` serializes validation-evidence insertion against the proposal's approval/rejection transition so the proposed-state check remains valid through commit.
 21. `021_tenant_validation_nonce_registry.sql` stores only nonce digests and provides an atomic, tenant-scoped, one-time consume operation for signed validation manifests.
+22. `022_verified_validation_attempt_idempotency.sql` enforces one verified signed worker-result envelope per tenant-scoped attempt.
 
 Example:
 
@@ -48,13 +49,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 018_tenant_engineering_jobs.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 019_tenant_engineering_validation_evidence.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 020_engineering_validation_parent_lock.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 021_tenant_validation_nonce_registry.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 022_verified_validation_attempt_idempotency.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-one migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-two migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -275,3 +277,27 @@ to equal the signed manifest expiry, and invokes the database's atomic consume
 function. The raw nonce is never persisted. Configure the adapter with the
 dedicated scheduler or collector DSN; do not reuse the ordinary API or sandbox
 database credentials.
+
+
+## Verified worker-result collection
+
+The collector adapter verifies the scheduler-signed manifest and worker-signed
+result against out-of-band Ed25519 key registries, checks worker identity,
+audience, profile allowlist, manifest digest, attempt binding, and execution
+window, then writes both signed envelopes into the immutable validation report.
+The database independently checks the proposal digest, patch digest, and report
+hash. Migration 022 adds a tenant-scoped unique attempt index; collector retries
+return the existing record only when the signed evidence is byte-for-byte
+equivalent at the JSON data-model level.
+
+Run the collector with a dedicated non-owner principal pinned in trusted service
+configuration and active in the target tenant. It needs SELECT on tenant,
+principal, membership, engineering-job, and engineering-validation tables;
+INSERT on engineering validation; and SELECT/INSERT on tenant audit events.
+These identity-table reads are required by the validation and audit RLS policy
+subqueries. The adapter sets transaction-local tenant/principal context from
+trusted configuration. Do not accept the collector principal from a request and
+do not grant validation INSERT to the public API role. The collector
+does not approve a proposal or write Git refs; a separate human decision remains
+required and the database rejects evidence insertion once the job is no longer
+in proposed state.
