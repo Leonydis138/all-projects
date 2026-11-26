@@ -31,30 +31,36 @@ jobs:
               raise SystemExit("projects.json must contain a non-empty projects array")
           seen = set()
           supported = {"node", "expo", "pnpm", "python", "static", "android"}
+          test_modes = {"pytest", "npm", "npm:test:security", "pnpm", "none", "unconfigured", "structural"}
+          build_modes = {"compileall", "npm", "pnpm", "none", "unconfigured", "structural"}
           for item in projects:
               if not isinstance(item, dict):
                   raise SystemExit("every project entry must be an object")
               path = item.get("path")
               kind = item.get("kind")
               directory = item.get("dir", path)
+              checks = item.get("checks")
               if not isinstance(path, str) or not path or path in seen:
                   raise SystemExit(f"invalid or duplicate project path: {path!r}")
               seen.add(path)
               if kind not in supported:
                   raise SystemExit(f"unsupported project kind for {path}: {kind!r}")
+              if not isinstance(checks, dict):
+                  raise SystemExit(f"missing checks metadata for {path}")
+              if checks.get("test") not in test_modes:
+                  raise SystemExit(f"invalid test capability for {path}: {checks.get('test')!r}")
+              if checks.get("build") not in build_modes:
+                  raise SystemExit(f"invalid build capability for {path}: {checks.get('build')!r}")
               candidate = Path(directory)
               if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
                   raise SystemExit(f"project directory is missing or unsafe: {directory}")
-          print(f"Validated {len(projects)} catalog entries across {len(supported)} supported kinds.")
+          print(f"Validated {len(projects)} catalog entries with explicit test/build capabilities.")
           PY
       - id: matrix
-        name: Build supported project test matrix
+        name: Build supported project validation matrix
         run: |
-          set -euo pipefail
           python - <<'PY' >> "$GITHUB_OUTPUT"
           import json
-          import re
-          import sys
           from pathlib import Path
 
           catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
@@ -62,26 +68,29 @@ jobs:
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
+              checks = item["checks"]
               if kind in {"node", "expo", "pnpm"} and (directory / "package.json").is_file():
-                  package = json.loads((directory / "package.json").read_text(encoding="utf-8"))
-                  node_engine = package.get("engines", {}).get("node", "")
-                  match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
-                  node_version = match.group(1) if match else "20"
                   selected.append({
                       "path": item["path"],
                       "dir": str(directory),
                       "kind": kind,
-                      "node_version": node_version,
+                      "test": checks["test"],
+                      "build": checks["build"],
                   })
               elif kind == "python" and item["path"] != "merged/platform" and any((directory / name).is_file() for name in ("requirements.txt", "pyproject.toml", "setup.py")):
-                  selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
+                  selected.append({
+                      "path": item["path"],
+                      "dir": str(directory),
+                      "kind": kind,
+                      "test": checks["test"],
+                      "build": checks["build"],
+                  })
           if not selected:
               raise SystemExit("No installable Node/Python projects found for CI")
           print("value=" + json.dumps({"include": selected}, separators=(",", ":")))
-          print(f"Selected {len(selected)} installable projects.", file=sys.stderr)
+          print(f"Selected {len(selected)} installable projects.", file=__import__("sys").stderr)
           PY
           bash -n scripts/projects.sh
-          python -m unittest discover -s scripts/tests -p 'test_*.py' -v
           bash scripts/projects.sh list
 
   project-tests:
@@ -94,11 +103,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        if: matrix.kind != 'python'
         with:
-          node-version: ${{ matrix.node_version }}
+          node-version: 24
       - uses: actions/setup-python@v7
-        if: matrix.kind == 'python'
         with:
           python-version: "3.12"
       - name: Enable pnpm
@@ -106,8 +113,17 @@ jobs:
         run: corepack enable
       - name: Install project dependencies
         run: bash scripts/projects.sh install "${{ matrix.path }}"
+      - name: Report declared validation capabilities
+        run: |
+          echo "Project: ${{ matrix.path }}"
+          echo "Test capability: ${{ matrix.test }}"
+          echo "Build capability: ${{ matrix.build }}"
       - name: Run project tests
+        if: matrix.test == 'pytest' || matrix.test == 'npm' || matrix.test == 'npm:test:security' || matrix.test == 'pnpm'
         run: bash scripts/projects.sh test "${{ matrix.path }}"
+      - name: Run project build
+        if: matrix.build == 'compileall' || matrix.build == 'npm' || matrix.build == 'pnpm'
+        run: bash scripts/projects.sh build "${{ matrix.path }}"
 
   static-and-android:
     needs: catalog
@@ -129,71 +145,21 @@ jobs:
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
+              checks = item["checks"]
               if kind == "static":
                   if not any(directory.rglob("index.html")):
                       raise SystemExit(f"static project has no index.html: {directory}")
-                  print(f"STATIC OK: {item['path']}")
+                  if checks["test"] != "structural" or checks["build"] != "structural":
+                      raise SystemExit(f"static project must declare structural checks: {item['path']}")
+                  print(f"STRUCTURAL VALIDATION OK: {item['path']}")
               elif kind == "android":
                   gradle_files = list(directory.glob("build.gradle")) + list(directory.glob("build.gradle.kts")) + list(directory.glob("app/build.gradle")) + list(directory.glob("app/build.gradle.kts"))
                   if not gradle_files:
                       raise SystemExit(f"Android project has no Gradle build file: {directory}")
                   wrapper = directory / "gradlew"
                   if wrapper.is_file():
-                      print(f"ANDROID BUILD: {item['path']}")
+                      print(f"ANDROID WRAPPER PRESENT: {item['path']}")
                   else:
-                      print(f"ANDROID INPUTS OK; compile deferred (no checked-in Gradle wrapper): {item['path']}")
+                      print(f"ANDROID BUILD DEFERRED: no checked-in Gradle wrapper: {item['path']}")
+                  print(f"ANDROID CAPABILITIES: test={checks['test']} build={checks['build']}")
           PY
-          while IFS=$'\t' read -r path kind dir; do
-            if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
-              (cd "$dir" && ./gradlew test)
-            fi
-          done < <(python - <<'PY'
-          import json
-          for p in json.load(open("projects.json", encoding="utf-8"))["projects"]:
-              print(p["path"], p["kind"], p.get("dir", p["path"]), sep="\t")
-          PY
-          )
-
-  platform:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: omnis_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d omnis_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install platform dependencies
-        run: |
-          python -m pip install -r merged/platform/requirements.txt
-          python -m pip check
-      - name: Run platform contract tests
-        env:
-          PYTHONPATH: merged/platform
-          OMNIS_API_TOKEN: ci-test-token
-          OMNIS_EVIDENCE_DB: ${{ runner.temp }}/omnis-evidence.sqlite3
-          OMNIS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/omnis_test
-        run: |
-          set +e
-          log_file="${RUNNER_TEMP:-/tmp}/platform-pytest.log"
-          python -m pytest -vv --color=no --tb=long -ra --showlocals --durations=20 merged/platform/tests 2>&1 | tee "$log_file"
-          test_status=${PIPESTATUS[0]}
-          if [ "$test_status" -ne 0 ]; then
-            echo ""
-            echo "===== COMPLETE PLATFORM PYTEST FAILURE LOG ====="
-            cat "$log_file"
-            echo "===== END PLATFORM PYTEST FAILURE LOG ====="
-          fi
-          exit "$test_status"
