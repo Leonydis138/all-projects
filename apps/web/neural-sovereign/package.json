@@ -15,7 +15,7 @@
     "@google/genai": "^3.6.1",
     "@qdrant/js-client-rest": "^1.18.0",
     "@tailwindcss/vite": "^4.1.14",
-    "@vitejs/plugin-react": "^5.0.4",
+    "@vitejs/plugin-react": "^6.3.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "dotenv": "^18.0.10",
