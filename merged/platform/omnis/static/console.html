@@ -54,7 +54,8 @@ label{display:block;color:var(--mute);font-size:13px;margin:10px 0 4px}textarea{
 B conv <input id="cb" value="70" size="5"> / n <input id="nb" value="1000" size="6">
 <button onclick="call('/v1/stats/ab',{conv_a:+v('ca'),n_a:+v('na'),conv_b:+v('cb'),n_b:+v('nb')},'s_out')">Bayesian A/B</button></div><pre id="s_out"></pre></section>
 <section id="assistant"><label>Message (governed local Ollama chat – no paid inference API)</label>
-<textarea id="a_in">What can this platform do?</textarea><p><button onclick="call('/v1/assistant',{message:v('a_in')},'a_out')">Send</button></p><pre id="a_out"></pre></section>
+<p><button onclick="get('/v1/assistant/provider','a_out')">Model / runtime status</button></p>
+<textarea id="a_in">What can this platform do?</textarea><p><button onclick="call('/v1/assistant',{message:v('a_in')},'a_out')">Send</button></p><pre id="a_out">Provider metadata is available above. Inference runs on the configured self-hosted Ollama instance.</pre></section>
 <section id="audit"><p><button onclick="get('/v1/audit','au_out')">Refresh</button></p><pre id="au_out"></pre></section>
 <section id="tenant">
   <div class="tenant-panel">
