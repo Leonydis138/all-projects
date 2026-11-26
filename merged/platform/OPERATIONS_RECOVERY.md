@@ -96,7 +96,7 @@ The archive restores schema and data, but not the age identity, TLS keys, Postgr
 
 Start a recovery instance of OMNIS with `OMNIS_DATABASE_URL` pointing at the restored database and with the original `OMNIS_API_KEY_PEPPER` supplied from the secret manager. Do not expose the recovery instance publicly.
 
-1. Confirm `GET /health` returns HTTP 200. In PostgreSQL mode this also verifies required core/tenant relations, including engineering job and validation storage, and forced tenant-scoped RLS policies. It is not a substitute for full-chain verification.
+1. Confirm `GET /health` returns HTTP 200. This is a readiness signal for the latest global audit/evidence entries, not a substitute for full-chain verification.
 2. With the legacy global API token, call `GET /v1/evidence/verify` and `GET /v1/audit`; both responses must report a valid chain.
 3. For each tenant, use a valid tenant-bound credential and its matching `X-OMNIS-Tenant` UUID to call `GET /v1/tenant/evidence/verify` and `GET /v1/tenant/audit/verify`. Every tenant chain must report valid.
 4. Compare tenant counts, active owner counts, credential metadata, usage summaries, and a sample of recent records with the pre-backup operational inventory.

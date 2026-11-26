@@ -54,12 +54,8 @@ policy_summary AS (
                (
                    COALESCE(pg_catalog.pg_get_expr(polqual, polrelid), '') || ' ' ||
                    COALESCE(pg_catalog.pg_get_expr(polwithcheck, polrelid), '')
-               ) ILIKE '%current_setting%'
-               AND
-               (
-                   COALESCE(pg_catalog.pg_get_expr(polqual, polrelid), '') || ' ' ||
-                   COALESCE(pg_catalog.pg_get_expr(polwithcheck, polrelid), '')
-               ) ILIKE '%omnis.tenant_id%'
+               ) ~* 'current_setting\\([^)]*omnis\\.tenant_id'
+
            ) AS all_policies_tenant_scoped
     FROM pg_catalog.pg_policy
     GROUP BY polrelid

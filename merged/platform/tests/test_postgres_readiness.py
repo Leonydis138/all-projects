@@ -83,7 +83,7 @@ def test_catalog_query_covers_the_declared_schema_contract():
     assert "pg_catalog.pg_policy" in _SCHEMA_QUERY
     assert "bool_and(" in _SCHEMA_QUERY
     assert "current_setting" in _SCHEMA_QUERY
-    assert "omnis.tenant_id" in _SCHEMA_QUERY
+    assert "~*" in _SCHEMA_QUERY and "omnis.tenant_id" in _SCHEMA_QUERY
 
 
 def test_readiness_probe_uses_injected_connection_and_returns_catalog_result():

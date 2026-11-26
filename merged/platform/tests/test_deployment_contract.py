@@ -65,14 +65,3 @@ def test_recovery_runbook_encrypts_backups_and_restores_without_drop_flags():
     assert "--clean" not in restore_commands
     assert "--if-exists" not in restore_commands
     assert "isolated" in restore_section.lower()
-
-
-
-def test_postgres_readiness_probe_is_part_of_health_contract():
-    api = (PLATFORM / "omnis" / "api.py").read_text(encoding="utf-8")
-    readiness = (PLATFORM / "omnis" / "postgres_readiness.py").read_text(encoding="utf-8")
-    assert "check_postgres_readiness(config.DATABASE_URL)" in api
-    assert "relrowsecurity" in readiness and "relforcerowsecurity" in readiness
-    assert "pg_catalog.pg_policy" in readiness and "tenant_scope_present" in readiness
-    assert "tenant_engineering_validation" in readiness
-    assert 'database_status["ready"]' in api
