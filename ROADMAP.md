@@ -11,7 +11,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Propagate failures across all selected projects instead of allowing a pipeline/subshell to return success.
 - [x] Cover Node, Expo, pnpm, Python, static-site, and Android catalog entries with the appropriate validation path.
 - [ ] Add deterministic lockfiles and pinned toolchains to projects that currently rely on floating dependency resolution.
-- [ ] Add per-project test/build capability metadata so CI can distinguish a real test run from an intentional skip.
+- [x] Add per-project test/build capability metadata so CI can distinguish executable tests, structural checks, absent suites, and deferred validation.
 - [ ] Establish a scheduled full validation run and retain machine-readable test artifacts.
 
 **Exit criteria:** a deliberately failing project command fails the workflow; catalog drift fails before matrix execution; skipped checks are labelled and never reported as passed tests.

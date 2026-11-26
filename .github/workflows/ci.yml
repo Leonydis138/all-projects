@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.value }}
+      build_matrix: ${{ steps.matrix.outputs.build_value }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -31,9 +32,10 @@ jobs:
               raise SystemExit("projects.json must contain a non-empty projects array")
           seen = set()
           supported = {"node", "expo", "pnpm", "python", "static", "android"}
+          states = {"available", "none", "structural", "deferred"}
           for item in projects:
               if not isinstance(item, dict):
-                  raise SystemExit("every project entry must be an object")
+                  raise SystemExit("every catalog entry must be an object")
               path = item.get("path")
               kind = item.get("kind")
               directory = item.get("dir", path)
@@ -45,7 +47,42 @@ jobs:
               candidate = Path(directory)
               if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
                   raise SystemExit(f"project directory is missing or unsafe: {directory}")
-          print(f"Validated {len(projects)} catalog entries across {len(supported)} supported kinds.")
+              validation = item.get("validation")
+              if not isinstance(validation, dict) or set(validation) != {"test", "build"}:
+                  raise SystemExit(f"{path}: validation.test and validation.build are required")
+              for operation, state in validation.items():
+                  if state not in states:
+                      raise SystemExit(f"{path}: invalid validation.{operation} state {state!r}")
+              if kind == "static" and (validation["test"] != "structural" or validation["build"] != "structural"):
+                  raise SystemExit(f"{path}: static projects must declare structural test/build validation")
+              if kind in {"node", "expo", "pnpm"} and validation["test"] == "structural":
+                  if not any(candidate.rglob("index.html")):
+                      raise SystemExit(f"{path}: structural validation requires an HTML entry point")
+              if kind in {"node", "expo", "pnpm"} and validation["build"] == "available":
+                  manifest = candidate / "package.json"
+                  if not manifest.is_file():
+                      raise SystemExit(f"{path}: build marked available but package.json is missing")
+                  scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {})
+                  if "build" not in scripts:
+                      raise SystemExit(f"{path}: build marked available but package.json has no build script")
+              if kind in {"node", "expo", "pnpm"} and validation["test"] == "available":
+                  manifest = candidate / "package.json"
+                  if not manifest.is_file():
+                      raise SystemExit(f"{path}: test marked available but package.json is missing")
+                  scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {})
+                  if not ("test" in scripts or "test:security" in scripts):
+                      raise SystemExit(f"{path}: test marked available but no supported test script exists")
+              if kind == "python" and validation["test"] == "available":
+                  test_files = list(candidate.rglob("test_*.py")) + list(candidate.rglob("*_test.py"))
+                  if not test_files:
+                      raise SystemExit(f"{path}: test marked available but no pytest files exist")
+              if kind == "android":
+                  gradle_files = list(candidate.glob("build.gradle")) + list(candidate.glob("build.gradle.kts")) + list(candidate.glob("app/build.gradle")) + list(candidate.glob("app/build.gradle.kts"))
+                  if not gradle_files:
+                      raise SystemExit(f"{path}: Android capability declared without Gradle build files")
+                  if validation["test"] == "available" and not (candidate / "app/src/test").is_dir():
+                      raise SystemExit(f"{path}: Android tests marked available but app/src/test is missing")
+          print(f"Validated {len(projects)} catalog entries and explicit test/build states.")
           PY
       - id: matrix
         name: Build supported project test matrix
@@ -59,26 +96,59 @@ jobs:
 
           catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
           selected = []
+          builds = []
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
+              validation = item["validation"]
+              package = None
               if kind in {"node", "expo", "pnpm"} and (directory / "package.json").is_file():
                   package = json.loads((directory / "package.json").read_text(encoding="utf-8"))
+              if validation["test"] == "available" and item["path"] != "merged/platform":
+                  if kind in {"node", "expo", "pnpm"}:
+                      if package is None:
+                          raise SystemExit(f"{item['path']}: test suite has no package.json")
+                      scripts = package.get("scripts", {})
+                      test_script = "test" if "test" in scripts else "test:security" if "test:security" in scripts else None
+                      if not test_script:
+                          raise SystemExit(f"{item['path']}: declared test capability has no runnable script")
+                      node_engine = package.get("engines", {}).get("node", "")
+                      match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
+                      node_version = match.group(1) if match else "20"
+                      selected.append({
+                          "path": item["path"], "dir": str(directory), "kind": kind,
+                          "node_version": node_version, "test_script": test_script,
+                      })
+                  elif kind == "python":
+                      manifests = ("requirements.txt", "pyproject.toml", "setup.py")
+                      if not any((directory / name).is_file() for name in manifests):
+                          raise SystemExit(f"{item['path']}: test-capable Python project has no dependency manifest")
+                      selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
+                  elif kind == "android":
+                      pass  # Android tests are executed by CircleCI's Android executor.
+                  else:
+                      raise SystemExit(f"{item['path']}: unsupported test-capable project kind {kind}")
+              if validation["build"] == "available":
+                  if kind == "android":
+                      continue  # Android assembly is performed by CircleCI's Android executor.
+                  if kind not in {"node", "expo", "pnpm"} or package is None:
+                      raise SystemExit(f"{item['path']}: available build currently requires a Node package manifest")
+                  if "build" not in package.get("scripts", {}):
+                      raise SystemExit(f"{item['path']}: build marked available but no build script exists")
                   node_engine = package.get("engines", {}).get("node", "")
                   match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
                   node_version = match.group(1) if match else "20"
-                  selected.append({
-                      "path": item["path"],
-                      "dir": str(directory),
-                      "kind": kind,
+                  builds.append({
+                      "path": item["path"], "dir": str(directory), "kind": kind,
                       "node_version": node_version,
                   })
-              elif kind == "python" and item["path"] != "merged/platform" and any((directory / name).is_file() for name in ("requirements.txt", "pyproject.toml", "setup.py")):
-                  selected.append({"path": item["path"], "dir": str(directory), "kind": kind})
           if not selected:
-              raise SystemExit("No installable Node/Python projects found for CI")
+              raise SystemExit("No projects declare executable tests for CI")
+          if not builds:
+              raise SystemExit("No projects declare reproducible Node builds for CI")
           print("value=" + json.dumps({"include": selected}, separators=(",", ":")))
-          print(f"Selected {len(selected)} installable projects.", file=sys.stderr)
+          print("build_value=" + json.dumps({"include": builds}, separators=(",", ":")))
+          print(f"Selected {len(selected)} test suites and {len(builds)} Node builds.", file=sys.stderr)
           PY
           bash -n scripts/projects.sh
           python -m unittest discover -s scripts/tests -p 'test_*.py' -v
@@ -106,19 +176,56 @@ jobs:
         run: corepack enable
       - name: Install project dependencies
         run: bash scripts/projects.sh install "${{ matrix.path }}"
+      - name: Install pytest for Python project tests
+        if: matrix.kind == 'python'
+        run: python -m pip install pytest
       - name: Run project tests
+        if: matrix.kind == 'python'
         run: bash scripts/projects.sh test "${{ matrix.path }}"
+      - name: Run declared Node project test script
+        if: matrix.kind != 'python'
+        working-directory: ${{ matrix.dir }}
+        run: npm run "${{ matrix.test_script }}"
+
+  project-builds:
+    needs: catalog
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.catalog.outputs.build_matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node_version }}
+      - name: Enable pnpm
+        if: matrix.kind == 'pnpm'
+        run: corepack enable
+      - name: Install project dependencies
+        run: bash scripts/projects.sh install "${{ matrix.path }}"
+      - name: Build npm project
+        if: matrix.kind != 'pnpm'
+        working-directory: ${{ matrix.dir }}
+        run: npm run build
+      - name: Build pnpm project
+        if: matrix.kind == 'pnpm'
+        working-directory: ${{ matrix.dir }}
+        run: pnpm run build
 
   static-and-android:
     needs: catalog
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - name: Validate static sites and Android build inputs
+      - name: Run structural checks and validate Android build inputs
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -129,19 +236,33 @@ jobs:
           for item in catalog["projects"]:
               kind = item["kind"]
               directory = Path(item.get("dir", item["path"]))
-              if kind == "static":
+              if kind == "static" or (kind in {"node", "expo", "pnpm"} and item["validation"]["test"] == "structural"):
                   if not any(directory.rglob("index.html")):
-                      raise SystemExit(f"static project has no index.html: {directory}")
-                  print(f"STATIC OK: {item['path']}")
+                      raise SystemExit(f"structural HTML validation failed: {directory}")
+                  print(f"STRUCTURAL OK: {item['path']}")
               elif kind == "android":
                   gradle_files = list(directory.glob("build.gradle")) + list(directory.glob("build.gradle.kts")) + list(directory.glob("app/build.gradle")) + list(directory.glob("app/build.gradle.kts"))
                   if not gradle_files:
                       raise SystemExit(f"Android project has no Gradle build file: {directory}")
                   wrapper = directory / "gradlew"
                   if wrapper.is_file():
-                      print(f"ANDROID BUILD: {item['path']}")
+                      print(f"ANDROID BUILD AVAILABLE: {item['path']}")
+                  elif item["validation"]["build"] == "available":
+                      print(f"ANDROID BUILD DELEGATED TO CIRCLECI: {item['path']}")
                   else:
-                      print(f"ANDROID INPUTS OK; compile deferred (no checked-in Gradle wrapper): {item['path']}")
+                      print(f"ANDROID BUILD DEFERRED: {item['path']} (no checked-in Gradle wrapper)")
+          PY
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import subprocess
+
+          catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
+          for item in catalog["projects"]:
+              if item["kind"] == "python" and item["validation"]["build"] == "structural":
+                  directory = item.get("dir", item["path"])
+                  subprocess.run(["python", "-m", "compileall", "-q", directory], check=True)
+                  print(f"PYTHON STRUCTURAL OK: {item['path']}")
           PY
           while IFS=$'\t' read -r path kind dir; do
             if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
