@@ -199,10 +199,10 @@ class DockerValidationRunner:
             "--user", f"{os.getuid()}:{os.getgid()}",
             "--memory-swap", self.limits.memory,
             "--workdir", "/workspace",
+            "--tmpfs", f"/workspace:rw,nosuid,nodev,size={self.limits.workspace_bytes}",
             "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
             "--env", "HOME=/tmp",
             "--env", "TMPDIR=/tmp",
-            "--mount", f"type=bind,src={workspace},dst=/workspace",
             "--mount", f"type=bind,src={patch_file.parent},dst=/input,readonly",
             policy.image,
             "/bin/sh", "-lc", self._script(policy),
@@ -263,6 +263,15 @@ class DockerValidationRunner:
                 raise ValidationWorkerError("Docker returned an invalid container identifier")
             created = True
             try:
+                copied = subprocess.run(
+                    [self.docker_binary, "cp", "--archive", f"{workspace}/.",
+                     f"{container_id}:/workspace/"],
+                    capture_output=True, text=True, timeout=self.create_timeout_seconds,
+                    check=False,
+                )
+                if copied.returncode != 0:
+                    detail = (copied.stderr or copied.stdout or "unknown Docker copy error")[-2000:]
+                    raise ValidationWorkerError("unable to populate bounded workspace: " + detail)
                 process = subprocess.Popen(
                     [self.docker_binary, "start", "--attach", container_id],
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
