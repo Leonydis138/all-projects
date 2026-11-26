@@ -187,7 +187,7 @@
    "kind": "python",
    "summary": "Circuit lower bounds research platform",
    "validation": {
-    "test": "available",
+    "test": "deferred",
     "build": "structural"
    }
   },
