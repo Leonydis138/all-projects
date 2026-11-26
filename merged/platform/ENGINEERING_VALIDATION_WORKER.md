@@ -218,3 +218,18 @@ The migration creates storage and RLS policies only. It does not grant runtime p
 
 
 The dispatch ledger does not create or grant a production database role. Keep `omnis_validation_scheduler` separate from `omnis_app`; grant the scheduler only the required `SELECT`, `INSERT`, and `UPDATE` privileges on `omnis.tenant_validation_dispatch`, and keep the table out of tenant-facing API responses. Do not grant these privileges to the worker VM or general application role. Apply RLS tenant/principal context transaction-locally for each scheduler operation.
+
+
+## PostgreSQL dispatch adapter and result collection
+
+`omnis.postgres_validation_dispatch.PostgresValidationDispatchLedger` persists the issuer's signed envelope and provides explicit `prepare`, `begin_publish`, `mark_published`, `mark_running`, `complete`, and `abandon` operations. It does not call a broker. The scheduler must call `begin_publish` and commit before the broker request; it may call `mark_published` only after receiving a broker acknowledgement with a stable message ID. A timeout or uncertain outcome is not a retry signal: call `abandon` and issue a new attempt with a new nonce.
+
+The evidence collector now locks and checks the matching dispatch row before accepting a worker result. Tenant, job, worker identity, and canonical signed-manifest digest must match, and the dispatch must be in `running`. In the same database transaction as the immutable validation evidence and audit event, the collector moves the dispatch to the verified terminal result state. Results for abandoned, unpublished, or otherwise non-running attempts are rejected. Repeated identical result collection is idempotent only when the stored evidence and terminal dispatch state agree.
+
+The scheduler and collector require separate narrowly scoped database roles. The scheduler needs the migration-specific SELECT/INSERT/UPDATE privileges for dispatch preparation and transitions. The collector needs SELECT/UPDATE on the dispatch ledger in addition to its existing validation-evidence and audit privileges. Neither role should be a table owner or superuser; the worker VM receives no database credential. Apply tenant and principal settings transaction-locally on every operation.
+
+
+Migration 024 also protects the dispatch insert itself: the database checks the signed envelope's tenant/job/attempt/worker binding, the current proposal digest, the exact proposed patch digest, and that the engineering job is still `proposed`, while holding a parent-row share lock against a concurrent human decision. This is a database guard in addition to the scheduler's allowlists and cryptographic signature verification; it does not make PostgreSQL a signature verifier.
+
+
+The scheduler adapter's `complete` method is restricted to operational terminal states (`cancelled`, `timed_out`, and `infrastructure_error`) and requires a bounded failure code. It cannot mark an attempt `passed`, `failed`, or `blocked`; those validation-result states are reserved for the signed evidence collector, which verifies the worker envelope and commits the result with the evidence/audit transaction. This is an application-layer boundary; production database grants and role separation must continue to prevent the scheduler role from bypassing the adapter with arbitrary SQL.

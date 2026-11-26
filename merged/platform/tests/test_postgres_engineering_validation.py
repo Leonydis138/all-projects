@@ -39,6 +39,8 @@ MIGRATIONS = (
     "021_tenant_validation_nonce_registry.sql",
     "022_verified_validation_attempt_idempotency.sql",
     "023_tenant_validation_dispatch_ledger.sql",
+    "024_validation_dispatch_proposed_job_guard.sql",
+    "025_validation_dispatch_role_authority.sql",
 )
 
 
@@ -83,6 +85,26 @@ def validation_dsn():
         db.execute(
             f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}"
         )
+        db.execute(
+            f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
+        )
+        db.execute("""
+            DO $
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_scheduler') THEN
+                    CREATE ROLE omnis_validation_scheduler NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_collector') THEN
+                    CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+            END
+            $;
+        """)
+        db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector")
+        db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job TO omnis_validation_scheduler, omnis_validation_collector")
+        db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
+        db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
+        db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
     return DSN
 
 
@@ -305,9 +327,12 @@ def test_dispatch_ledger_enforces_single_use_monotonic_lifecycle(validation_dsn)
 
     job = _seed_job(validation_dsn, "dispatch-ledger")
     attempt_id = uuid4()
-    manifest = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id),
+    manifest_payload = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id),
                 "tenant_id": job["tenant_id"], "job_id": job["job_id"],
-                "audience": "worker-test-01", "nonce": "not-a-real-secret-test-value"}
+                "audience": "worker-test-01", "nonce": "not-a-real-secret-test-value",
+                "proposal_sha256": job["proposal_sha256"], "patch_sha256": job["patch_sha256"]}
+    manifest = {"key_id": "test-scheduler-key", "signature": "test-signature",
+                "payload": manifest_payload}
     manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
     manifest_digest = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
@@ -351,8 +376,13 @@ def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
 
     job = _seed_job(validation_dsn, "dispatch-replay")
     attempt_id = uuid4()
-    manifest = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id)}
-    manifest_json = json.dumps(manifest)
+    manifest_payload = {"schema": "omnis-validation-manifest-v1", "attempt_id": str(attempt_id),
+                "tenant_id": job["tenant_id"], "job_id": job["job_id"],
+                "audience": "worker-test-02", "proposal_sha256": job["proposal_sha256"],
+                "patch_sha256": job["patch_sha256"], "nonce": "test-only-never-a-real-secret"}
+    manifest = {"key_id": "test-scheduler-key", "signature": "test-signature",
+                "payload": manifest_payload}
+    manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         dispatch_id = db.execute(
@@ -362,15 +392,280 @@ def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
                RETURNING dispatch_id""",
             (job["tenant_id"], job["job_id"], str(attempt_id), digest, manifest_json),
         ).fetchone()[0]
-        with db.transaction():
-            with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
+        with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
+            with db.transaction():
                 db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET state='published' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
-        with db.transaction():
-            with pytest.raises(psycopg.Error, match="immutable-field mutation"):
+        with pytest.raises(psycopg.Error, match="immutable-field mutation"):
+            with db.transaction():
                 db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET worker_id='worker-other' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
+
+
+
+def _dispatch_ledger(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute(f"SET ROLE {TEST_ROLE}")
+        return db
+
+    return PostgresValidationDispatchLedger(dsn, connect_factory=connect)
+
+
+def _signed_test_manifest(job: dict, attempt_id):
+    return {
+        "key_id": "test-scheduler-key",
+        "signature": "test-signature-not-used-by-storage-adapter",
+        "payload": {
+            "schema": "omnis-validation-manifest-v1",
+            "tenant_id": job["tenant_id"],
+            "job_id": job["job_id"],
+            "attempt_id": str(attempt_id),
+            "audience": "worker-ledger-test",
+            "nonce": "test-only-never-a-real-credential",
+            "proposal_sha256": job["proposal_sha256"],
+            "patch_sha256": job["patch_sha256"],
+        },
+    }
+
+
+def test_postgres_dispatch_adapter_persists_and_advances_attempt(validation_dsn):
+    job = _seed_job(validation_dsn, "dispatch-adapter-happy")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    prepared = ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    assert prepared["state"] == "prepared"
+    assert len(prepared["manifest_sha256"]) == 64
+
+    publishing = ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    assert publishing["state"] == "publishing"
+    published = ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id="broker-ack-001",
+    )
+    assert published["state"] == "published"
+    assert published["broker_message_id"] == "broker-ack-001"
+    running = ledger.mark_running(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    assert running["state"] == "running"
+    completed = ledger.complete(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), status="infrastructure_error",
+        failure_code="worker_host_lost",
+    )
+    assert completed["state"] == "infrastructure_error"
+
+
+def test_postgres_dispatch_adapter_never_republishes_attempt(validation_dsn):
+    from omnis.postgres_validation_dispatch import ValidationDispatchLedgerError
+
+    job = _seed_job(validation_dsn, "dispatch-adapter-no-replay")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    with pytest.raises(ValidationDispatchLedgerError, match="transition conflict"):
+        ledger.begin_publish(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+        )
+    abandoned = ledger.abandon(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), failure_code="broker_ack_unknown",
+    )
+    assert abandoned["state"] == "abandoned"
+    with pytest.raises(ValidationDispatchLedgerError):
+        ledger.mark_published(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            attempt_id=str(attempt_id), broker_message_id="late-ack",
+        )
+
+
+
+def test_dispatch_insert_rejects_patch_digest_mismatch(validation_dsn):
+    import psycopg
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    job = _seed_job(validation_dsn, "dispatch-wrong-patch")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    manifest = _signed_test_manifest(job, attempt_id)
+    manifest["payload"]["patch_sha256"] = "0" * 64
+    with pytest.raises(psycopg.Error, match="patch digest"):
+        ledger.prepare(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            job_id=job["job_id"], worker_id="worker-ledger-test",
+            signed_manifest=manifest,
+        )
+
+
+def test_dispatch_insert_rejects_job_after_human_decision(validation_dsn):
+    import psycopg
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    job = _seed_job(validation_dsn, "dispatch-decided-job")
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            """UPDATE omnis.tenant_engineering_job
+               SET status='approved', decided_by=%s, decided_at=now(),
+                   decision_note='Approved before validation dispatch'
+               WHERE tenant_id=%s AND job_id=%s""",
+            (job["actor_id"], job["tenant_id"], job["job_id"]),
+        )
+    ledger = _dispatch_ledger(validation_dsn)
+    with pytest.raises(psycopg.Error, match="requires the current proposed job digest"):
+        ledger.prepare(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            job_id=job["job_id"], worker_id="worker-ledger-test",
+            signed_manifest=_signed_test_manifest(job, uuid4()),
+        )
+
+
+
+def test_database_dispatch_guard_rejects_missing_manifest_identity(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn, "dispatch-missing-claim")
+    attempt_id = uuid4()
+    payload = {
+        "schema": "omnis-validation-manifest-v1",
+        "tenant_id": job["tenant_id"],
+        "job_id": job["job_id"],
+        "attempt_id": str(attempt_id),
+        "proposal_sha256": job["proposal_sha256"],
+        "patch_sha256": job["patch_sha256"],
+        "nonce": "test-only-never-a-real-secret",
+        # Deliberately omit audience: NULL must not pass the SQL guard.
+    }
+    envelope = {"key_id": "test-key", "signature": "test-signature", "payload": payload}
+    encoded = json.dumps(envelope, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        with pytest.raises(psycopg.Error, match="signed manifest identity"):
+            with db.transaction():
+                db.execute(
+                    """INSERT INTO omnis.tenant_validation_dispatch
+                       (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
+                       VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
+                    (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
+                )
+
+
+
+def test_scheduler_cannot_finalize_signed_validation_result_states(validation_dsn):
+    from omnis.postgres_validation_dispatch import ValidationDispatchLedgerError
+
+    job = _seed_job(validation_dsn, "dispatch-result-state-boundary")
+    ledger = _dispatch_ledger(validation_dsn)
+    attempt_id = uuid4()
+    ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id="broker-result-boundary",
+    )
+    ledger.mark_running(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)
+    )
+    for status in ("passed", "failed", "blocked"):
+        with pytest.raises(ValidationDispatchLedgerError, match="signed evidence collector"):
+            ledger.complete(
+                tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+                attempt_id=str(attempt_id), status=status,
+            )
+    with pytest.raises(ValidationDispatchLedgerError, match="failure code"):
+        ledger.complete(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            attempt_id=str(attempt_id), status="infrastructure_error",
+        )
+
+
+
+def test_database_role_boundary_blocks_scheduler_result_and_allows_collector(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn, "dispatch-role-boundary")
+    attempt_id = uuid4()
+    manifest = _signed_test_manifest(job, attempt_id)
+    encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SET ROLE omnis_validation_scheduler")
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            """INSERT INTO omnis.tenant_validation_dispatch
+               (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
+               VALUES (%s, %s, %s, 'worker-ledger-test', %s, %s::jsonb)""",
+            (job["tenant_id"], job["job_id"], str(attempt_id), digest, encoded),
+        )
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='publishing', publishing_at=now()
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='published', published_at=now(), broker_message_id='role-boundary-ack'
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='running', started_at=now()
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        with pytest.raises(psycopg.Error, match="scheduler role cannot commit"):
+            with db.transaction():
+                db.execute(
+                    """UPDATE omnis.tenant_validation_dispatch
+                       SET state='passed', completed_at=now()
+                       WHERE tenant_id=%s AND attempt_id=%s""",
+                    (job["tenant_id"], str(attempt_id)),
+                )
+        db.commit()
+
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SET ROLE omnis_validation_collector")
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch
+               SET state='passed', completed_at=now()
+               WHERE tenant_id=%s AND attempt_id=%s AND state='running'""",
+            (job["tenant_id"], str(attempt_id)),
+        )
+        state = db.execute(
+            "SELECT state FROM omnis.tenant_validation_dispatch WHERE tenant_id=%s AND attempt_id=%s",
+            (job["tenant_id"], str(attempt_id)),
+        ).fetchone()[0]
+        assert state == "passed"
