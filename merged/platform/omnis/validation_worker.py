@@ -212,6 +212,8 @@ class DockerValidationRunner:
             "--cap-drop", "ALL",
             "--security-opt", "no-new-privileges:true",
             "--pids-limit", str(self.limits.pids),
+            "--ulimit", "core=0",
+            "--ulimit", "nofile=1024:1024",
             "--memory", self.limits.memory,
             "--cpus", self.limits.cpus,
             "--user", f"{os.getuid()}:{os.getgid()}",
