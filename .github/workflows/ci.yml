@@ -65,7 +65,7 @@ jobs:
               if kind in {"node", "expo", "pnpm"} and (directory / "package.json").is_file():
                   package = json.loads((directory / "package.json").read_text(encoding="utf-8"))
                   node_engine = package.get("engines", {}).get("node", "")
-                  match = re.search(r"(?:>=|\\^|~)?\\s*(\\d+)", node_engine)
+                  match = re.search(r"(?:>=|\^|~)?\s*(\d+)", node_engine)
                   node_version = match.group(1) if match else "20"
                   selected.append({
                       "path": item["path"],
@@ -143,14 +143,14 @@ jobs:
                   else:
                       print(f"ANDROID INPUTS OK; compile deferred (no checked-in Gradle wrapper): {item['path']}")
           PY
-          while IFS=$'\\t' read -r path kind dir; do
+          while IFS=$'\t' read -r path kind dir; do
             if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
               (cd "$dir" && ./gradlew test)
             fi
           done < <(python - <<'PY'
           import json
           for p in json.load(open("projects.json", encoding="utf-8"))["projects"]:
-              print(p["path"], p["kind"], p.get("dir", p["path"]), sep="\\t")
+              print(p["path"], p["kind"], p.get("dir", p["path"]), sep="\t")
           PY
           )
 
