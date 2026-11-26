@@ -7,6 +7,7 @@ applies the platform migrations and uses a non-superuser, non-BYPASSRLS role.
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -792,3 +793,38 @@ def test_validation_nonce_is_tenant_scoped_atomic_and_one_time(assistant_rls_dsn
             "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
             (tenant_a, expired_attempt, audience, expired_nonce),
         ).fetchone()[0] is False
+
+
+def test_validation_nonce_concurrent_replay_has_one_winner(assistant_rls_dsn):
+    import hashlib
+
+    marker = uuid4().hex
+    tenant_id, actor_id, *_ = _seed_two_tenants(assistant_rls_dsn, marker)
+    attempt_id = str(uuid4())
+    audience = "omnis-validation-collector"
+    nonce_digest = hashlib.sha256(uuid4().hex.encode("ascii")).hexdigest()
+
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_id,))
+        db.execute(
+            """INSERT INTO omnis.tenant_validation_nonce
+               (nonce_sha256, tenant_id, attempt_id, audience, expires_at)
+               VALUES (%s, %s, %s, %s, now() + interval '5 minutes')""",
+            (nonce_digest, tenant_id, attempt_id, audience),
+        )
+
+    def consume(_):
+        with _runtime_connection(assistant_rls_dsn) as db:
+            db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+            db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_id,))
+            return db.execute(
+                "SELECT omnis.consume_tenant_validation_nonce(%s, %s, %s, %s)",
+                (tenant_id, attempt_id, audience, nonce_digest),
+            ).fetchone()[0]
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(consume, range(8)))
+
+    assert outcomes.count(True) == 1
+    assert outcomes.count(False) == 7
