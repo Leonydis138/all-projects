@@ -21,7 +21,6 @@ def prepared_dispatch():
         "worker_id": "worker-vm-17",
         "manifest_sha256": "a" * 64,
         "state": "prepared",
-        # These fields must never cross the queue boundary.
         "signed_manifest": {"payload": {"nonce": "must-not-leak"}},
         "patch": "secret patch content",
         "command": "sh -c unsafe",
@@ -29,9 +28,9 @@ def prepared_dispatch():
 
 
 class FakeLedger:
-    def __init__(self, dispatch=None):
+    def __init__(self, dispatch):
         self.events = []
-        self.dispatch = dispatch or {}
+        self.dispatch = dispatch
         self.fail_mark_published = False
         self.fail_abandon = False
 
@@ -66,8 +65,8 @@ class FakeQueue:
 
 
 def test_publisher_sends_only_opaque_dispatch_metadata_and_persists_ack():
-    dispatch = prepared_dispatch()\n    ledger, queue = FakeLedger(dispatch), FakeQueue()
     dispatch = prepared_dispatch()
+    ledger, queue = FakeLedger(dispatch), FakeQueue()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     result = publisher.publish_prepared(
@@ -95,9 +94,9 @@ def test_publisher_sends_only_opaque_dispatch_metadata_and_persists_ack():
 
 
 def test_broker_exception_abandons_attempt_and_never_retries():
-    ledger = FakeLedger()
-    queue = FakeQueue(error=TimeoutError("broker timed out after request"))
     dispatch = prepared_dispatch()
+    ledger = FakeLedger(dispatch)
+    queue = FakeQueue(error=TimeoutError("broker timed out after request"))
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValidationDispatchPublishError, match="must not be retried") as caught:
@@ -114,8 +113,9 @@ def test_broker_exception_abandons_attempt_and_never_retries():
 
 
 def test_invalid_broker_ack_is_treated_as_uncertain_and_abandoned():
-    dispatch = prepared_dispatch()\n    ledger, queue = FakeLedger(dispatch), FakeQueue(message_id=" " * 3)
     dispatch = prepared_dispatch()
+    ledger = FakeLedger(dispatch)
+    queue = FakeQueue(message_id=" " * 3)
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValidationDispatchPublishError, match="must not be retried"):
@@ -130,9 +130,9 @@ def test_invalid_broker_ack_is_treated_as_uncertain_and_abandoned():
 
 
 def test_failed_ack_persistence_never_causes_a_second_publish():
-    ledger, queue = FakeLedger(), FakeQueue()
-    ledger.fail_mark_published = True
     dispatch = prepared_dispatch()
+    ledger, queue = FakeLedger(dispatch), FakeQueue()
+    ledger.fail_mark_published = True
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValidationDispatchPublishError, match="do not republish"):
@@ -149,9 +149,10 @@ def test_failed_ack_persistence_never_causes_a_second_publish():
 
 
 def test_abandonment_failure_reports_operator_reconciliation_required():
-    dispatch = prepared_dispatch()\n    ledger, queue = FakeLedger(dispatch), FakeQueue(error=TimeoutError("unknown broker outcome"))
-    ledger.fail_abandon = True
     dispatch = prepared_dispatch()
+    ledger = FakeLedger(dispatch)
+    queue = FakeQueue(error=TimeoutError("unknown broker outcome"))
+    ledger.fail_abandon = True
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValidationDispatchPublishError, match="operator reconciliation") as caught:
@@ -172,8 +173,8 @@ def test_abandonment_failure_reports_operator_reconciliation_required():
     {"worker_id": "../worker"},
 ])
 def test_publisher_rejects_invalid_prepared_metadata_before_side_effect(mutation):
-    ledger, queue = FakeLedger(), FakeQueue()
     dispatch = {**prepared_dispatch(), **mutation}
+    ledger, queue = FakeLedger(dispatch), FakeQueue()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValueError):
@@ -188,8 +189,8 @@ def test_publisher_rejects_invalid_prepared_metadata_before_side_effect(mutation
 
 
 def test_publisher_rejects_tenant_scope_mismatch_before_side_effect():
-    ledger, queue = FakeLedger(), FakeQueue()
     dispatch = prepared_dispatch()
+    ledger, queue = FakeLedger(dispatch), FakeQueue()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValueError, match="tenant"):
@@ -203,10 +204,10 @@ def test_publisher_rejects_tenant_scope_mismatch_before_side_effect():
     assert queue.calls == []
 
 
-
 def test_publisher_rejects_caller_metadata_that_differs_from_persisted_row():
     dispatch = prepared_dispatch()
-    ledger, queue = FakeLedger({**dispatch, "worker_id": "different-worker"}), FakeQueue()
+    persisted = {**dispatch, "worker_id": "different-worker"}
+    ledger, queue = FakeLedger(persisted), FakeQueue()
     publisher = ValidationDispatchPublisher(ledger=ledger, queue=queue)
 
     with pytest.raises(ValidationDispatchPublishError, match="persisted dispatch metadata"):
