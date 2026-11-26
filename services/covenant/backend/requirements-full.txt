@@ -73,7 +73,7 @@ catboost==1.2.2
 # Deep Learning
 tensorflow==2.15.0
 jax==0.4.23
-flax==0.8.0
+flax==0.12.8
 
 # Explainability & Fairness
 shap==0.44.1
