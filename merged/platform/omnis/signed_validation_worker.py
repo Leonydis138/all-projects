@@ -17,7 +17,7 @@ from .validation_protocol import (
     canonical_json,
     sha256_hex,
     sign_document,
-    verify_manifest,
+    verify_manifest_signature,
 )
 from .validation_worker import DockerValidationRunner, ValidationPolicy, ValidationWorkerError
 
@@ -45,16 +45,13 @@ class SignedValidationWorker:
         trusted_scheduler_keys: Mapping[str, bytes],
         expected_audience: str,
         allowed_profiles: Mapping[str, Mapping[str, str]],
-        consume_nonce: Callable[[str, datetime], bool],
     ) -> None:
         if not isinstance(worker_id, str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", worker_id
         ):
             raise ValueError("worker_id is invalid")
-        if not isinstance(expected_audience, str) or not expected_audience.strip():
-            raise ValueError("expected_audience is required")
-        if not callable(consume_nonce):
-            raise ValueError("a durable nonce-consumption callback is required")
+        if not isinstance(expected_audience, str) or expected_audience != worker_id:
+            raise ValueError("expected_audience must equal this worker unique identity")
         if not isinstance(trusted_scheduler_keys, Mapping) or not trusted_scheduler_keys:
             raise ValueError("trusted scheduler keys are required")
         if not isinstance(allowed_profiles, Mapping) or not allowed_profiles:
@@ -65,7 +62,6 @@ class SignedValidationWorker:
         self.trusted_scheduler_keys = trusted_scheduler_keys
         self.expected_audience = expected_audience
         self.allowed_profiles = allowed_profiles
-        self.consume_nonce = consume_nonce
 
     def execute(
         self,
@@ -77,12 +73,11 @@ class SignedValidationWorker:
     ) -> dict[str, Any]:
         """Consume the one-time capability, run, bind digests, and sign the result."""
         try:
-            manifest = verify_manifest(
+            manifest = verify_manifest_signature(
                 manifest_document,
                 self.trusted_scheduler_keys,
                 expected_audience=self.expected_audience,
                 allowed_profiles=self.allowed_profiles,
-                consume_nonce=self.consume_nonce,
             )
         except ValidationProtocolError as exc:
             raise SignedValidationWorkerError("scheduler manifest verification failed") from exc
