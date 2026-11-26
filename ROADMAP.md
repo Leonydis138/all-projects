@@ -74,7 +74,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
 
-## 5. Operator experience and governed automation
+## 6. Operator experience and governed automation
 
 **Objective:** make OMNIS a usable control plane rather than API-only infrastructure.
 
@@ -90,7 +90,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 
 
-## 6. Native mobile application and independent CI
+## 7. Native mobile application and independent CI
 
 - [x] Replace the Synapse OS demonstration lock screen and fabricated dashboard values with a real OMNIS Android client.
 - [x] Authenticate through tenant-scoped credentials; encrypt credentials with Android Keystore and disable application backup.
@@ -101,7 +101,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
 
 
-## 7. Governed engineering job ledger
+## 8. Governed engineering job ledger
 
 **Objective:** establish a durable, tenant-isolated review boundary before any autonomous code execution is introduced.
 
