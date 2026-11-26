@@ -244,7 +244,6 @@ class DockerValidationRunner:
         started_clock = time.monotonic()
         status = "failed"
         exit_code: int | None = None
-        output = ""
         timed_out = False
         output_limited = False
         container_name = "omnis-validation-" + uuid4().hex
@@ -372,6 +371,8 @@ class DockerValidationRunner:
             "duration_ms": round((time.monotonic() - started_clock) * 1000),
             "stdout": stdout,
             "stderr": stderr,
+            "stdout_sha256": hashlib.sha256(bytes(collected["stdout"])).hexdigest(),
+            "stderr_sha256": hashlib.sha256(bytes(collected["stderr"])).hexdigest(),
         }
         # Return evidence only. Persistence and PostgreSQL JSONB digesting are
         # intentionally separate responsibilities and are not implied here.
