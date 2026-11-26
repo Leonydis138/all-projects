@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** protocol primitives, a constrained Docker runner, signed worker handoff, PostgreSQL dispatch ledger, scheduler/collector database authority controls, and a provider-neutral opaque queue publisher are implemented. A provider-specific durable broker adapter, production scheduler service, immutable repository-intake service, remote worker manifest/result transport, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
+**Status:** protocol primitives, a constrained Docker runner, signed worker handoff, PostgreSQL dispatch ledger, scheduler/collector database authority controls, and a provider-neutral opaque queue publisher, and provider-neutral authenticated dispatch-claim service are implemented. A provider-specific durable broker adapter, production scheduler service, immutable repository-intake service, remote worker manifest/result transport, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -244,3 +244,14 @@ The message schema is `omnis-validation-dispatch-v1` and contains only `tenant_i
 The publisher commits `prepared → publishing` before broker I/O. It marks the attempt `published` only after receiving a stable acknowledgement. A timeout, malformed acknowledgement, or failure to persist the acknowledgement is treated as uncertain delivery: the attempt is abandoned where possible and must never be republished. If abandonment cannot be persisted, the row remains in `publishing` for operator reconciliation; do not retry it. This intentionally favors at-most-once dispatch over silent duplicate execution.
 
 The current publisher is not a production broker integration. No Redis, SQS, RabbitMQ, or cloud queue SDK is bundled or selected by this core contract. A production adapter must document its durability/ack semantics, enforce the idempotency key, use TLS and workload identity, bound message size and retries, and expose a stable message ID. It must not add payload fields outside the allowlisted schema.
+
+
+## Opaque dispatch claim and manifest retrieval
+
+`ValidationDispatchClaimService` accepts the exact opaque queue envelope and an independently authenticated worker identity supplied by a trusted transport adapter. It rejects a worker whose authenticated identity does not equal the message's worker audience, and it does not accept a manifest or execution instructions from the queue.
+
+`PostgresValidationDispatchLedger.claim_for_worker` performs one atomic `published → running` update constrained by tenant, job, attempt, worker identity, and manifest digest. The same statement returns the persisted signed manifest. Before the transaction commits, the adapter recomputes the canonical manifest digest and checks every identity field against the dispatch row and queue envelope; any mismatch raises and rolls the state transition back. A duplicate delivery cannot claim a row already in `running` state.
+
+The control-plane principal is configured server-side. The worker does not receive a PostgreSQL DSN or database principal. The `authenticated_worker_id` argument is a trust boundary: a future HTTP/gRPC adapter MUST derive it from verified workload credentials (for example, a per-worker mTLS certificate mapped to a provisioned worker identity), MUST NOT copy it from a request body or queue field, and MUST authenticate before calling this service.
+
+**Transport limitation:** this change provides the claim/retrieval core and its service contract only. It does not implement an HTTP/gRPC endpoint, mTLS certificate issuance/rotation, worker registry, provider-specific queue consumer, or remote result transport. Until those adapters exist and are tested, this is not a remotely reachable worker-control plane and must not be described as production worker connectivity.
