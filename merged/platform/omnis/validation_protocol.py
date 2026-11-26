@@ -336,13 +336,23 @@ def validate_result(payload: dict[str, Any]) -> dict[str, Any]:
 def verify_result(document: dict[str, Any], trusted_worker_keys: Mapping[str, bytes],
                   *, manifest_document: dict[str, Any],
                   trusted_scheduler_keys: Mapping[str, bytes],
-                  trusted_worker_ids: Mapping[str, str]) -> dict[str, Any]:
+                  trusted_worker_ids: Mapping[str, str],
+                  expected_audience: str,
+                  allowed_profiles: Mapping[str, Mapping[str, str]]) -> dict[str, Any]:
     """Verify both signatures and bind the worker result to the exact scheduler manifest."""
     manifest_payload = verify_document(
         manifest_document, trusted_scheduler_keys,
         expected_purpose="omnis-validation-manifest",
     )
     validate_manifest(manifest_payload)
+    if manifest_payload["audience"] != expected_audience:
+        raise ValidationProtocolError("manifest audience does not match the evidence collector")
+    profile = allowed_profiles.get(manifest_payload["profile_id"]) if isinstance(allowed_profiles, Mapping) else None
+    if not isinstance(profile, Mapping) or any(
+        profile.get(field) != manifest_payload[field]
+        for field in ("profile_version", "image_digest", "command_sha256")
+    ):
+        raise ValidationProtocolError("manifest execution profile is not in the collector allowlist")
     result = verify_document(
         document, trusted_worker_keys, expected_purpose="omnis-validation-result"
     )
