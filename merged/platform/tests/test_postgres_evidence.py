@@ -200,6 +200,7 @@ def test_postgres_verification_detects_denormalized_column_mismatch(postgres_dsn
     import hashlib
     import json
     import psycopg
+    from psycopg.rows import dict_row
     from datetime import datetime
     from omnis.evidence import _canonical, _validate
     from omnis.postgres_evidence import PostgresEvidenceLedger
@@ -221,11 +222,11 @@ def test_postgres_verification_detects_denormalized_column_mismatch(postgres_dsn
         def __getattr__(self, name):
             return getattr(self.connection, name)
 
-    with psycopg.connect(postgres_dsn) as db:
+    with psycopg.connect(postgres_dsn, row_factory=dict_row) as db:
         previous = db.execute(
             "SELECT record_hash FROM omnis.evidence ORDER BY sequence DESC LIMIT 1"
         ).fetchone()
-        previous_hash = previous[0] if previous else "0" * 64
+        previous_hash = previous["record_hash"] if previous else "0" * 64
         digest = hashlib.sha256(_canonical({"record": clean, "previous_hash": previous_hash})).hexdigest()
         db.execute(
             """INSERT INTO omnis.evidence
@@ -306,7 +307,7 @@ def _create_tenant_owner(dsn: str, marker: str) -> tuple[str, str]:
         db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (str(tenant),))
         db.execute(
             "INSERT INTO omnis.tenant (tenant_id, slug, display_name) VALUES (%s, %s, %s)",
-            (tenant, "t-" + marker[:40], "Tenant " + marker[:20]),
+            (tenant, "t-" + marker.lower().replace("_", "-")[:40], "Tenant " + marker[:20]),
         )
         principal = db.execute(
             "INSERT INTO omnis.principal (email, display_name) VALUES (%s, %s) RETURNING principal_id",
@@ -453,7 +454,7 @@ def test_tenant_admin_member_lifecycle_and_credential_revocation(postgres_dsn):
     )
 
     admin_member = admin.add_member(
-        tenant, "admin-" + marker + "@example.test", "Tenant Admin", "admin", owner, "owner", audit
+        tenant, "tenant-admin-" + marker + "@example.test", "Tenant Admin", "admin", owner, "owner", audit
     )
     owner_credential = admin.issue_credential(
         tenant, owner, "owner-credential", 30, owner, "owner", audit
