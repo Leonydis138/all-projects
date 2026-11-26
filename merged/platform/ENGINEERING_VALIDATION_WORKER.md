@@ -230,3 +230,6 @@ The scheduler and collector require separate narrowly scoped database roles. The
 
 
 Migration 024 also protects the dispatch insert itself: the database checks the signed envelope's tenant/job/attempt/worker binding, the current proposal digest, the exact proposed patch digest, and that the engineering job is still `proposed`, while holding a parent-row share lock against a concurrent human decision. This is a database guard in addition to the scheduler's allowlists and cryptographic signature verification; it does not make PostgreSQL a signature verifier.
+
+
+The scheduler adapter's `complete` method is restricted to operational terminal states (`cancelled`, `timed_out`, and `infrastructure_error`) and requires a bounded failure code. It cannot mark an attempt `passed`, `failed`, or `blocked`; those validation-result states are reserved for the signed evidence collector, which verifies the worker envelope and commits the result with the evidence/audit transaction. This is an application-layer boundary; production database grants and role separation must continue to prevent the scheduler role from bypassing the adapter with arbitrary SQL.
