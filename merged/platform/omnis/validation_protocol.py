@@ -225,7 +225,8 @@ def validate_manifest(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def verify_manifest(document: dict[str, Any], trusted_scheduler_keys: Mapping[str, bytes],
-                    *, expected_audience: str, consume_nonce: Callable[[str, datetime], bool],
+                    *, expected_audience: str, allowed_profiles: Mapping[str, Mapping[str, str]],
+                    consume_nonce: Callable[[str, datetime], bool],
                     now: datetime | None = None) -> dict[str, Any]:
     """Verify a scheduler manifest and atomically consume its one-time nonce.
 
@@ -237,6 +238,14 @@ def verify_manifest(document: dict[str, Any], trusted_scheduler_keys: Mapping[st
         document, trusted_scheduler_keys, expected_purpose="omnis-validation-manifest"
     )
     validate_manifest(payload)
+    if not isinstance(allowed_profiles, Mapping):
+        raise ValidationProtocolError("server-owned execution profile registry is required")
+    profile = allowed_profiles.get(payload["profile_id"])
+    if not isinstance(profile, Mapping) or any(
+        profile.get(field) != payload[field]
+        for field in ("profile_version", "image_digest", "command_sha256")
+    ):
+        raise ValidationProtocolError("manifest execution profile is not in the worker allowlist")
     if not isinstance(expected_audience, str) or payload["audience"] != expected_audience:
         raise ValidationProtocolError("manifest audience does not match this worker")
     current = now or datetime.now(timezone.utc)
