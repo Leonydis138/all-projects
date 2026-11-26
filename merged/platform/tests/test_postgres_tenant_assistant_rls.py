@@ -183,8 +183,8 @@ def test_assistant_storage_adapters_cannot_read_another_tenants_conversation(ass
 
     # Even an explicit predicate naming tenant B cannot bypass tenant A's RLS context.
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_a,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
         assert db.execute(
             "SELECT conversation_id FROM omnis.tenant_assistant_conversation "
             "WHERE tenant_id = %s AND conversation_id = %s",
@@ -217,16 +217,16 @@ def test_assistant_rls_requires_active_membership_and_matching_tenant_context(as
         )
 
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (suspended_actor,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (suspended_actor,))
         assert db.execute(
             "SELECT conversation_id FROM omnis.tenant_assistant_conversation WHERE tenant_id = %s",
             (tenant_a,),
         ).fetchall() == []
 
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (str(uuid4()),))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_a,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (str(uuid4()),))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
         assert db.execute(
             "SELECT conversation_id FROM omnis.tenant_assistant_conversation "
             "WHERE tenant_id = %s AND conversation_id = %s",
@@ -318,8 +318,8 @@ def test_tenant_audit_inserts_require_matching_active_actor_and_tenant(assistant
 
     # A caller cannot forge another active member as the event actor.
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_a,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
         with pytest.raises(psycopg.Error):
             db.execute(
                 """INSERT INTO omnis.tenant_audit_event
@@ -349,8 +349,8 @@ def test_tenant_audit_inserts_require_matching_active_actor_and_tenant(assistant
 
 def _attempt_tenant_evidence_insert(dsn, tenant_id, principal_id, submitted_by):
     with _runtime_connection(dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_id,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (principal_id,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (principal_id,))
         db.execute(
             """INSERT INTO omnis.tenant_evidence
                (tenant_id, source_uri, content_sha256, acquired_at, acquisition_method,
@@ -363,8 +363,8 @@ def _attempt_tenant_evidence_insert(dsn, tenant_id, principal_id, submitted_by):
 
 def _attempt_tenant_rule_insert(dsn, tenant_id, principal_id, updated_by):
     with _runtime_connection(dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_id,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (principal_id,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (principal_id,))
         row = db.execute(
             """INSERT INTO omnis.tenant_decision_rule
                (tenant_id, name, field, comparison, value, action, priority, created_by, updated_by)
@@ -380,8 +380,8 @@ def _attempt_tenant_rule_delete(dsn, tenant_id, principal_id, rule_id):
 
     # The restricted role must not delete a row outside its active membership.
     with _runtime_connection(dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_id,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (principal_id,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_id,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (principal_id,))
         db.execute(
             "DELETE FROM omnis.tenant_decision_rule WHERE tenant_id = %s AND rule_id = %s",
             (tenant_id, rule_id),
@@ -486,8 +486,8 @@ def test_assistant_usage_and_credentials_fail_closed_on_lifecycle(assistant_rls_
                     tenant_a, disabled_actor, "c"*64))
 
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_a,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
         visible_conversations = db.execute(
             "SELECT conversation_id FROM omnis.tenant_assistant_conversation WHERE tenant_id = %s",
             (tenant_a,),
@@ -509,8 +509,8 @@ def test_assistant_usage_and_credentials_fail_closed_on_lifecycle(assistant_rls_
         assert len(revoked) == 1
 
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (str(disabled_actor),))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (str(disabled_actor),))
         assert db.execute("SELECT conversation_id FROM omnis.tenant_assistant_conversation WHERE tenant_id = %s",
                           (tenant_a,)).fetchall() == []
         assert db.execute("SELECT monthly_request_limit FROM omnis.tenant_usage_policy WHERE tenant_id = %s",
@@ -527,7 +527,7 @@ def test_assistant_usage_and_credentials_fail_closed_on_lifecycle(assistant_rls_
                        (tenant_a, actor_a))
 
     with _runtime_connection(assistant_rls_dsn) as db:
-        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (suspended_tenant,))
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (suspended_tenant_actor,))
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (suspended_tenant,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (suspended_tenant_actor,))
         assert db.execute("SELECT conversation_id FROM omnis.tenant_assistant_conversation WHERE tenant_id = %s",
                           (suspended_tenant,)).fetchall() == []
