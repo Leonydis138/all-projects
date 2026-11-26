@@ -251,4 +251,3 @@ newrelic==9.5.0
 # Additional Security
 oauthlib==4.0.1
 pynacl==1.6.2
-secrets==1.0.2
