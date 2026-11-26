@@ -1104,4 +1104,5 @@ for _name, _rel in config.STATIC_SITES.items():
 
 @app.get("/", include_in_schema=False)
 def console() -> FileResponse:
+    """Serve the responsive OMNIS operator control plane."""
     return FileResponse(STATIC / "console.html")
