@@ -186,3 +186,27 @@ def test_run_rejects_signed_snapshot_digest_mismatch_before_docker(monkeypatch, 
             expected_patch_sha256=__import__("hashlib").sha256(patch.encode()).hexdigest(),
             expected_source_tree_sha256="0" * 64,
         )
+
+
+def test_snapshot_rejects_special_files_without_opening_them(tmp_path):
+    import os
+
+    source = tmp_path / "source"
+    target = tmp_path / "snapshot"
+    source.mkdir()
+    os.mkfifo(source / "worker-pipe")
+    with pytest.raises(ValidationWorkerError, match="regular files"):
+        DockerValidationRunner._copy_snapshot(source, target, 1024)
+
+
+def test_snapshot_rejects_hardlinked_files(tmp_path):
+    import os
+
+    source = tmp_path / "source"
+    target = tmp_path / "snapshot"
+    source.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not an isolated copy", encoding="utf-8")
+    os.link(outside, source / "linked.txt")
+    with pytest.raises(ValidationWorkerError, match="hard-linked"):
+        DockerValidationRunner._copy_snapshot(source, target, 1024)
