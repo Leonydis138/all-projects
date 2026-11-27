@@ -138,7 +138,7 @@ class GitHubArchiveProvider:
             if exc.code != 302:
                 raise RepositoryIntakeError(f"GitHub archive request failed (HTTP {exc.code})") from exc
             location = exc.headers.get("Location")
-            self._validate_codeload_redirect(repository, location)
+            self._validate_codeload_redirect(repository, commit_sha, location)
             # Never forward the GitHub installation token to codeload.
             request = Request(location, headers={
                 "Accept": "application/vnd.github+json",
@@ -159,7 +159,7 @@ class GitHubArchiveProvider:
         return data
 
     @staticmethod
-    def _validate_codeload_redirect(repository: str, location: str | None) -> None:
+    def _validate_codeload_redirect(repository: str, commit_sha: str, location: str | None) -> None:
         if not isinstance(location, str) or not location:
             raise RepositoryIntakeError("GitHub archive redirect is missing")
         parsed = urlsplit(location)
@@ -173,6 +173,7 @@ class GitHubArchiveProvider:
             or parsed.query
             or parsed.fragment
             or not parsed.path.startswith(f"/{owner}/{name}/")
+            or not parsed.path.endswith("/" + commit_sha)
         ):
             raise RepositoryIntakeError("GitHub archive redirect target is not trusted")
 
@@ -214,7 +215,7 @@ class ValidationRepositorySnapshotIntake:
             getattr(provider, "download_archive", None)
         ):
             raise RepositoryIntakeError("trusted repository archive provider is required")
-        if not isinstance(allowed_repositories, set) or not allowed_repositories:
+        if not isinstance(allowed_repositories, (set, frozenset)) or not allowed_repositories:
             raise RepositoryIntakeError("server-owned repository allowlist is required")
         if any(not isinstance(repo, str) or not _REPOSITORY.fullmatch(repo) for repo in allowed_repositories):
             raise RepositoryIntakeError("repository allowlist contains an invalid entry")
