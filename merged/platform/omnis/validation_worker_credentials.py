@@ -29,6 +29,8 @@ from .validation_protocol import (
 
 WORKER_CREDENTIAL_PURPOSE = "omnis-validation-worker-credential"
 WORKER_CREDENTIAL_AUDIENCE = "omnis-validation-dispatch-claim"
+WORKER_RESULT_CREDENTIAL_AUDIENCE = "omnis-validation-result-submit"
+_WORKER_CREDENTIAL_AUDIENCES = {WORKER_CREDENTIAL_AUDIENCE, WORKER_RESULT_CREDENTIAL_AUDIENCE}
 _MAX_CREDENTIAL_LIFETIME_SECONDS = 300
 _MAX_CLAIM_BODY_BYTES = 4096
 _CLOCK_SKEW_SECONDS = 30
@@ -53,12 +55,15 @@ def _parse_time(value: Any, field: str) -> datetime:
 
 def issue_worker_credential(*, worker_id: str, private_key: Any,
                             lifetime_seconds: int = 120,
+                            audience: str = WORKER_CREDENTIAL_AUDIENCE,
                             now: datetime | None = None) -> str:
     """Issue a compact signed bearer credential for a provisioned worker."""
     if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
         raise WorkerCredentialError("worker_id is invalid")
     if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 1 <= lifetime_seconds <= _MAX_CREDENTIAL_LIFETIME_SECONDS:
         raise WorkerCredentialError("credential lifetime must be between 1 and 300 seconds")
+    if audience not in _WORKER_CREDENTIAL_AUDIENCES:
+        raise WorkerCredentialError("credential audience is not supported")
     issued = now or datetime.now(timezone.utc)
     if issued.tzinfo is None or issued.utcoffset() is None:
         raise WorkerCredentialError("credential issue time must be timezone-aware")
@@ -66,7 +71,7 @@ def issue_worker_credential(*, worker_id: str, private_key: Any,
     payload = {
         "schema": "omnis-validation-worker-credential-v1",
         "worker_id": worker_id,
-        "audience": WORKER_CREDENTIAL_AUDIENCE,
+        "audience": audience,
         "token_id": str(uuid4()),
         "issued_at": issued.isoformat(),
         "expires_at": (issued + timedelta(seconds=lifetime_seconds)).isoformat(),
@@ -91,7 +96,7 @@ class WorkerCredentialVerifier:
             raise ValueError("trusted worker public keys are required")
         if not isinstance(trusted_worker_ids, Mapping) or not trusted_worker_ids:
             raise ValueError("trusted key-id-to-worker mapping is required")
-        if audience != WORKER_CREDENTIAL_AUDIENCE:
+        if audience not in _WORKER_CREDENTIAL_AUDIENCES:
             raise ValueError("worker credential audience is fixed by protocol")
         if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or not 0 <= clock_skew_seconds <= 120:
             raise ValueError("clock skew allowance is outside policy")

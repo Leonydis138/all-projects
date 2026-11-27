@@ -38,7 +38,7 @@ from .source_fetch import (
     acquire_and_attest,
     public_key_document,
 )
-from .validation_worker_runtime import build_worker_claim_router_from_env
+from .validation_worker_runtime import build_worker_claim_router_from_env, build_worker_result_router_from_env
 
 
 sources.wire()
@@ -61,6 +61,9 @@ tenant_engineering_jobs = EngineeringJobStore(config.DATABASE_URL) if config.DAT
 _worker_claim_router = build_worker_claim_router_from_env()
 if _worker_claim_router is not None:
     app.include_router(_worker_claim_router, prefix="/v1")
+_worker_result_router = build_worker_result_router_from_env()
+if _worker_result_router is not None:
+    app.include_router(_worker_result_router, prefix="/v1")
 
 STATIC = Path(__file__).parent / "static"
 _HEALTH_CACHE_TTL_SECONDS = 2.0
