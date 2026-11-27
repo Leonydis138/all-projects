@@ -136,6 +136,7 @@ def test_receive_leases_only_published_dispatches_with_skip_locked():
     assert "FOR UPDATE OF q SKIP LOCKED" in sql
     assert "d.state='published'" in sql
     assert "d.manifest_sha256=q.manifest_sha256" in sql
+    assert "d.job_id=q.job_id" in sql
 
 
 def test_receive_rejects_invalid_limits_without_database_access():
