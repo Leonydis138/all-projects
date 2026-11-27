@@ -7,7 +7,7 @@ Full history of every original repo is preserved.
 
 | Area | What lives here |
 |---|---|
-| `apps/web` | React/TS web apps: Vantage-ARS, OmniGPT, Quantum Flow OS, Neural Sovereign, Project Genesis, CodeEvolveAI, Site Mirror Studio, SA Threads, SAT portal |
+| `apps/web` | React/TS web apps: Vantage-ARS, OmniGPT, Quantum Flow OS, Neural Sovereign, Project Genesis, CodeEvolveAI, TITAN Ω, Site Mirror Studio, SA Threads, SAT portal |
 | `apps/sites` | Static sites: portfolio, Jacobs Bay |
 | `apps/mobile` | Android (Kotlin) and React Native/Expo apps |
 | `services` | Python services: COVENANT (3 repos merged into one tested package), AEON engine, autonomous agent, Codegenie, Streamlit apps |
