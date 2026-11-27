@@ -255,3 +255,12 @@ The current publisher is not a production broker integration. No Redis, SQS, Rab
 The control-plane principal is configured server-side. The worker does not receive a PostgreSQL DSN or database principal. The `authenticated_worker_id` argument is a trust boundary: a future HTTP/gRPC adapter MUST derive it from verified workload credentials (for example, a per-worker mTLS certificate mapped to a provisioned worker identity), MUST NOT copy it from a request body or queue field, and MUST authenticate before calling this service.
 
 **Transport limitation:** this change provides the claim/retrieval core and its service contract only. It does not implement an HTTP/gRPC endpoint, mTLS certificate issuance/rotation, worker registry, provider-specific queue consumer, or remote result transport. Until those adapters exist and are tested, this is not a remotely reachable worker-control plane and must not be described as production worker connectivity.
+
+
+## Authenticated worker credential transport
+
+`validation_worker_credentials.py` defines short-lived Ed25519-signed worker bearer credentials and a FastAPI router factory for `POST /internal/validation/dispatch/claim`. Credentials are limited to five minutes, carry a fixed claim-endpoint audience, a canonical token UUID, issue/expiry timestamps, and a provisioned worker identity. Verification requires both an out-of-band trusted public-key ring and an explicit signing-key-ID-to-worker-ID mapping; a valid signature from a key provisioned for a different worker is rejected. The endpoint authenticates the bearer credential before parsing or claiming the queue envelope and returns generic errors rather than database details.
+
+The router factory is deliberately dependency-injected. The host API must include it with a configured `ValidationDispatchClaimService` and `WorkerCredentialVerifier`, provision signing keys and worker mappings out of band, and expose it only over HTTPS. The queue payload remains opaque; its worker ID is only a consistency check against the independently authenticated credential. The existing atomic ledger claim remains the single-use gate.
+
+**Integration status:** the credential protocol and FastAPI router factory are implemented, but the router is not yet mounted into the production OMNIS app. Credential issuance/provisioning, rotation/revocation operations, HTTPS ingress configuration, rate limiting, and an end-to-end remote worker test remain outstanding. Do not treat this change as a deployed worker endpoint until those pieces are configured and verified.
