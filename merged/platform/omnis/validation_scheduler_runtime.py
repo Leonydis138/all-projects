@@ -17,12 +17,16 @@ from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from .engineering_jobs import EngineeringJobStore
 from .postgres_validation_dispatch import PostgresValidationDispatchLedger
 from .postgres_validation_nonce import PostgresValidationNonceRegistry
 from .postgres_validation_queue import PostgresValidationQueue
 from .signed_validation_scheduler import ValidationDispatchIssuer
 from .validation_dispatch_orchestrator import ValidationDispatchOrchestrator
 from .validation_dispatch_publisher import ValidationDispatchPublisher
+from .repository_intake import GitHubArchiveProvider, ValidationRepositorySnapshotIntake
+from .validation_artifacts import FilesystemValidationArtifactStore
+from .validation_scheduler_service import ValidationSchedulerService
 
 _ENABLED = "OMNIS_VALIDATION_SCHEDULER_ENABLED"
 _DSN = "OMNIS_VALIDATION_SCHEDULER_DATABASE_URL"
@@ -224,3 +228,36 @@ def build_validation_scheduler_from_env(environ: Mapping[str, str] | None = None
     )
     publisher = TenantScopedValidationDispatchPublisher(ledger=ledger, dsn=dsn)
     return ValidationDispatchOrchestrator(issuer=issuer, ledger=ledger, publisher=publisher)
+
+
+def build_validation_scheduler_service_from_env(environ: Mapping[str, str] | None = None):
+    """Build the complete proposal-to-artifact scheduler service.
+
+    In addition to the core scheduler settings, this requires a private
+    shared-volume artifact root. A short-lived GitHub App installation token is
+    optional for public repositories and required by GitHub for private ones.
+    The queue consumer must mount the same artifact volume; workers never do.
+    """
+    env = os.environ if environ is None else environ
+    orchestrator = build_validation_scheduler_from_env(env)
+    if orchestrator is None:
+        return None
+    artifact_root = env.get("OMNIS_VALIDATION_ARTIFACT_ROOT", "").strip()
+    if not artifact_root:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "OMNIS_VALIDATION_ARTIFACT_ROOT is required for the complete scheduler service"
+        )
+    token = env.get("OMNIS_VALIDATION_GITHUB_TOKEN")
+    provider = GitHubArchiveProvider(token=token)
+    intake = ValidationRepositorySnapshotIntake(
+        provider=provider,
+        allowed_repositories=set(orchestrator.issuer.allowed_repositories),
+    )
+    artifacts = FilesystemValidationArtifactStore(artifact_root)
+    jobs = EngineeringJobStore(orchestrator.ledger.dsn)
+    return ValidationSchedulerService(
+        job_store=jobs,
+        repository_intake=intake,
+        artifact_store=artifacts,
+        orchestrator=orchestrator,
+    )
