@@ -92,3 +92,10 @@ def test_worker_dispatch_database_must_be_separate_postgres_dsn():
     env["OMNIS_VALIDATION_DISPATCH_DATABASE_URL"] = "sqlite:///tmp/dispatch.db"
     with pytest.raises(WorkerClaimRuntimeConfigurationError, match="PostgreSQL DSN"):
         build_worker_claim_router_from_env(env)
+
+
+def test_worker_claim_settings_without_enable_flag_fail_closed():
+    env, _, _ = configured_env()
+    env.pop("OMNIS_VALIDATION_WORKER_CLAIM_ENABLED")
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="missing its enable flag"):
+        build_worker_claim_router_from_env(env)
