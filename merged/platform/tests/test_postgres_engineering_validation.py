@@ -359,14 +359,17 @@ def test_dispatch_ledger_enforces_single_use_monotonic_lifecycle(validation_dsn)
     manifest_json = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
     manifest_digest = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
-    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SET ROLE omnis_validation_scheduler")
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         dispatch_id = db.execute(
             """INSERT INTO omnis.tenant_validation_dispatch
                (tenant_id, job_id, attempt_id, worker_id, manifest_sha256, signed_manifest)
                VALUES (%s, %s, %s, 'worker-test-01', %s, %s::jsonb)
                RETURNING dispatch_id""",
             (job["tenant_id"], job["job_id"], str(attempt_id), manifest_digest, manifest_json),
-        ).fetchone()[0]
+        ).fetchone()["dispatch_id"]
         db.execute(
             """UPDATE omnis.tenant_validation_dispatch
                SET state='publishing', publishing_at=%s WHERE dispatch_id=%s""",
@@ -383,6 +386,10 @@ def test_dispatch_ledger_enforces_single_use_monotonic_lifecycle(validation_dsn)
                SET state='running', started_at=%s WHERE dispatch_id=%s""",
             (now, dispatch_id),
         )
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SET ROLE omnis_validation_collector")
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         db.execute(
             """UPDATE omnis.tenant_validation_dispatch
                SET state='passed', completed_at=%s WHERE dispatch_id=%s""",
