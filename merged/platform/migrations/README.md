@@ -257,7 +257,8 @@ and must not receive nonce-table privileges:
 
 ```sql
 GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector;
-GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership
+GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership,
+  omnis.tenant_engineering_job
   TO omnis_validation_scheduler, omnis_validation_collector;
 GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
 GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
@@ -279,15 +280,16 @@ TRUNCATE, ownership, or BYPASSRLS privileges.
 
 
 The `omnis.postgres_validation_nonce.PostgresValidationNonceRegistry` adapter
-implements the scheduler/collector boundary. Call `register(...)` before
-dispatching a signed manifest, using its tenant, attempt, audience, nonce, and
-expiry. At the collector, pass `registry.consumer(...)` as
-`verify_manifest(..., consume_nonce=...)`. The callback hashes the presented
+implements the scheduler nonce boundary. The trusted issuer calls
+`register(...)` before signing/dispatching, then supplies
+`registry.consumer(...)` to its own `verify_manifest(..., consume_nonce=...)`
+step before the dispatch ledger is prepared. The callback hashes the presented
 nonce, locks the matching tenant/attempt/audience row, requires the stored expiry
 to equal the signed manifest expiry, and invokes the database's atomic consume
-function. The raw nonce is never persisted. Configure the adapter with the
-dedicated scheduler or collector DSN; do not reuse the ordinary API or sandbox
-database credentials.
+function. The raw nonce is never persisted. Configure the adapter only with the
+dedicated scheduler DSN; the result collector verifies signed envelopes
+independently and receives no nonce-table privileges. Never reuse ordinary API
+or sandbox database credentials.
 
 
 ## Verified worker-result collection
