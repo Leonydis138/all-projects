@@ -359,11 +359,16 @@ The `omnis.postgres_validation_queue.PostgresValidationQueue` adapter implements
 the publisher's `ValidationQueue.publish` contract and adds `receive`, `renew`,
 `acknowledge`, `release`, and `reap_expired_leases` operations. Renewals are
 bounded to 5-300 seconds and fail after the lease expires or its token changes.
-Construct one instance per trusted tenant/principal scope. The worker must not
-receive the queue DSN. A separate queue-consumer service uses its own active
-tenant service principal to lease messages, forward the opaque envelope over the
-authenticated worker transport, maintain the lease during execution, and
-acknowledge only after terminal result collection.
+Acknowledge is permitted only after the dispatch reaches a terminal state;
+release is permitted only while the dispatch is still `published`. Release only
+before sending a claim request or after a definitive response proving no claim
+occurred. On timeout or any ambiguous transport outcome, do not release: keep
+renewing while the worker is active, or let the lease expire so the reaper can
+fail closed. Construct one instance per trusted tenant/principal scope. The
+worker must not receive the queue DSN. A separate queue-consumer service uses
+its own active tenant service principal to lease messages, forward the opaque
+envelope over the authenticated worker transport, maintain the lease during
+execution, and acknowledge only after terminal result collection.
 
 Provision non-owner roles separately. The scheduler/publisher requires `USAGE`
 on schema `omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, and
