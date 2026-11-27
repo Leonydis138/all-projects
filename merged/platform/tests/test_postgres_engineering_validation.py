@@ -107,6 +107,7 @@ def validation_dsn():
         db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
+        db.execute("GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_validation_evidence_test")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
