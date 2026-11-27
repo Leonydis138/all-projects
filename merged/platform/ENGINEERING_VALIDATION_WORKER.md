@@ -207,6 +207,31 @@ This issuer does not fetch repositories, resolve mutable refs, stage source
 trees, update job lifecycle state, or publish queue messages. Those remain
 separate scheduler/intake responsibilities.
 
+## Isolated scheduler runtime
+
+`omnis.validation_scheduler_runtime.build_validation_scheduler_from_env`
+constructs the trusted scheduler only when
+`OMNIS_VALIDATION_SCHEDULER_ENABLED=true` and every required setting is
+present. It wires the signed manifest issuer, PostgreSQL nonce registry,
+dispatch ledger, tenant-scoped PostgreSQL queue publisher, and dispatch
+orchestrator. The scheduler DSN must authenticate as the non-owner
+`omnis_validation_scheduler` role. The service principal is configured
+out-of-band and must have active membership in each tenant it dispatches for.
+
+The scheduler configuration is deliberately separate from the FastAPI/API
+environment and the worker VM. It requires a canonical base64url Ed25519 seed,
+an exact server-owned profile registry, an explicit repository allowlist, and
+a key-ID-to-worker identity map. The runtime exposes no HTTP route and does not
+start code execution. Its queue reaper uses the same tenant-scoped scheduler
+role to fail closed on expired claimed-worker leases.
+
+The runtime is a trusted orchestration boundary, not a repository-intake
+implementation. Its caller must obtain the immutable base commit, staged
+source-tree digest, and exact proposal/patch digests from a separately trusted
+repository intake service. Do not populate these fields from request data,
+mutable branch names, or an LLM-generated claim. That intake service and the
+deployed queue consumer remain outstanding integration work.
+
 
 ## Durable dispatch ledger (migration 023)
 
