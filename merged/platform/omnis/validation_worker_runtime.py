@@ -1,0 +1,132 @@
+"""Fail-closed opt-in wiring for the remote validation worker claim API.
+
+The worker control-plane DSN is deliberately separate from OMNIS_DATABASE_URL.
+The endpoint is mounted only when every deployment prerequisite is explicit.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import os
+from typing import Mapping
+from uuid import UUID
+
+from .postgres_validation_dispatch import PostgresValidationDispatchLedger
+from .validation_dispatch_claim import ValidationDispatchClaimService
+from .validation_worker_credentials import (
+    WorkerCredentialVerifier,
+    create_worker_claim_router,
+)
+
+_ENABLED = "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED"
+_TLS_ACK = "OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED"
+_DSN = "OMNIS_VALIDATION_DISPATCH_DATABASE_URL"
+_PRINCIPAL = "OMNIS_VALIDATION_DISPATCH_PRINCIPAL_ID"
+_PUBLIC_KEYS = "OMNIS_VALIDATION_WORKER_PUBLIC_KEYS_JSON"
+_WORKER_IDS = "OMNIS_VALIDATION_WORKER_IDS_JSON"
+_REQUIRED = (_TLS_ACK, _DSN, _PRINCIPAL, _PUBLIC_KEYS, _WORKER_IDS)
+
+
+class WorkerClaimRuntimeConfigurationError(ValueError):
+    """The worker claim endpoint was enabled with incomplete or unsafe config."""
+
+
+def _json_object(raw: str, name: str) -> dict[str, object]:
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise WorkerClaimRuntimeConfigurationError(f"{name} must be valid JSON") from exc
+    if not isinstance(value, dict) or not value:
+        raise WorkerClaimRuntimeConfigurationError(f"{name} must be a non-empty JSON object")
+    if any(not isinstance(key, str) or not key for key in value):
+        raise WorkerClaimRuntimeConfigurationError(f"{name} contains an invalid key")
+    return value
+
+
+def _public_keyring(raw: str) -> dict[str, bytes]:
+    values = _json_object(raw, _PUBLIC_KEYS)
+    result: dict[str, bytes] = {}
+    for key_id, encoded in values.items():
+        if not isinstance(encoded, str) or not encoded or len(encoded) > 128:
+            raise WorkerClaimRuntimeConfigurationError("worker public key encoding is invalid")
+        try:
+            padded = encoded + "=" * (-len(encoded) % 4)
+            key = base64.urlsafe_b64decode(padded.encode("ascii"))
+        except (ValueError, UnicodeError, binascii.Error) as exc:
+            raise WorkerClaimRuntimeConfigurationError("worker public key encoding is invalid") from exc
+        if len(key) != 32:
+            raise WorkerClaimRuntimeConfigurationError("Ed25519 worker public keys must be 32 bytes")
+        result[key_id] = key
+    return result
+
+
+def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None):
+    """Return the claim router only for a fully configured, explicit deployment.
+
+    HTTPS termination confirmation is an operator assertion: the ingress must
+    terminate TLS and forward requests to this ASGI app over a trusted channel.
+    This function never falls back to the general OMNIS application DSN.
+    """
+    env = os.environ if environ is None else environ
+    enabled = env.get(_ENABLED, "").strip().lower()
+    present = [name for name in _REQUIRED if env.get(name)]
+    if enabled not in {"", "true", "false"}:
+        raise WorkerClaimRuntimeConfigurationError(f"{_ENABLED} must be true or false")
+    if enabled != "true":
+        if enabled == "false" and present:
+            raise WorkerClaimRuntimeConfigurationError(
+                "worker claim settings are present while the endpoint is explicitly disabled"
+            )
+        return None
+
+    missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
+    if missing:
+        raise WorkerClaimRuntimeConfigurationError(
+            "worker claim endpoint is enabled but required settings are missing: "
+            + ", ".join(missing)
+        )
+    if env[_TLS_ACK].strip().lower() != "true":
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_TLS_ACK} must be true before mounting the bearer-token endpoint"
+        )
+
+    dsn = env[_DSN].strip()
+    if not dsn.startswith(("postgresql://", "postgres://")):
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_DSN} must be a PostgreSQL DSN dedicated to the dispatch control plane"
+        )
+    principal = env[_PRINCIPAL].strip()
+    try:
+        normalized = str(UUID(principal))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_PRINCIPAL} must be a canonical UUID"
+        ) from exc
+    if normalized != principal:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_PRINCIPAL} must be a canonical UUID"
+        )
+
+    public_keys = _public_keyring(env[_PUBLIC_KEYS])
+    worker_ids_raw = _json_object(env[_WORKER_IDS], _WORKER_IDS)
+    worker_ids: dict[str, str] = {}
+    for key_id, worker_id in worker_ids_raw.items():
+        if not isinstance(worker_id, str) or not worker_id.strip():
+            raise WorkerClaimRuntimeConfigurationError("worker identity mapping is invalid")
+        worker_ids[key_id] = worker_id
+    if set(public_keys) != set(worker_ids):
+        raise WorkerClaimRuntimeConfigurationError(
+            "worker public-key and key-ID-to-worker mappings must contain identical key IDs"
+        )
+
+    ledger = PostgresValidationDispatchLedger(dsn)
+    service = ValidationDispatchClaimService(
+        ledger=ledger,
+        control_plane_principal_id=principal,
+    )
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys=public_keys,
+        trusted_worker_ids=worker_ids,
+    )
+    return create_worker_claim_router(service=service, verifier=verifier, require_https=True)
