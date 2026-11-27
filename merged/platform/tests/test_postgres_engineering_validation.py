@@ -253,7 +253,7 @@ def test_job_approval_requires_passed_evidence_and_freezes_validation(validation
 
     job = _seed_job(validation_dsn)
     with psycopg.connect(validation_dsn, autocommit=True) as db:
-        with pytest.raises(psycopg.Error, match="approval requires the latest validation attempt"):
+        with pytest.raises(psycopg.Error, match="approval requires passed validation evidence"):
             db.execute(
                 "UPDATE omnis.tenant_engineering_job "
                 "SET status = 'approved', decided_by = %s, decided_at = now(), "
