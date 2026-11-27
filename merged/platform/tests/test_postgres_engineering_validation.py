@@ -108,6 +108,9 @@ def validation_dsn():
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
+        db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
+        db.execute("GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
+        db.execute("GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO omnis_validation_scheduler")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
     return DSN
@@ -830,3 +833,105 @@ def test_postgres_queue_reaper_preserves_already_committed_terminal_state(valida
             (job["tenant_id"], str(attempt_id)),
         ).fetchone()
     assert state == ("infrastructure_error", "runner_result_committed")
+
+
+def _scheduler_connection_factory(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_scheduler")
+        return db
+
+    return connect
+
+
+def test_postgres_scheduler_consumes_nonce_before_publishing_and_claiming(validation_dsn):
+    import psycopg
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+    from omnis.postgres_validation_nonce import PostgresValidationNonceRegistry
+    from omnis.signed_validation_scheduler import ValidationDispatchIssuer
+    from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrator
+    from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+    from omnis.validation_scheduler_runtime import TenantScopedValidationDispatchPublisher
+
+    job = _seed_job(validation_dsn, "scheduler-runtime-" + uuid4().hex)
+    scheduler_key = Ed25519PrivateKey.generate()
+    worker_key = Ed25519PrivateKey.generate()
+    worker_id = "worker-ledger-test"
+    worker_key_id = key_id_for_public_key(public_key_bytes(worker_key))
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": "sha256:" + "a" * 64,
+        "command_sha256": hashlib.sha256(b"fixed-command").hexdigest(),
+    }
+    connect = _scheduler_connection_factory(validation_dsn)
+    nonce_registry = PostgresValidationNonceRegistry(validation_dsn, connect_factory=connect)
+    ledger = PostgresValidationDispatchLedger(validation_dsn, connect_factory=connect)
+    issuer = ValidationDispatchIssuer(
+        scheduler_private_key=scheduler_key,
+        nonce_registry=nonce_registry,
+        allowed_profiles={"python-ci": profile},
+        allowed_repositories={"example/project"},
+        trusted_worker_ids={worker_key_id: worker_id},
+        nonce_principal_id=job["actor_id"],
+    )
+    publisher = TenantScopedValidationDispatchPublisher(
+        ledger=ledger, dsn=validation_dsn, connect_factory=connect,
+    )
+    orchestrator = ValidationDispatchOrchestrator(
+        issuer=issuer, ledger=ledger, publisher=publisher,
+    )
+
+    result = orchestrator.dispatch(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        job_id=job["job_id"],
+        worker_id=worker_id,
+        repository="example/project",
+        base_commit_sha="b" * 40,
+        proposal_sha256=job["proposal_sha256"],
+        patch_sha256=job["patch_sha256"],
+        source_tree_sha256="e" * 64,
+        profile_id="python-ci",
+    )
+    assert result["state"] == "published"
+    assert result["worker_id"] == worker_id
+
+    with psycopg.connect(validation_dsn) as db:
+        nonce = db.execute(
+            """SELECT consumed_at, audience, expires_at
+               FROM omnis.tenant_validation_nonce
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+        queued = db.execute(
+            """SELECT message_json, acked_at
+               FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+    assert nonce[0] is not None
+    assert nonce[1] == worker_id
+    assert queued[0]["attempt_id"] == result["attempt_id"]
+    assert queued[0]["manifest_sha256"] == result["manifest_sha256"]
+    assert queued[1] is None
+
+    queue = _queue_adapter(validation_dsn, job)
+    deliveries = queue.receive(worker_id=worker_id, consumer_id="scheduler-ci", lease_seconds=5)
+    assert len(deliveries) == 1
+    assert deliveries[0]["message"]["attempt_id"] == result["attempt_id"]
+    claimed = ledger.claim_for_worker(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        worker_id=worker_id, job_id=job["job_id"],
+        attempt_id=result["attempt_id"],
+        manifest_sha256=result["manifest_sha256"],
+    )
+    assert claimed["state"] == "running"
+    queue.acknowledge(
+        queue_id=deliveries[0]["queue_id"],
+        lease_token=deliveries[0]["lease_token"],
+        consumer_id="scheduler-ci",
+    )
