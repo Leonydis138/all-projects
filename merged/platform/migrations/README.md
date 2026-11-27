@@ -324,7 +324,11 @@ Migration 026 creates `omnis.tenant_validation_dispatch_queue`, a PostgreSQL-bac
 at-least-once queue for the six-field opaque dispatch envelope. It does not store
 signed manifests, source snapshots, patches, commands, environment variables, or
 credentials. The queue row is bound by a foreign key to the durable dispatch
-ledger, and its payload identity is immutable. Queue consumers lease rows with
+ledger, and an insert trigger takes a `FOR SHARE` lock on the parent dispatch
+while requiring an exact match for tenant, attempt, job, worker, manifest digest,
+and the `publishing` state. This prevents a queue envelope from being attached
+to a different attempt or inserted outside the publisher's durable transition.
+Its payload identity is immutable. Queue consumers lease rows with
 `FOR UPDATE SKIP LOCKED`; expired leases can be delivered again. A message is
 visible to consumers only while its dispatch ledger row is in `published` state
 and the worker, attempt, and manifest digest still match.
