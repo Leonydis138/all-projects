@@ -1,0 +1,4 @@
+[tool.vercel]
+# The monorepo root is the deployment root. This imports OMNIS in-place so
+# config.py resolves merged/sources and the maintained apps from the repo root.
+entrypoint = "merged.platform.omnis.api:app"
