@@ -175,6 +175,13 @@ def test_transport_rejects_snapshot_hardlinks(tmp_path):
     source = artifact.snapshot_path / "app.py"
     hardlink = artifact.snapshot_path / "copy.py"
     hardlink.hardlink_to(source)
+    artifact = ValidationArtifact(
+        attempt_id=ATTEMPT,
+        snapshot_path=artifact.snapshot_path,
+        patch=artifact.patch,
+        source_tree_sha256=DockerValidationRunner._snapshot_digest(artifact.snapshot_path),
+        patch_sha256=artifact.patch_sha256,
+    )
     transport = HTTPSValidationWorkerTransport(
         worker_id=WORKER,
         endpoint="https://worker.example.test/execute",
