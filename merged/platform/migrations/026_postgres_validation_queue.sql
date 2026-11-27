@@ -77,7 +77,7 @@ CREATE POLICY tenant_validation_queue_update ON omnis.tenant_validation_dispatch
 -- Bind every queued envelope to the exact durable publishing attempt.
 -- The parent row lock prevents identity/state changes until the queue insert commits.
 CREATE OR REPLACE FUNCTION omnis.enforce_tenant_validation_queue_insert()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   dispatch_job_id UUID;
   dispatch_worker_id TEXT;
@@ -100,7 +100,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS tenant_validation_queue_insert_guard ON omnis.tenant_validation_dispatch_queue;
 CREATE TRIGGER tenant_validation_queue_insert_guard
  BEFORE INSERT ON omnis.tenant_validation_dispatch_queue
@@ -121,9 +121,18 @@ BEGIN
  OR OLD.delivery_count > NEW.delivery_count
  OR (OLD.acked_at IS NOT NULL AND OLD.acked_at IS DISTINCT FROM NEW.acked_at)
  THEN RAISE EXCEPTION 'validation queue message identity is immutable'; END IF;
- IF OLD.acked_at IS NULL AND NEW.acked_at IS NOT NULL
-    AND OLD.lease_token IS NULL THEN
-   RAISE EXCEPTION 'queue message acknowledgement requires an active lease';
+ IF OLD.acked_at IS NULL AND NEW.acked_at IS NOT NULL THEN
+   IF OLD.lease_token IS NULL THEN
+     RAISE EXCEPTION 'queue message acknowledgement requires an active lease';
+   END IF;
+   IF NOT EXISTS (
+     SELECT 1 FROM omnis.tenant_validation_dispatch d
+     WHERE d.tenant_id=OLD.tenant_id AND d.attempt_id=OLD.attempt_id
+       AND d.state IN ('passed','failed','blocked','cancelled','timed_out',
+                       'infrastructure_error','abandoned')
+   ) THEN
+     RAISE EXCEPTION 'queue message may be acknowledged only after terminal dispatch state';
+   END IF;
  END IF;
  RETURN NEW;
 END;

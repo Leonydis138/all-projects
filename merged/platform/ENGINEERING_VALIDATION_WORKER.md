@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** protocol primitives, a constrained Docker runner, signed worker handoff, PostgreSQL dispatch ledger, scheduler/collector database authority controls, and a provider-neutral opaque queue publisher, and provider-neutral authenticated dispatch-claim service are implemented. A provider-specific durable broker adapter, production scheduler service, immutable repository-intake service, remote worker manifest/result transport, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
+**Status:** protocol primitives, a constrained Docker runner, pre-execution signed-input verification, signed worker handoff, PostgreSQL dispatch ledger and durable queue, opt-in isolated scheduler runtime, immutable GitHub commit/archive intake, private attempt-scoped snapshot/patch artifact staging, scheduler/collector database authority controls, fail-closed queue lease recovery, and authenticated dispatch-claim service are implemented in code. A deployed queue consumer and remote worker transport, disposable VM provisioning, worker-key provisioning/rotation, and end-to-end production acceptance remain outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -166,9 +166,13 @@ of the ordered argument vectors:
 sha256(canonical_json([list(argv) for argv in policy.commands])).hexdigest()
 ```
 
-After execution, the worker compares the runner's base-snapshot digest and
-patch digest to the manifest. It signs the result envelope with its dedicated
-Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
+Before Docker creates or starts a container, the worker verifies the exact
+patch digest against the signed manifest. The runner copies the repository into
+a private normalized workspace, computes its source-tree digest, and compares it
+to the signed manifest before image inspection or container creation. A mismatch
+aborts before proposal code executes. After execution, the worker compares the
+runner's base-snapshot and patch digests again to the manifest. It signs the
+result envelope with its dedicated Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
 a passing signed result. The runner captures Docker CLI stdout and stderr through separate pipes while
 applying one combined byte ceiling. The worker signs the independently captured
 stream digests in `stdout_sha256` and `stderr_sha256`; raw output is not included
@@ -176,12 +180,16 @@ in the signed result.
 
 The worker has no nonce callback, database credential, or network dependency.
 The scheduler alone uses its dedicated nonce-registry DSN to register and
-consume attempts before queue publication. A production deployment still needs
-scheduler/queue integration, repository intake, disposable VM provisioning,
-worker-key provisioning/rotation, and end-to-end integration tests. A queue
-redelivery must never replay the original manifest: create a new attempt and
-nonce whenever dispatch certainty is lost. The adapter and its unit tests do not claim that
-production dispatch or VM isolation has been deployed.
+consume attempts before queue publication. A production deployment still needs an authenticated queue consumer and remote
+worker transport, disposable VM provisioning, worker-key provisioning/rotation,
+and end-to-end acceptance tests. The queue consumer must fetch the attempt-scoped
+artifact from the private shared volume, transfer it to the authenticated worker,
+renew the lease during execution, and acknowledge only after signed result
+collection. A queue
+redelivery must never replay a claimed attempt: expired claimed work is
+terminalized, and any retry requires a new attempt and nonce. The runtime and
+adapter tests do not claim that production dispatch or VM isolation has been
+deployed.
 
 
 The collector's trusted worker registry maps each Ed25519 key ID to one worker
@@ -206,6 +214,50 @@ new one rather than replaying the manifest.
 This issuer does not fetch repositories, resolve mutable refs, stage source
 trees, update job lifecycle state, or publish queue messages. Those remain
 separate scheduler/intake responsibilities.
+
+## Isolated scheduler runtime
+
+`omnis.validation_scheduler_runtime.build_validation_scheduler_service_from_env`
+constructs the complete trusted proposal-to-artifact scheduler only when
+`OMNIS_VALIDATION_SCHEDULER_ENABLED=true` and every required setting is
+present. It wires the signed manifest issuer, PostgreSQL nonce registry,
+dispatch ledger, tenant-scoped PostgreSQL queue publisher, and dispatch
+orchestrator. The scheduler DSN must authenticate as the non-owner
+`omnis_validation_scheduler` role. The service principal is configured
+out-of-band and must have active membership in each tenant it dispatches for.
+
+The scheduler configuration is deliberately separate from the FastAPI/API
+environment and the worker VM. It requires a canonical base64url Ed25519 seed,
+an exact server-owned profile registry, an explicit repository allowlist, and
+a key-ID-to-worker identity map. The runtime exposes no HTTP route and does not
+start code execution. Its queue reaper uses the same tenant-scoped scheduler
+role to fail closed on expired claimed-worker leases.
+Core settings are `OMNIS_VALIDATION_SCHEDULER_ENABLED`,
+`OMNIS_VALIDATION_SCHEDULER_DATABASE_URL`,
+`OMNIS_VALIDATION_SCHEDULER_PRINCIPAL_ID`,
+`OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64`,
+`OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON`,
+`OMNIS_VALIDATION_SCHEDULER_ALLOWED_REPOSITORIES_JSON`, and
+`OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON`. The complete service also requires
+`OMNIS_VALIDATION_ARTIFACT_ROOT`; `OMNIS_VALIDATION_GITHUB_TOKEN` is optional for
+public repositories and should be a short-lived GitHub App installation token
+for private repositories. Construct the service with
+`build_validation_scheduler_service_from_env()` in a separate trusted process;
+a missing flag or partial configuration fails closed. The artifact root must be
+a private shared volume mounted by the scheduler and queue consumer, never by
+the worker. The consumer retrieves artifacts by attempt ID and transfers them
+over the authenticated worker channel.
+
+The low-level signed issuer remains independent of repository access. The
+complete scheduler service composes it with the immutable intake implementation:
+it loads the current proposed job from PostgreSQL, resolves the persisted base
+ref to a full GitHub commit SHA, downloads the exact commit archive without
+forwarding credentials across redirects, rejects unsafe tar entries, computes
+the worker-identical normalized source-tree digest, and stores the snapshot and
+patch under the reserved attempt UUID. The manifest is issued only after the
+private artifact copy is verified. Never populate repository, patch, or digest
+fields from request data, mutable branch names, or an LLM-generated claim. The
+deployed queue consumer and authenticated worker transport remain outstanding.
 
 
 ## Durable dispatch ledger (migration 023)
@@ -358,8 +410,8 @@ not be a table owner or superuser; the worker receives no database credential.
 This is an implemented API integration point, not a deployed worker fleet.
 Credential issuance/distribution, key rotation/revocation, ingress TLS and
 network controls, production database grants, queue consumer delivery,
-immutable repository intake, disposable VM execution, and an end-to-end
-remote worker acceptance test remain deployment gates. The HTTPS environment
+disposable VM execution, and an end-to-end remote worker acceptance test
+remain deployment gates. The HTTPS environment
 flag is an operator assertion, not proof of the ingress topology.
 
 
@@ -374,12 +426,36 @@ dispatch ledger transition reaches `published`; an abandoned or uncertain
 attempt is therefore not delivered to a worker. Lease tokens bind acknowledgement
 and release to the current consumer, and expired leases support redelivery.
 
-This is a durable broker implementation, not yet a complete deployed queue
-consumer or worker fleet. The adapter's `receive`/acknowledge/release methods
-are library operations; a separately deployed consumer still needs to poll under
-a dedicated tenant service principal, deliver messages over the authenticated
-worker transport, and acknowledge only after a confirmed worker claim. Recovery
-for a consumer crash after a successful dispatch claim but before queue
-acknowledgement must be explicitly implemented and tested before enabling
-automatic redelivery in production. Workers receive neither the queue DSN nor
-direct database access.
+The adapter's receive/renew/acknowledge/release methods are library operations;
+a separately deployed consumer still needs to poll under a dedicated tenant
+service principal and deliver messages over the authenticated worker transport.
+The lease must be renewed throughout execution and acknowledged only after the
+signed result collector commits a terminal state. Acknowledging immediately
+after claim would leave a later worker crash unrecoverable. Release is allowed
+only before sending a claim or after a definitive no-claim response; on timeout
+or an ambiguous transport result, never release the lease. The scheduler-only
+reap_expired_leases operation handles the crash window fail-closed: after the
+lease expires, it atomically marks a still-running dispatch infrastructure_error
+and acknowledges the queue row. It never resets a claimed attempt to published
+or automatically re-executes untrusted code. A retry must create a fresh attempt
+and nonce. If a signed result was already committed, the reaper only acknowledges
+the queue row. This closes the ambiguous-claim recovery gap at the state-machine
+level, but does not substitute for an end-to-end worker/queue acceptance test or
+a deployed consumer. Workers receive neither the queue DSN nor direct database
+access.
+
+
+## Human approval gate (migration 027)
+
+At least one validation attempt must be `passed` and bind to the exact current
+proposal and patch digests, and no dispatch may remain active, before a proposed
+job can transition to `approved`.
+The application decision path checks this before updating the job, and the
+database trigger independently enforces it for direct SQL updates. Migration
+020's parent-row lock serializes evidence insertion with the approval update:
+if evidence commits first, approval can proceed once all dispatches are terminal;
+if approval starts first without passed evidence or while a dispatch is active, it
+fails and the evidence/dispatch transaction can proceed afterward.
+Rejection remains available without validation evidence. The application role
+therefore needs tenant-scoped `SELECT` on
+`omnis.tenant_engineering_validation`, but no evidence INSERT privilege.

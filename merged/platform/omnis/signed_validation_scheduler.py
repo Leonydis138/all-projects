@@ -5,7 +5,7 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from .validation_protocol import (
     MANIFEST_SCHEMA,
@@ -67,6 +67,7 @@ class ValidationDispatchIssuer:
         source_tree_sha256: str,
         profile_id: str,
         lifetime_seconds: int = 300,
+        attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """Register nonce, sign manifest, then consume nonce before returning it."""
         if not isinstance(repository, str) or repository not in self.allowed_repositories:
@@ -83,12 +84,22 @@ class ValidationDispatchIssuer:
 
         issued = datetime.now(timezone.utc)
         expires = issued + timedelta(seconds=lifetime_seconds)
-        attempt_id = str(uuid4())
+        if attempt_id is None:
+            attempt = str(uuid4())
+        else:
+            if not isinstance(attempt_id, str):
+                raise ValidationDispatchError("attempt_id must be a canonical UUID")
+            try:
+                attempt = str(UUID(attempt_id))
+            except (TypeError, ValueError, AttributeError) as exc:
+                raise ValidationDispatchError("attempt_id must be a canonical UUID") from exc
+            if attempt != attempt_id:
+                raise ValidationDispatchError("attempt_id must be a canonical UUID")
         nonce = secrets.token_urlsafe(36)
         audience = worker_id
         manifest_payload = {
             "schema": MANIFEST_SCHEMA,
-            "attempt_id": attempt_id,
+            "attempt_id": attempt,
             "tenant_id": tenant_id,
             "job_id": job_id,
             "proposal_sha256": proposal_sha256,
@@ -115,7 +126,7 @@ class ValidationDispatchIssuer:
             self.nonce_registry.register(
                 tenant_id=tenant_id,
                 principal_id=self.nonce_principal_id,
-                attempt_id=attempt_id,
+                attempt_id=attempt,
                 audience=audience,
                 nonce=nonce,
                 expires_at=expires,
@@ -128,7 +139,7 @@ class ValidationDispatchIssuer:
                 consume_nonce=self.nonce_registry.consumer(
                     tenant_id=tenant_id,
                     principal_id=self.nonce_principal_id,
-                    attempt_id=attempt_id,
+                    attempt_id=attempt,
                     audience=audience,
                 ),
             )

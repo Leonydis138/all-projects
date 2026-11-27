@@ -207,11 +207,33 @@ class EngineeringJobStore:
                 if row is None:
                     raise EngineeringJobError("engineering job not found in this tenant")
                 current = self._decode(row)
-                _, actual_digest = self.validate_proposal(current["proposal"])
+                normalized_proposal, actual_digest = self.validate_proposal(current["proposal"])
                 if actual_digest != current["proposal_sha256"]:
                     raise EngineeringJobUnavailable("engineering proposal integrity check failed")
                 if current["status"] != "proposed":
                     raise EngineeringJobError("only proposed jobs can receive a decision")
+                if decision == "approved":
+                    cur.execute(
+                        "SELECT omnis.has_active_validation_dispatch(%s, %s) AS active",
+                        (tenant, job),
+                    )
+                    if cur.fetchone()["active"]:
+                        raise EngineeringJobError(
+                            "approval is blocked while a validation dispatch is active"
+                        )
+                    patch_digest = hashlib.sha256(normalized_proposal["patch"].encode("utf-8")).hexdigest()
+                    cur.execute(
+                        """SELECT validation_id
+                           FROM omnis.tenant_engineering_validation
+                           WHERE tenant_id=%s AND job_id=%s AND status='passed'
+                             AND proposal_sha256=%s AND patch_sha256=%s
+                           LIMIT 1""",
+                        (tenant, job, actual_digest, patch_digest),
+                    )
+                    if cur.fetchone() is None:
+                        raise EngineeringJobError(
+                            "approval requires passed validation evidence for the exact proposal and patch"
+                        )
                 cur.execute(
                     """UPDATE omnis.tenant_engineering_job
                        SET status = %s, decided_by = %s, decided_at = now(), decision_note = %s

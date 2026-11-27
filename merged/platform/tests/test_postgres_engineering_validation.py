@@ -7,8 +7,6 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from concurrent.futures import ThreadPoolExecutor
-import time
 from uuid import uuid4
 
 import pytest
@@ -41,6 +39,8 @@ MIGRATIONS = (
     "023_tenant_validation_dispatch_ledger.sql",
     "024_validation_dispatch_proposed_job_guard.sql",
     "025_validation_dispatch_role_authority.sql",
+    "026_postgres_validation_queue.sql",
+    "027_approval_requires_passed_validation.sql",
 )
 
 
@@ -89,7 +89,7 @@ def validation_dsn():
             f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
         )
         db.execute("""
-            DO $
+            DO $$
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_scheduler') THEN
                     CREATE ROLE omnis_validation_scheduler NOLOGIN NOSUPERUSER NOBYPASSRLS;
@@ -98,13 +98,19 @@ def validation_dsn():
                     CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
             END
-            $;
+            $$;
         """)
         db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector")
         db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job TO omnis_validation_scheduler, omnis_validation_collector")
         db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
+        db.execute("GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_validation_evidence_test")
+        db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
+        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
+        db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
+        db.execute("GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
+        db.execute("GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO omnis_validation_scheduler")
     return DSN
 
 
@@ -241,11 +247,27 @@ def test_validation_evidence_is_hidden_from_another_tenant(validation_dsn):
             _insert_evidence(db, job_a)
 
 
-def test_validation_evidence_cannot_be_inserted_after_job_decision(validation_dsn):
+def test_job_approval_requires_passed_evidence_and_freezes_validation(validation_dsn):
     import psycopg
 
     job = _seed_job(validation_dsn)
     with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        with pytest.raises(psycopg.Error, match="approval requires passed validation evidence"):
+            db.execute(
+                "UPDATE omnis.tenant_engineering_job "
+                "SET status = 'approved', decided_by = %s, decided_at = now(), "
+                "decision_note = 'Reviewed and approved' WHERE job_id = %s",
+                (job["actor_id"], job["job_id"]),
+            )
+        db.rollback()
+
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
         db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         db.execute(
             "UPDATE omnis.tenant_engineering_job "
@@ -253,51 +275,43 @@ def test_validation_evidence_cannot_be_inserted_after_job_decision(validation_ds
             "decision_note = 'Reviewed and approved' WHERE job_id = %s",
             (job["actor_id"], job["job_id"]),
         )
+
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         with pytest.raises(psycopg.Error, match="current proposed job digest"):
             _insert_evidence(db, job)
 
 
 
-def test_validation_insert_serializes_with_concurrent_human_decision(validation_dsn):
+def test_failed_approval_releases_job_lock_for_validation(validation_dsn):
     import psycopg
 
     job = _seed_job(validation_dsn)
-    approver = psycopg.connect(validation_dsn)
-    approver.execute(
-        "SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],)
-    )
-    approver.execute(
-        "SELECT job_id FROM omnis.tenant_engineering_job WHERE job_id = %s FOR UPDATE",
-        (job["job_id"],),
-    )
-    approver.execute(
-        "UPDATE omnis.tenant_engineering_job "
-        "SET status = 'approved', decided_by = %s, decided_at = now(), "
-        "decision_note = 'Reviewed and approved' WHERE job_id = %s",
-        (job["actor_id"], job["job_id"]),
-    )
-
-    def attempt_insert():
-        try:
-            with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
-                _insert_evidence(db, job)
-            return "inserted"
-        except psycopg.Error as exc:
-            return str(exc)
-
-    try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(attempt_insert)
-            # The validation trigger must wait on the parent's FOR SHARE lock.
-            time.sleep(0.2)
-            assert not pending.done(), "validation insert did not wait for the decision lock"
-            approver.commit()
-            outcome = pending.result(timeout=5)
-        assert "current proposed job digest" in outcome
-    finally:
+    with psycopg.connect(validation_dsn) as approver:
+        approver.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        approver.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        with pytest.raises(psycopg.Error, match="approval requires passed validation evidence"):
+            approver.execute(
+                "UPDATE omnis.tenant_engineering_job "
+                "SET status = 'approved', decided_by = %s, decided_at = now(), "
+                "decision_note = 'Reviewed before validation' WHERE job_id = %s",
+                (job["actor_id"], job["job_id"]),
+            )
         approver.rollback()
-        approver.close()
+
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    with psycopg.connect(validation_dsn) as db:
+        status = db.execute(
+            "SELECT status FROM omnis.tenant_engineering_job WHERE job_id = %s",
+            (job["job_id"],),
+        ).fetchone()[0]
+        evidence_count = db.execute(
+            "SELECT count(*) FROM omnis.tenant_engineering_validation WHERE job_id = %s",
+            (job["job_id"],),
+        ).fetchone()[0]
+    assert status == "proposed"
+    assert evidence_count == 1
 
 
 def test_validation_evidence_rejects_update_and_delete(validation_dsn):
@@ -524,12 +538,15 @@ def test_dispatch_insert_rejects_job_after_human_decision(validation_dsn):
     from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
 
     job = _seed_job(validation_dsn, "dispatch-decided-job")
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
     with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
         db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         db.execute(
             """UPDATE omnis.tenant_engineering_job
                SET status='approved', decided_by=%s, decided_at=now(),
-                   decision_note='Approved before validation dispatch'
+                   decision_note='Approved after passed validation evidence'
                WHERE tenant_id=%s AND job_id=%s""",
             (job["actor_id"], job["tenant_id"], job["job_id"]),
         )
@@ -669,3 +686,487 @@ def test_database_role_boundary_blocks_scheduler_result_and_allows_collector(val
             (job["tenant_id"], str(attempt_id)),
         ).fetchone()[0]
         assert state == "passed"
+
+
+def _queue_adapter(dsn: str, job: dict):
+    import psycopg
+    from psycopg.rows import dict_row
+    from omnis.postgres_validation_queue import PostgresValidationQueue
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_scheduler")
+        return db
+
+    return PostgresValidationQueue(
+        dsn, tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        connect_factory=connect,
+    )
+
+
+def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(validation_dsn):
+    import psycopg
+    from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+    job = _seed_job(validation_dsn, "queue-expired-claim-" + uuid4().hex)
+    attempt_id = uuid4()
+    worker_id = "worker-ledger-test"
+    ledger = _dispatch_ledger(validation_dsn)
+    prepared = ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id=worker_id,
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    queue = _queue_adapter(validation_dsn, job)
+    message = {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": job["tenant_id"],
+        "job_id": job["job_id"],
+        "attempt_id": str(attempt_id),
+        "worker_id": worker_id,
+        "manifest_sha256": prepared["manifest_sha256"],
+    }
+
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id),
+    )
+    queue_id = queue.publish(message, idempotency_key=str(attempt_id))
+    ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id=queue_id,
+    )
+    deliveries = queue.receive(worker_id=worker_id, consumer_id="ci-consumer", lease_seconds=5)
+    assert len(deliveries) == 1
+    assert deliveries[0]["queue_id"] == queue_id
+    renewed_expiry = queue.renew(
+        queue_id=queue_id, lease_token=deliveries[0]["lease_token"],
+        consumer_id="ci-consumer", lease_seconds=30,
+    )
+    assert renewed_expiry > deliveries[0]["lease_expires_at"]
+
+    claimed = ledger.claim_for_worker(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        worker_id=worker_id, job_id=job["job_id"], attempt_id=str(attempt_id),
+        manifest_sha256=prepared["manifest_sha256"],
+    )
+    assert claimed["state"] == "running"
+
+    with psycopg.connect(validation_dsn) as db:
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch_queue
+               SET lease_expires_at=now() - interval '1 second'
+               WHERE tenant_id=%s AND queue_id=%s""",
+            (job["tenant_id"], queue_id),
+        )
+
+    reaped = queue.reap_expired_leases(limit=10)
+    assert reaped == [{"queue_id": queue_id, "attempt_id": str(attempt_id)}]
+    with psycopg.connect(validation_dsn) as db:
+        dispatch_state = db.execute(
+            """SELECT state, failure_code FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        ).fetchone()
+        queue_state = db.execute(
+            """SELECT acked_at, lease_token FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND queue_id=%s""",
+            (job["tenant_id"], queue_id),
+        ).fetchone()
+    assert dispatch_state == ("infrastructure_error", "worker_lease_expired")
+    assert queue_state[0] is not None
+    assert queue_state[1] is None
+    assert queue.receive(worker_id=worker_id, consumer_id="ci-consumer") == []
+
+    from omnis.postgres_validation_dispatch import ValidationDispatchLedgerError
+    with pytest.raises(ValidationDispatchLedgerError, match="unavailable"):
+        ledger.claim_for_worker(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            worker_id=worker_id, job_id=job["job_id"], attempt_id=str(attempt_id),
+            manifest_sha256=prepared["manifest_sha256"],
+        )
+
+
+def test_postgres_queue_reaper_preserves_already_committed_terminal_state(validation_dsn):
+    import psycopg
+    from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+    job = _seed_job(validation_dsn, "queue-terminal-claim-" + uuid4().hex)
+    attempt_id = uuid4()
+    worker_id = "worker-ledger-test"
+    ledger = _dispatch_ledger(validation_dsn)
+    prepared = ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id=worker_id,
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    queue = _queue_adapter(validation_dsn, job)
+    message = {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": job["tenant_id"],
+        "job_id": job["job_id"],
+        "attempt_id": str(attempt_id),
+        "worker_id": worker_id,
+        "manifest_sha256": prepared["manifest_sha256"],
+    }
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id),
+    )
+    queue_id = queue.publish(message, idempotency_key=str(attempt_id))
+    ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id=queue_id,
+    )
+    queue.receive(worker_id=worker_id, consumer_id="ci-consumer", lease_seconds=5)
+    ledger.claim_for_worker(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        worker_id=worker_id, job_id=job["job_id"], attempt_id=str(attempt_id),
+        manifest_sha256=prepared["manifest_sha256"],
+    )
+    ledger.complete(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), status="infrastructure_error",
+        failure_code="runner_result_committed",
+    )
+    with psycopg.connect(validation_dsn) as db:
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch_queue
+               SET lease_expires_at=now() - interval '1 second'
+               WHERE tenant_id=%s AND queue_id=%s""",
+            (job["tenant_id"], queue_id),
+        )
+
+    assert queue.reap_expired_leases(limit=10) == [
+        {"queue_id": queue_id, "attempt_id": str(attempt_id)}
+    ]
+    with psycopg.connect(validation_dsn) as db:
+        state = db.execute(
+            """SELECT state, failure_code FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        ).fetchone()
+    assert state == ("infrastructure_error", "runner_result_committed")
+
+
+def _scheduler_connection_factory(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_scheduler")
+        return db
+
+    return connect
+
+
+def test_postgres_scheduler_consumes_nonce_before_publishing_and_claiming(validation_dsn):
+    import psycopg
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+    from omnis.postgres_validation_nonce import PostgresValidationNonceRegistry
+    from omnis.signed_validation_scheduler import ValidationDispatchIssuer
+    from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrator
+    from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+    from omnis.validation_scheduler_runtime import TenantScopedValidationDispatchPublisher
+
+    job = _seed_job(validation_dsn, "scheduler-runtime-" + uuid4().hex)
+    scheduler_key = Ed25519PrivateKey.generate()
+    worker_key = Ed25519PrivateKey.generate()
+    worker_id = "worker-ledger-test"
+    worker_key_id = key_id_for_public_key(public_key_bytes(worker_key))
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": "sha256:" + "a" * 64,
+        "command_sha256": hashlib.sha256(b"fixed-command").hexdigest(),
+    }
+    connect = _scheduler_connection_factory(validation_dsn)
+    nonce_registry = PostgresValidationNonceRegistry(validation_dsn, connect_factory=connect)
+    ledger = PostgresValidationDispatchLedger(validation_dsn, connect_factory=connect)
+    issuer = ValidationDispatchIssuer(
+        scheduler_private_key=scheduler_key,
+        nonce_registry=nonce_registry,
+        allowed_profiles={"python-ci": profile},
+        allowed_repositories={"example/project"},
+        trusted_worker_ids={worker_key_id: worker_id},
+        nonce_principal_id=job["actor_id"],
+    )
+    publisher = TenantScopedValidationDispatchPublisher(
+        ledger=ledger, dsn=validation_dsn, connect_factory=connect,
+    )
+    orchestrator = ValidationDispatchOrchestrator(
+        issuer=issuer, ledger=ledger, publisher=publisher,
+    )
+
+    result = orchestrator.dispatch(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        job_id=job["job_id"],
+        worker_id=worker_id,
+        repository="example/project",
+        base_commit_sha="b" * 40,
+        proposal_sha256=job["proposal_sha256"],
+        patch_sha256=job["patch_sha256"],
+        source_tree_sha256="e" * 64,
+        profile_id="python-ci",
+    )
+    assert result["state"] == "published"
+    assert result["worker_id"] == worker_id
+
+    with psycopg.connect(validation_dsn) as db:
+        nonce = db.execute(
+            """SELECT consumed_at, audience, expires_at
+               FROM omnis.tenant_validation_nonce
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+        queued = db.execute(
+            """SELECT message_json, acked_at
+               FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+    assert nonce[0] is not None
+    assert nonce[1] == worker_id
+    assert queued[0]["attempt_id"] == result["attempt_id"]
+    assert queued[0]["manifest_sha256"] == result["manifest_sha256"]
+    assert queued[1] is None
+
+    queue = _queue_adapter(validation_dsn, job)
+    deliveries = queue.receive(worker_id=worker_id, consumer_id="scheduler-ci", lease_seconds=5)
+    assert len(deliveries) == 1
+    assert deliveries[0]["message"]["attempt_id"] == result["attempt_id"]
+    claimed = ledger.claim_for_worker(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        worker_id=worker_id, job_id=job["job_id"],
+        attempt_id=result["attempt_id"],
+        manifest_sha256=result["manifest_sha256"],
+    )
+    assert claimed["state"] == "running"
+    renewed = queue.renew(
+        queue_id=deliveries[0]["queue_id"],
+        lease_token=deliveries[0]["lease_token"],
+        consumer_id="scheduler-ci", lease_seconds=30,
+    )
+    assert renewed > deliveries[0]["lease_expires_at"]
+    from omnis.postgres_validation_queue import ValidationQueueError
+    with pytest.raises(ValidationQueueError, match="stale"):
+        queue.release(
+            queue_id=deliveries[0]["queue_id"],
+            lease_token=deliveries[0]["lease_token"],
+            consumer_id="scheduler-ci",
+        )
+    with pytest.raises(ValidationQueueError, match="stale"):
+        queue.acknowledge(
+            queue_id=deliveries[0]["queue_id"],
+            lease_token=deliveries[0]["lease_token"],
+            consumer_id="scheduler-ci",
+        )
+    with psycopg.connect(validation_dsn, autocommit=True) as db:
+        with pytest.raises(psycopg.errors.RaiseException, match="terminal dispatch state"):
+            db.execute(
+                """UPDATE omnis.tenant_validation_dispatch_queue
+                   SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
+                       lease_expires_at=NULL
+                   WHERE tenant_id=%s AND queue_id=%s""",
+                (job["tenant_id"], deliveries[0]["queue_id"]),
+            )
+    ledger.complete(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"], status="infrastructure_error",
+        failure_code="ci_terminal_before_ack",
+    )
+    queue.acknowledge(
+        queue_id=deliveries[0]["queue_id"],
+        lease_token=deliveries[0]["lease_token"],
+        consumer_id="scheduler-ci",
+    )
+
+
+def test_postgres_scheduler_service_stages_persisted_proposal_and_artifact(validation_dsn, tmp_path):
+    import io
+    import psycopg
+    import tarfile
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from omnis.engineering_jobs import EngineeringJobStore
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+    from omnis.postgres_validation_nonce import PostgresValidationNonceRegistry
+    from omnis.repository_intake import ValidationRepositorySnapshotIntake
+    from omnis.signed_validation_scheduler import ValidationDispatchIssuer
+    from omnis.validation_artifacts import FilesystemValidationArtifactStore
+    from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrator
+    from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+    from omnis.validation_scheduler_runtime import TenantScopedValidationDispatchPublisher
+    from omnis.validation_scheduler_service import ValidationSchedulerService
+
+    job = _seed_job(validation_dsn, "scheduler-service-" + uuid4().hex)
+    worker_id = "worker-ledger-test"
+    scheduler_key = Ed25519PrivateKey.generate()
+    worker_key = Ed25519PrivateKey.generate()
+    worker_key_id = key_id_for_public_key(public_key_bytes(worker_key))
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": "sha256:" + "a" * 64,
+        "command_sha256": hashlib.sha256(b"fixed-command").hexdigest(),
+    }
+
+    archive_buffer = io.BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        root = tarfile.TarInfo("example-project-root/")
+        root.type = tarfile.DIRTYPE
+        archive.addfile(root)
+        source = b"print('base')\n"
+        file_info = tarfile.TarInfo("example-project-root/example.py")
+        file_info.size = len(source)
+        archive.addfile(file_info, io.BytesIO(source))
+    archive_bytes = archive_buffer.getvalue()
+
+    class ArchiveProvider:
+        def resolve_commit(self, repository, base_ref):
+            assert repository == "example/project"
+            assert base_ref == "main"
+            return "b" * 40
+
+        def download_archive(self, repository, commit_sha):
+            assert repository == "example/project"
+            assert commit_sha == "b" * 40
+            return archive_bytes
+
+    connect = _scheduler_connection_factory(validation_dsn)
+    ledger = PostgresValidationDispatchLedger(validation_dsn, connect_factory=connect)
+    issuer = ValidationDispatchIssuer(
+        scheduler_private_key=scheduler_key,
+        nonce_registry=PostgresValidationNonceRegistry(validation_dsn, connect_factory=connect),
+        allowed_profiles={"python-ci": profile},
+        allowed_repositories={"example/project"},
+        trusted_worker_ids={worker_key_id: worker_id},
+        nonce_principal_id=job["actor_id"],
+    )
+    publisher = TenantScopedValidationDispatchPublisher(
+        ledger=ledger, dsn=validation_dsn, connect_factory=connect,
+    )
+    orchestrator = ValidationDispatchOrchestrator(
+        issuer=issuer, ledger=ledger, publisher=publisher,
+    )
+    artifacts = FilesystemValidationArtifactStore(tmp_path / "private-artifacts")
+    scheduler = ValidationSchedulerService(
+        job_store=EngineeringJobStore(validation_dsn, connect_factory=connect),
+        repository_intake=ValidationRepositorySnapshotIntake(
+            provider=ArchiveProvider(), allowed_repositories={"example/project"},
+        ),
+        artifact_store=artifacts,
+        orchestrator=orchestrator,
+    )
+
+    result = scheduler.dispatch_job(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id=worker_id, profile_id="python-ci",
+    )
+    assert result["state"] == "published"
+    assert result["base_commit_sha"] == "b" * 40
+    assert result["artifact_id"] == result["attempt_id"]
+    artifact = scheduler.get_artifact(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"],
+    )
+    assert artifact.patch_sha256 == job["patch_sha256"]
+    assert artifact.source_tree_sha256 == result["source_tree_sha256"]
+    assert artifact.patch.startswith("diff --git a/example.py")
+
+    with psycopg.connect(validation_dsn) as db:
+        dispatch = db.execute(
+            """SELECT state, manifest_sha256 FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+        nonce = db.execute(
+            """SELECT consumed_at FROM omnis.tenant_validation_nonce
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+        queue_row = db.execute(
+            """SELECT message_json FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+    assert dispatch == ("published", result["manifest_sha256"])
+    assert nonce[0] is not None
+    assert queue_row[0]["manifest_sha256"] == result["manifest_sha256"]
+    ledger.abandon(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"], failure_code="ci_artifact_cleanup",
+    )
+    scheduler.delete_artifact(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"],
+    )
+
+
+def test_engineering_job_store_requires_latest_passed_evidence_before_approval(validation_dsn):
+    from omnis.engineering_jobs import EngineeringJobError, EngineeringJobStore
+
+    job = _seed_job(validation_dsn, "application-approval-gate")
+
+    class AuditStub:
+        def record_in_transaction(self, db, event, payload, *, actor):
+            assert event == "tenant.engineering_job.approved"
+            assert payload["proposal_sha256"] == job["proposal_sha256"]
+            assert actor == job["actor_id"]
+
+    store = EngineeringJobStore(validation_dsn, connect_factory=_runtime_dict_connection)
+    with pytest.raises(EngineeringJobError, match="latest validation attempt"):
+        store.decide(
+            job["tenant_id"], job["actor_id"], job["job_id"],
+            "approved", "Approve only after passing evidence", AuditStub(),
+        )
+
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    decided = store.decide(
+        job["tenant_id"], job["actor_id"], job["job_id"],
+        "approved", "Approve only after passing evidence", AuditStub(),
+    )
+    assert decided["status"] == "approved"
+
+
+def test_approval_is_blocked_while_validation_dispatch_is_active(validation_dsn):
+    from omnis.engineering_jobs import EngineeringJobError, EngineeringJobStore
+
+    job = _seed_job(validation_dsn, "approval-active-dispatch")
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    attempt_id = uuid4()
+    ledger = _dispatch_ledger(validation_dsn)
+    ledger.prepare(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        job_id=job["job_id"],
+        worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    store = EngineeringJobStore(validation_dsn, connect_factory=_runtime_dict_connection)
+
+    class AuditStub:
+        def record_in_transaction(self, db, event, payload, *, actor):
+            pass
+
+    with pytest.raises(EngineeringJobError, match="validation dispatch is active"):
+        store.decide(
+            job["tenant_id"], job["actor_id"], job["job_id"],
+            "approved", "Approve after the active validation completes", AuditStub(),
+        )
+
+    ledger.abandon(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        attempt_id=str(attempt_id),
+        failure_code="test_dispatch_cleanup",
+    )
+    decided = store.decide(
+        job["tenant_id"], job["actor_id"], job["job_id"],
+        "approved", "Approve after the active validation completes", AuditStub(),
+    )
+    assert decided["status"] == "approved"

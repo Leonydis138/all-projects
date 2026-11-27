@@ -104,3 +104,55 @@ def test_scheduler_refuses_unallowlisted_repository_or_worker():
             profile_id="python-ci",
         )
     assert registry.events == []
+
+
+def test_scheduler_accepts_only_canonical_preallocated_attempt_id():
+    import pytest
+    from uuid import uuid4
+
+    scheduler_key = Ed25519PrivateKey.generate()
+    worker_key = Ed25519PrivateKey.generate()
+    worker_id = "worker-vm-09"
+    worker_key_id = key_id_for_public_key(public_key_bytes(worker_key))
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": "sha256:" + "a" * 64,
+        "command_sha256": hashlib.sha256(b"fixed-command").hexdigest(),
+    }
+    registry = FakeNonceRegistry()
+    issuer = ValidationDispatchIssuer(
+        scheduler_private_key=scheduler_key,
+        nonce_registry=registry,
+        allowed_profiles={"python-ci": profile},
+        allowed_repositories={"owner/repo"},
+        trusted_worker_ids={worker_key_id: worker_id},
+        nonce_principal_id="00000000-0000-4000-8000-000000000001",
+    )
+    attempt_id = str(uuid4())
+    manifest = issuer.issue(
+        tenant_id="00000000-0000-4000-8000-000000000002",
+        job_id="00000000-0000-4000-8000-000000000003",
+        worker_id=worker_id,
+        repository="owner/repo",
+        base_commit_sha="b" * 40,
+        proposal_sha256="c" * 64,
+        patch_sha256="d" * 64,
+        source_tree_sha256="e" * 64,
+        profile_id="python-ci",
+        attempt_id=attempt_id,
+    )
+    assert manifest["payload"]["attempt_id"] == attempt_id
+    assert registry.registered["attempt_id"] == attempt_id
+    with pytest.raises(ValueError, match="canonical UUID"):
+        issuer.issue(
+            tenant_id="00000000-0000-4000-8000-000000000002",
+            job_id="00000000-0000-4000-8000-000000000003",
+            worker_id=worker_id,
+            repository="owner/repo",
+            base_commit_sha="b" * 40,
+            proposal_sha256="c" * 64,
+            patch_sha256="d" * 64,
+            source_tree_sha256="e" * 64,
+            profile_id="python-ci",
+            attempt_id="NOT-A-UUID",
+        )

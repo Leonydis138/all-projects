@@ -147,8 +147,8 @@ class PostgresValidationQueue:
                            AND d.worker_id=q.worker_id
                            AND d.manifest_sha256=q.manifest_sha256
                          ORDER BY q.created_at, q.queue_id
-                         FOR UPDATE OF q SKIP LOCKED
                          LIMIT %s
+                         FOR UPDATE OF q SKIP LOCKED
                        )
                        UPDATE omnis.tenant_validation_dispatch_queue q
                        SET lease_owner=%s, lease_token=gen_random_uuid(),
@@ -178,6 +178,103 @@ class PostgresValidationQueue:
             })
         return result
 
+    def renew(
+        self, *, queue_id: str, lease_token: str, consumer_id: str,
+        lease_seconds: int = 60,
+    ) -> Any:
+        """Extend only a live lease held by this consumer and exact token."""
+        queue = self._uuid(queue_id, "queue_id")
+        token = self._uuid(lease_token, "lease_token")
+        consumer = self._consumer(consumer_id)
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 300:
+            raise ValidationQueueError("lease_seconds must be between 5 and 300")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur)
+                cur.execute(
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
+                       SET lease_expires_at=now() + (%s * interval '1 second')
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=%s AND q.lease_owner=%s
+                         AND q.lease_token=%s AND q.acked_at IS NULL
+                         AND q.lease_expires_at > now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state IN ('published','running')
+                       RETURNING q.lease_expires_at""",
+                    (lease_seconds, self.tenant_id, queue, consumer, token),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise ValidationQueueError("queue lease is stale, expired, foreign, or already acknowledged")
+                return row["lease_expires_at"]
+
+    def reap_expired_leases(self, *, limit: int = 50) -> list[dict[str, str]]:
+        """Fail closed on expired claimed work, then acknowledge atomically.
+
+        Queue and dispatch rows are locked in one statement. A still-running
+        attempt is terminalized in a second statement, then its queue row is
+        acknowledged in a third statement in the same transaction. Keeping
+        these as ordered statements lets the database acknowledgement trigger
+        observe the terminal dispatch state. A retry requires a fresh attempt.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValidationQueueError("reap limit must be between 1 and 500")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur)
+                cur.execute(
+                    """SELECT q.queue_id, q.attempt_id, d.state
+                       FROM omnis.tenant_validation_dispatch_queue q
+                       JOIN omnis.tenant_validation_dispatch d
+                         ON d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                       WHERE q.tenant_id=%s AND q.acked_at IS NULL
+                         AND q.lease_token IS NOT NULL
+                         AND q.lease_expires_at <= now()
+                         AND (d.state='running' OR d.state IN
+                           ('passed','failed','blocked','cancelled','timed_out',
+                            'infrastructure_error','abandoned'))
+                       ORDER BY q.lease_expires_at, q.queue_id
+                       LIMIT %s
+                       FOR UPDATE OF q, d SKIP LOCKED""",
+                    (self.tenant_id, limit),
+                )
+                candidates = cur.fetchall()
+                if not candidates:
+                    return []
+
+                running_attempts = [
+                    UUID(str(row["attempt_id"])) for row in candidates if row["state"] == "running"
+                ]
+                if running_attempts:
+                    cur.execute(
+                        """UPDATE omnis.tenant_validation_dispatch
+                           SET state='infrastructure_error', completed_at=now(),
+                               failure_code='worker_lease_expired'
+                           WHERE tenant_id=%s AND attempt_id=ANY(%s::uuid[])
+                             AND state='running'""",
+                        (self.tenant_id, running_attempts),
+                    )
+
+                queue_ids = [UUID(str(row["queue_id"])) for row in candidates]
+                cur.execute(
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
+                       SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
+                           lease_expires_at=NULL
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=ANY(%s::uuid[])
+                         AND q.acked_at IS NULL AND q.lease_expires_at <= now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state IN ('passed','failed','blocked','cancelled','timed_out',
+                                         'infrastructure_error','abandoned')
+                       RETURNING q.queue_id, q.attempt_id""",
+                    (self.tenant_id, queue_ids),
+                )
+                rows = cur.fetchall()
+        return [
+            {"queue_id": str(row["queue_id"]), "attempt_id": str(row["attempt_id"])}
+            for row in rows
+        ]
+
     def acknowledge(
         self, *, queue_id: str, lease_token: str, consumer_id: str
     ) -> None:
@@ -189,12 +286,17 @@ class PostgresValidationQueue:
             with db.cursor() as cur:
                 self._scope(cur)
                 cur.execute(
-                    """UPDATE omnis.tenant_validation_dispatch_queue
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
                        SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
                            lease_expires_at=NULL
-                       WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL
-                       RETURNING queue_id""",
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=%s AND q.lease_owner=%s
+                         AND q.lease_token=%s AND q.acked_at IS NULL
+                         AND q.lease_expires_at > now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state IN ('passed','failed','blocked','cancelled','timed_out',
+                                         'infrastructure_error','abandoned')
+                       RETURNING q.queue_id""",
                     (self.tenant_id, queue, consumer, token),
                 )
                 if cur.fetchone() is None:
@@ -213,12 +315,16 @@ class PostgresValidationQueue:
             with db.cursor() as cur:
                 self._scope(cur)
                 cur.execute(
-                    """UPDATE omnis.tenant_validation_dispatch_queue
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
                        SET available_at=now() + (%s * interval '1 second'),
                            lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL
-                       WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL
-                       RETURNING queue_id""",
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=%s AND q.lease_owner=%s
+                         AND q.lease_token=%s AND q.acked_at IS NULL
+                         AND q.lease_expires_at > now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state='published'
+                       RETURNING q.queue_id""",
                     (delay_seconds, self.tenant_id, queue, consumer, token),
                 )
                 if cur.fetchone() is None:

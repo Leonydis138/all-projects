@@ -1,8 +1,8 @@
 """Trusted scheduler orchestration from signed manifest to durable queue.
 
 This service accepts only operator-owned issuer/ledger/publisher dependencies.
-It is intentionally not an HTTP endpoint: proposal approval and repository
-intake must be validated by the host control plane before invoking dispatch.
+It is intentionally not an HTTP endpoint: current proposal state and immutable
+repository intake must be validated by the host control plane before dispatch.
 """
 from __future__ import annotations
 
@@ -56,11 +56,13 @@ class ValidationDispatchOrchestrator:
         source_tree_sha256: str,
         profile_id: str,
         lifetime_seconds: int = 300,
+        attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """Issue nonce-bound manifest, persist it, then publish opaque metadata.
 
-        Call only after the host control plane has confirmed the human-approved
-        proposal and immutable repository snapshot. No caller-supplied command,
+        Call only after the host control plane has confirmed the current proposed job
+        and immutable repository snapshot. Human approval remains a later,
+        digest-bound decision after signed validation evidence is collected. No caller-supplied command,
         patch, manifest, or queue payload is accepted by this method.
         """
         tenant = self._uuid(tenant_id, "tenant_id")
@@ -77,6 +79,7 @@ class ValidationDispatchOrchestrator:
             source_tree_sha256=source_tree_sha256,
             profile_id=profile_id,
             lifetime_seconds=lifetime_seconds,
+            attempt_id=self._uuid(attempt_id, "attempt_id") if attempt_id is not None else None,
         )
         try:
             prepared = self.ledger.prepare(

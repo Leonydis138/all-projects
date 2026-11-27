@@ -17,7 +17,10 @@ class Issuer:
 
     def issue(self, **kwargs):
         self.events.append(("issue", kwargs))
-        return {"payload": {"attempt_id": str(uuid4())}, "signature": "signed"}
+        return {
+            "payload": {"attempt_id": kwargs.get("attempt_id") or str(uuid4())},
+            "signature": "signed",
+        }
 
 
 class Ledger:
@@ -112,3 +115,11 @@ def test_orchestrator_requires_publisher_to_share_exact_ledger():
         ValidationDispatchOrchestrator(
             issuer=Issuer(events), ledger=ledger, publisher=Publisher(other, events)
         )
+
+
+def test_dispatch_preserves_scheduler_reserved_attempt_identifier():
+    orchestrator, events = setup()
+    attempt_id = str(uuid4())
+    result = orchestrator.dispatch(**args(), attempt_id=attempt_id)
+    assert events[0][1]["attempt_id"] == attempt_id
+    assert result["attempt_id"] == attempt_id

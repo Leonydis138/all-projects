@@ -50,6 +50,8 @@ MIGRATIONS = (
     "023_tenant_validation_dispatch_ledger.sql",
     "024_validation_dispatch_proposed_job_guard.sql",
     "025_validation_dispatch_role_authority.sql",
+    "026_postgres_validation_queue.sql",
+    "027_approval_requires_passed_validation.sql",
 )
 
 

@@ -69,6 +69,33 @@ class PostgresValidationDispatchLedger:
     def _now() -> datetime:
         return datetime.now(timezone.utc)
 
+    def get(self, *, tenant_id: str, principal_id: str, attempt_id: str) -> dict[str, Any]:
+        """Read one tenant-scoped dispatch lifecycle record without mutation."""
+        tenant = self._uuid(tenant_id, "tenant_id")
+        principal = self._uuid(principal_id, "principal_id")
+        attempt = self._uuid(attempt_id, "attempt_id")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur, tenant, principal)
+                cur.execute(
+                    """SELECT dispatch_id, tenant_id, job_id, attempt_id, worker_id,
+                              manifest_sha256, state, broker_message_id, created_at,
+                              publishing_at, published_at, started_at, completed_at,
+                              failure_code
+                       FROM omnis.tenant_validation_dispatch
+                       WHERE tenant_id=%s AND attempt_id=%s""",
+                    (tenant, attempt),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise ValidationDispatchLedgerError("dispatch attempt does not exist")
+        return {
+            key: (str(value) if key in {
+                "dispatch_id", "tenant_id", "job_id", "attempt_id"
+            } else value)
+            for key, value in row.items()
+        }
+
     def prepare(self, *, tenant_id: str, principal_id: str, job_id: str,
                 worker_id: str, signed_manifest: Mapping[str, Any]) -> dict[str, Any]:
         """Persist one signed manifest as prepared; duplicate attempts fail closed."""

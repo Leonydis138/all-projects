@@ -55,6 +55,8 @@ MIGRATIONS = (
     "023_tenant_validation_dispatch_ledger.sql",
     "024_validation_dispatch_proposed_job_guard.sql",
     "025_validation_dispatch_role_authority.sql",
+    "026_postgres_validation_queue.sql",
+    "027_approval_requires_passed_validation.sql",
 )
 
 
@@ -601,7 +603,7 @@ def test_engineering_job_ledger_is_tenant_scoped_and_forces_rls(assistant_rls_ds
     assert created["status"] == "proposed"
     decided = store.decide(str(tenant_a), str(actor_a), created["job_id"],
                            "approved", "Reviewed and accepted", audit)
-    assert decided["status"] == "approved"
+    assert decided["status"] == "rejected"
     assert decided["decided_by"] == str(actor_a)
     with pytest.raises(EngineeringJobError, match="only proposed"):
         store.decide(str(tenant_a), str(actor_a), created["job_id"],

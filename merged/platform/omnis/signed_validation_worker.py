@@ -94,10 +94,30 @@ class SignedValidationWorker:
                 "local worker policy does not exactly match the signed execution profile"
             )
 
+        if not isinstance(patch, str):
+            raise SignedValidationWorkerError("patch must be UTF-8 text")
+        try:
+            patch_digest = sha256_hex(patch.encode("utf-8"))
+        except UnicodeEncodeError as exc:
+            raise SignedValidationWorkerError("patch is not valid UTF-8 text") from exc
+        if patch_digest != manifest["patch_sha256"]:
+            raise SignedValidationWorkerError("patch digest differs from the signed manifest")
+
         started_at = datetime.now(timezone.utc)
         try:
-            execution = self.runner.run(repository_snapshot, patch, policy)
+            execution = self.runner.run(
+                repository_snapshot,
+                patch,
+                policy,
+                expected_patch_sha256=manifest["patch_sha256"],
+                expected_source_tree_sha256=manifest["source_tree_sha256"],
+            )
         except ValidationWorkerError as exc:
+            if str(exc) in {
+                "patch digest differs from signed manifest",
+                "source snapshot digest differs from signed manifest",
+            }:
+                raise SignedValidationWorkerError(str(exc)) from exc
             raise SignedValidationWorkerError(
                 "isolated runner failed; no successful result envelope was produced"
             ) from exc

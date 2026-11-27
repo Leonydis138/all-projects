@@ -28,6 +28,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 24. `024_validation_dispatch_proposed_job_guard.sql` requires every dispatch to bind to the exact current proposal and patch digest while the job remains proposed.
 25. `025_validation_dispatch_role_authority.sql` enforces the scheduler/collector result-state authority boundary in the database trigger.
 26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
+27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.
 
 Example:
 
@@ -58,13 +59,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 023_tenant_validation_dispatch_
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 024_validation_dispatch_proposed_job_guard.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_authority.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-six migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-seven migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -82,7 +84,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-024, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-027, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
@@ -101,6 +103,8 @@ GRANT SELECT ON omnis.tenant_usage_policy TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_usage_event TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO omnis_app;
+GRANT SELECT ON omnis.tenant_engineering_validation TO omnis_app;
+GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_app;
 ```
 
 Do not grant DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. Migration
@@ -250,41 +254,46 @@ and expiry. Never store or log the raw nonce.
 Provision separate non-owner scheduler and collector roles; do not grant either
 role to `omnis_app` or the sandbox. Both roles need `USAGE` on schema `omnis`
 and read access to the identity relations used by the RLS policies. The scheduler
-needs `INSERT` on `tenant_validation_nonce`; the collector needs `SELECT`,
-`UPDATE (consumed_at)`, and EXECUTE on the invoker-rights consume function:
+registers and consumes each nonce before publishing its signed manifest, so it
+needs `SELECT, INSERT`, column-level `UPDATE (consumed_at)`, and EXECUTE on the
+invoker-rights consume function. The result collector does not consume nonces
+and must not receive nonce-table privileges:
 
 ```sql
 GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector;
-GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership
+GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership,
+  omnis.tenant_engineering_job
   TO omnis_validation_scheduler, omnis_validation_collector;
-GRANT INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
-GRANT SELECT ON omnis.tenant_validation_nonce TO omnis_validation_collector;
-GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_collector;
+GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
+GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
 GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT)
-  TO omnis_validation_collector;
+  TO omnis_validation_scheduler;
 ```
 
-The scheduler and collector must set transaction-local `omnis.tenant_id` and
-`omnis.principal_id` for an active, authorized service principal. The collector
-calls the consume function in the same transaction as manifest verification.
-A true result means exactly one unexpired matching row was consumed; false means
-missing, mismatched, expired, or already-consumed. Concurrent replay attempts
-serialize on the row update, so at most one can return true. The function is
-SECURITY INVOKER and does not bypass RLS. Retention/purge must be a separately
+The scheduler must set transaction-local `omnis.tenant_id` and
+`omnis.principal_id` for an active, authorized service principal. The scheduler
+calls the consume function after registering and signing the manifest but before
+the dispatch can be persisted or published. A true result means exactly one
+unexpired matching row was consumed; false means missing, mismatched, expired,
+or already-consumed. Concurrent replay attempts serialize on the row update,
+so at most one can return true. The function is SECURITY INVOKER and does not
+bypass RLS. The collector verifies the signed manifest and worker result using
+its independent keyrings; it does not need the nonce registry. Retention/purge must be a separately
 reviewed owner-operated maintenance process; runtime roles receive no DELETE,
 TRUNCATE, ownership, or BYPASSRLS privileges.
 
 
 The `omnis.postgres_validation_nonce.PostgresValidationNonceRegistry` adapter
-implements the scheduler/collector boundary. Call `register(...)` before
-dispatching a signed manifest, using its tenant, attempt, audience, nonce, and
-expiry. At the collector, pass `registry.consumer(...)` as
-`verify_manifest(..., consume_nonce=...)`. The callback hashes the presented
+implements the scheduler nonce boundary. The trusted issuer calls
+`register(...)` before signing/dispatching, then supplies
+`registry.consumer(...)` to its own `verify_manifest(..., consume_nonce=...)`
+step before the dispatch ledger is prepared. The callback hashes the presented
 nonce, locks the matching tenant/attempt/audience row, requires the stored expiry
 to equal the signed manifest expiry, and invokes the database's atomic consume
-function. The raw nonce is never persisted. Configure the adapter with the
-dedicated scheduler or collector DSN; do not reuse the ordinary API or sandbox
-database credentials.
+function. The raw nonce is never persisted. Configure the adapter only with the
+dedicated scheduler DSN; the result collector verifies signed envelopes
+independently and receives no nonce-table privileges. Never reuse ordinary API
+or sandbox database credentials.
 
 
 ## Verified worker-result collection
@@ -336,28 +345,48 @@ and the worker, attempt, and manifest digest still match.
 The queue is not the worker authorization boundary. A delivery must be submitted
 to the authenticated `POST /v1/internal/validation/dispatch/claim` endpoint.
 That endpoint verifies the independent short-lived worker credential and uses
-the dispatch ledger's atomic `published -> running` transition. A consumer should
-acknowledge the queue lease only after the claim succeeds. If the worker crashes
-before claiming, the lease expires and the queue redelivers. If it crashes after
-claiming but before acknowledgement, the duplicate delivery cannot claim the
-already-running attempt; the consumer must reconcile that state and acknowledge
-only after verifying the same worker/attempt is already running. Never reset a
-running dispatch to published.
+the dispatch ledger's atomic `published -> running` transition. The queue lease
+must remain active throughout execution: the consumer renews it with the exact
+lease token while the worker is running, and acknowledges only after the signed
+result collector has committed a terminal dispatch/evidence state. Acknowledge
+after claim alone would hide a later worker crash from recovery.
+
+If the worker or consumer crashes before claim, the lease expires and the still
+published message can be redelivered. If the dispatch is already running when
+the lease expires, the scheduler-only reap_expired_leases operation takes queue
+and dispatch row locks, atomically moves the attempt to infrastructure_error,
+and acknowledges the expired delivery. A late worker result is rejected because
+the dispatch is no longer running. A retry requires a fresh attempt UUID, nonce,
+signed manifest, and queue message. If the result collector already committed a
+terminal state before the lease expired, the reaper acknowledges the queue row
+without changing the signed result.
 
 The `omnis.postgres_validation_queue.PostgresValidationQueue` adapter implements
-the publisher's `ValidationQueue.publish` contract and adds `receive`,
-`acknowledge`, and `release` operations. Construct one instance per trusted
-tenant/principal scope. The worker must not receive the queue DSN. A separate
-queue-consumer service uses its own active tenant service principal to lease
-messages, then forwards the opaque envelope to the worker over the authenticated
-worker transport.
+the publisher's `ValidationQueue.publish` contract and adds `receive`, `renew`,
+`acknowledge`, `release`, and `reap_expired_leases` operations. Renewals are
+bounded to 5-300 seconds and fail after the lease expires or its token changes.
+Acknowledge is permitted only after the dispatch reaches a terminal state;
+release is permitted only while the dispatch is still `published`. Release only
+before sending a claim request or after a definitive response proving no claim
+occurred. On timeout or any ambiguous transport outcome, do not release: keep
+renewing while the worker is active, or let the lease expire so the reaper can
+fail closed. Construct one instance per trusted tenant/principal scope. The
+worker must not receive the queue DSN. A separate queue-consumer service uses
+its own active tenant service principal to lease messages, forward the opaque
+envelope over the authenticated worker transport, maintain the lease during
+execution, and acknowledge only after terminal result collection.
 
-Provision non-owner roles separately. The publisher requires `USAGE` on schema
-`omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, plus the
-scheduler's existing dispatch-ledger grants. The queue consumer requires
-`USAGE` on schema `omnis`, `SELECT` on `tenant_validation_dispatch`, and
-`SELECT` plus column-level `UPDATE (available_at, lease_owner, lease_token,
-lease_expires_at, delivery_count, acked_at)` on `tenant_validation_dispatch_queue`.
-Both service principals must have active tenant membership and set the
-transaction-local tenant/principal context for forced RLS. Do not grant table
-ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or superuser privileges.
+Provision non-owner roles separately. The scheduler/publisher requires `USAGE`
+on schema `omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, and
+its existing `SELECT, INSERT, UPDATE` dispatch-ledger grants. The scheduler also
+needs column-level queue `UPDATE (available_at, lease_owner, lease_token,
+lease_expires_at, delivery_count, acked_at)` to run the fail-closed expired-lease
+reaper. Keep this capability on the scheduler role: it must be able to mark a
+stale `running` dispatch `infrastructure_error` before acknowledging its lease.
+A separate queue consumer requires `USAGE` on schema `omnis`, `SELECT` on
+`tenant_validation_dispatch`, and `SELECT` plus the same column-level queue
+UPDATE grant to lease, release, and acknowledge messages; it must not receive
+`UPDATE` on the dispatch ledger. Both service principals need active tenant
+membership and transaction-local tenant/principal context for forced RLS. Do
+not grant table ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or
+superuser privileges.
