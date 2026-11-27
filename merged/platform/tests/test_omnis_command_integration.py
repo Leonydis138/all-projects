@@ -52,6 +52,9 @@ def test_omnis_command_uses_live_api_and_tenant_permission_boundaries():
     assert "maxlength=\"1000\"" in html
     assert "credentials:'omit'" in html
     assert "redirect:'error'" in html
+    for permission in ("engineering:read", "engineering:propose", "engineering:approve", "evidence:read", "audit:read", "tenant:manage", "usage:read", "governance:execute"):
+        assert f'data-permission="{permission}"' in html
+    assert "syncPermissionControls" in html
 
 
 def test_omnis_command_does_not_persist_credentials_or_inject_user_html():
