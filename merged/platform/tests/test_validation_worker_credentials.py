@@ -1,0 +1,186 @@
+"""Tests for short-lived worker credentials and the authenticated claim route."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from omnis.validation_dispatch_claim import ValidationDispatchClaimService
+from omnis.validation_protocol import key_id_for_public_key, public_key_bytes, sign_document
+from omnis.validation_worker_credentials import (
+    WORKER_CREDENTIAL_AUDIENCE,
+    WORKER_CREDENTIAL_PURPOSE,
+    WorkerCredentialError,
+    WorkerCredentialVerifier,
+    create_worker_claim_router,
+    issue_worker_credential,
+)
+from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+
+WORKER = "worker-vm-17"
+
+
+class FakeLedger:
+    def __init__(self):
+        self.calls = []
+        self.result = {
+            "state": "running",
+            "signed_manifest": {"payload": {"attempt_id": "bound"}, "signature": "signed"},
+        }
+
+    def claim_for_worker(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.result
+
+
+def fixture():
+    key = Ed25519PrivateKey.generate()
+    public = public_key_bytes(key)
+    key_id = key_id_for_public_key(public)
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys={key_id: public},
+        trusted_worker_ids={key_id: WORKER},
+    )
+    return key, public, key_id, verifier
+
+
+def envelope(worker_id=WORKER):
+    return {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": str(uuid4()),
+        "job_id": str(uuid4()),
+        "attempt_id": str(uuid4()),
+        "worker_id": worker_id,
+        "manifest_sha256": "a" * 64,
+    }
+
+
+def test_issued_credential_verifies_to_provisioned_worker():
+    key, _, _, verifier = fixture()
+    now = datetime.now(timezone.utc)
+    token = issue_worker_credential(worker_id=WORKER, private_key=key, now=now)
+    assert verifier.verify(token, now=now + timedelta(seconds=1)) == WORKER
+
+
+def test_expired_and_not_yet_valid_credentials_are_rejected():
+    key, _, _, verifier = fixture()
+    now = datetime.now(timezone.utc)
+    expired = issue_worker_credential(
+        worker_id=WORKER, private_key=key, now=now - timedelta(minutes=10)
+    )
+    future = issue_worker_credential(
+        worker_id=WORKER, private_key=key, now=now + timedelta(minutes=2)
+    )
+    with pytest.raises(WorkerCredentialError, match="expired"):
+        verifier.verify(expired, now=now)
+    with pytest.raises(WorkerCredentialError, match="not yet valid"):
+        verifier.verify(future, now=now)
+
+
+def test_credential_signed_by_key_provisioned_for_another_worker_is_rejected():
+    key, _, _, verifier = fixture()
+    token = issue_worker_credential(worker_id="worker-vm-18", private_key=key)
+    with pytest.raises(WorkerCredentialError, match="not provisioned"):
+        verifier.verify(token)
+
+
+def test_credential_lifetime_is_bounded_at_issuance_and_verification():
+    key, _, key_id, verifier = fixture()
+    with pytest.raises(WorkerCredentialError, match="between 1 and 300"):
+        issue_worker_credential(worker_id=WORKER, private_key=key, lifetime_seconds=301)
+
+    now = datetime.now(timezone.utc)
+    payload = {
+        "schema": "omnis-validation-worker-credential-v1",
+        "worker_id": WORKER,
+        "audience": WORKER_CREDENTIAL_AUDIENCE,
+        "token_id": str(uuid4()),
+        "issued_at": now.isoformat(),
+        "expires_at": (now + timedelta(minutes=6)).isoformat(),
+    }
+    # The trusted signing key cannot make an overlong credential acceptable.
+    document = sign_document(payload, key, purpose=WORKER_CREDENTIAL_PURPOSE)
+    import base64
+    from omnis.validation_protocol import canonical_json
+    token = base64.urlsafe_b64encode(canonical_json(document)).decode().rstrip("=")
+    with pytest.raises(WorkerCredentialError, match="lifetime"):
+        verifier.verify(token, now=now)
+
+
+def test_tampered_credential_is_rejected():
+    key, _, _, verifier = fixture()
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    altered = ("A" if token[0] != "A" else "B") + token[1:]
+    with pytest.raises(WorkerCredentialError):
+        verifier.verify(altered)
+
+
+def test_claim_route_authenticates_before_calling_ledger():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    body = envelope()
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+
+    response = client.post(
+        "/internal/validation/dispatch/claim",
+        json=body,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["signed_manifest"] == ledger.result["signed_manifest"]
+    assert ledger.calls[0]["worker_id"] == WORKER
+
+
+def test_claim_route_rejects_missing_or_invalid_credentials_without_database_access():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+
+    missing = client.post("/internal/validation/dispatch/claim", json=envelope())
+    invalid = client.post(
+        "/internal/validation/dispatch/claim",
+        json=envelope(),
+        headers={"Authorization": "Bearer not-a-valid-token"},
+    )
+
+    assert missing.status_code == 401
+    assert invalid.status_code == 401
+    assert ledger.calls == []
+
+
+def test_claim_route_rejects_queue_worker_spoofing_before_database_access():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+
+    response = client.post(
+        "/internal/validation/dispatch/claim",
+        json=envelope(worker_id="worker-vm-18"),
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 403
+    assert ledger.calls == []
