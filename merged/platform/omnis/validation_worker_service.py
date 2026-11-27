@@ -131,6 +131,8 @@ class ValidationWorkerExecutionService:
             raise ValueError("server-owned validation policies are required")
         if not callable(getattr(identity_verifier, "verify", None)):
             raise ValueError("mTLS control-plane identity verifier is required")
+        if not isinstance(allowed_control_plane_identities, (set, frozenset)):
+            raise ValueError("allowed control-plane identities must be a set")
         identities = frozenset(allowed_control_plane_identities)
         if not identities or any(not isinstance(item, str) or not item.strip() for item in identities):
             raise ValueError("allowed control-plane identities are required")
@@ -148,6 +150,7 @@ class ValidationWorkerExecutionService:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not root.is_dir():
             raise ValueError("worker temp root must be a directory")
+        root.chmod(0o700)
         self.worker = worker
         self.claim_client = claim_client
         self.result_submitter = result_submitter
