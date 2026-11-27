@@ -280,12 +280,12 @@ class ValidationRepositorySnapshotIntake:
     ) -> Path:
         """Safely extract a bounded repository archive into a new private directory."""
         if not isinstance(archive, bytes) or not archive:
-            raise ValidationRepositoryIntakeError("repository archive bytes are required")
+            raise RepositoryIntakeError("repository archive bytes are required")
         if len(archive) > self.max_archive_bytes:
-            raise ValidationRepositoryIntakeError("repository archive exceeds the configured limit")
+            raise RepositoryIntakeError("repository archive exceeds the configured limit")
         target = Path(destination)
         if target.exists() or target.is_symlink():
-            raise ValidationRepositoryIntakeError("archive destination must not already exist")
+            raise RepositoryIntakeError("archive destination must not already exist")
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         target.mkdir(mode=0o700)
         try:
