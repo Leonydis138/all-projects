@@ -1,4 +1,4 @@
--- Human approval is permitted only after the latest validation evidence passes
+-- Human approval is permitted only after a validation attempt passes
 -- for the exact immutable proposal and patch digest. Rejection remains available
 -- at any time. The job row is already locked by the UPDATE; migration 020 makes
 -- evidence insertion take FOR SHARE on that same row, serializing the two paths.
@@ -37,4 +37,4 @@ CREATE TRIGGER tenant_engineering_job_approval_validation_guard
 
 REVOKE ALL ON FUNCTION omnis.require_passed_validation_before_job_approval() FROM PUBLIC;
 COMMENT ON FUNCTION omnis.require_passed_validation_before_job_approval() IS
-  'Requires latest passed digest-bound validation evidence before human approval; rejection is never blocked.';
+  'Requires passed digest-bound validation evidence before human approval; rejection is never blocked.';
