@@ -8,6 +8,7 @@ signed result collector confirms a terminal ledger state.
 from __future__ import annotations
 
 from threading import Event, Thread
+import re
 from typing import Any, Mapping, Protocol
 from uuid import UUID
 
@@ -71,12 +72,14 @@ class ValidationQueueConsumer:
             getattr(artifact_store, "delete", None)
         ):
             raise ValueError("private validation artifact store is required")
+        if not callable(getattr(transport, "execute", None)):
+            raise ValueError("authenticated worker transport must provide execute")
         worker_id = getattr(transport, "worker_id", None)
-        if not isinstance(worker_id, str) or not __import__("re").fullmatch(
+        if not isinstance(worker_id, str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", worker_id
         ):
             raise ValueError("transport must expose one operator-configured worker identity")
-        if not isinstance(consumer_id, str) or not __import__("re").fullmatch(
+        if not isinstance(consumer_id, str) or not re.fullmatch(
             r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", consumer_id
         ):
             raise ValueError("consumer_id is invalid")
@@ -168,7 +171,7 @@ class ValidationQueueConsumer:
                 tenant_id=self.tenant_id,
                 principal_id=self.principal_id,
                 attempt_id=attempt,
-                failure_code="worker_delivery_exhausted",
+                failure_code=failure_code or "worker_delivery_exhausted",
             )
         elif state == "running":
             self.ledger.complete(
@@ -207,7 +210,6 @@ class ValidationQueueConsumer:
         attempt = parsed.attempt_id
         queue_id = str(delivery["queue_id"])
         lease_token = str(delivery["lease_token"])
-        count = delivery["delivery_count"]
 
         try:
             artifact = self.artifact_store.get(attempt)
