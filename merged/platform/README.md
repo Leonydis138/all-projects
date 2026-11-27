@@ -33,7 +33,7 @@ Set up the free local assistant before sending inference requests: install Ollam
 
 Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
 the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,
-apply migrations 001 through 027 in order using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
+apply migrations 001 through 028 in order using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
 DSN for a dedicated non-owner runtime role with only the table- and column-level
 privileges documented in `migrations/README.md`.
 Remote connections require certificate and hostname verification (`sslmode=verify-full`);
@@ -94,7 +94,7 @@ or readiness failures. `docker compose down` retains the named data volume;
 
 Compose does not create a PostgreSQL server. Tenant identity, tenant storage, and
 tenant assistant features require an external PostgreSQL database with migrations
-001-027 applied, a dedicated non-owner runtime role, and the documented grants.
+001-028 applied, a dedicated non-owner runtime role, and the documented grants.
 Do not put the owner/provisioning DSN in `OMNIS_DATABASE_URL`.
 
 ## Controlled source acquisition
