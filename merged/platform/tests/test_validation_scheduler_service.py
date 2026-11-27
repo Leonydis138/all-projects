@@ -84,9 +84,18 @@ class FakeIssuer:
     allowed_profiles = {PROFILE: {}}
 
 
+class FakeLedger:
+    def __init__(self):
+        self.state = "prepared"
+
+    def get(self, **kwargs):
+        return {"state": self.state}
+
+
 class FakeOrchestrator:
     def __init__(self, fail=False):
         self.issuer = FakeIssuer()
+        self.ledger = FakeLedger()
         self.fail = fail
         self.calls = []
 
@@ -94,6 +103,7 @@ class FakeOrchestrator:
         self.calls.append(kwargs)
         if self.fail:
             raise RuntimeError("dispatch failed")
+        self.ledger.state = "published"
         return {
             "tenant_id": kwargs["tenant_id"],
             "job_id": kwargs["job_id"],
@@ -130,7 +140,9 @@ def test_scheduler_service_uses_persisted_proposal_and_stores_artifact(tmp_path)
     assert intake.calls == [("owner/repo", "main", PATCH)]
     assert orchestrator.calls[0]["repository"] == "owner/repo"
     assert orchestrator.calls[0]["attempt_id"] == result["artifact_id"]
-    artifact = scheduler.get_artifact(result["artifact_id"])
+    artifact = scheduler.get_artifact(
+        tenant_id=TENANT, principal_id=PRINCIPAL, attempt_id=result["artifact_id"]
+    )
     assert artifact.patch == PATCH
     assert artifact.patch_sha256 == result["patch_sha256"]
     assert artifact.source_tree_sha256 == result["source_tree_sha256"]
@@ -185,3 +197,21 @@ def test_scheduler_service_rejects_untrusted_worker_or_profile_before_database(t
     assert jobs.calls == []
     assert intake.calls == []
     assert orchestrator.calls == []
+
+
+def test_scheduler_service_allows_artifact_deletion_only_after_terminal_dispatch(tmp_path):
+    scheduler, _, _, artifacts, orchestrator = service(tmp_path)
+    result = scheduler.dispatch_job(
+        tenant_id=TENANT, principal_id=PRINCIPAL, job_id=JOB_ID,
+        worker_id=WORKER, profile_id=PROFILE,
+    )
+    with pytest.raises(ValidationSchedulerServiceError, match="before terminal"):
+        scheduler.delete_artifact(
+            tenant_id=TENANT, principal_id=PRINCIPAL, attempt_id=result["attempt_id"]
+        )
+    orchestrator.ledger.state = "infrastructure_error"
+    scheduler.delete_artifact(
+        tenant_id=TENANT, principal_id=PRINCIPAL, attempt_id=result["attempt_id"]
+    )
+    with pytest.raises(ValidationArtifactError, match="does not exist"):
+        artifacts.get(result["attempt_id"])
