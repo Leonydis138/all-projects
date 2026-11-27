@@ -26,6 +26,7 @@ def test_operator_can_submit_analysis_and_result_is_durable_record(monkeypatch):
     monkeypatch.setattr(api, "tenant_audit", AuditLog())
     monkeypatch.setattr(api, "audit", AuditLog())
     monkeypatch.setattr(api, "authenticate_api_key", lambda token, tenant: OPERATOR)
+    monkeypatch.setattr(api, "gated", lambda *args, **kwargs: {"allowed": True})
     client = TestClient(api.app)
     response = client.post(
         "/v1/tenant/code-analysis",
@@ -46,6 +47,7 @@ def test_reader_cannot_submit_but_can_list_analysis(monkeypatch):
     monkeypatch.setattr(api, "tenant_audit", AuditLog())
     monkeypatch.setattr(api, "audit", AuditLog())
     monkeypatch.setattr(api, "authenticate_api_key", lambda token, tenant: READER)
+    monkeypatch.setattr(api, "gated", lambda *args, **kwargs: {"allowed": True})
     client = TestClient(api.app)
     headers = {"Authorization": f"Bearer {TOKEN}", "X-OMNIS-Tenant": TENANT}
     denied = client.post("/v1/tenant/code-analysis", headers=headers,
