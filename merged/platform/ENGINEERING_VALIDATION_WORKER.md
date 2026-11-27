@@ -287,8 +287,9 @@ requires all of the following settings:
 
 A partial or malformed enabled configuration prevents application startup;
 there is no fallback to the general application database role. Private keys
-must never be placed in these settings. The endpoint is audited by the existing
-`/v1/` request-audit middleware. The HTTPS confirmation is an operator
+must never be placed in these settings. The endpoint accepts only `application/json` and caps the queue envelope at
+4 KiB before parsing. The endpoint is audited by the existing `/v1/`
+request-audit middleware. The HTTPS confirmation is an operator
 assertion, not automatic proof of ingress configuration; deployment review
 must verify TLS termination, trusted proxy handling, network isolation,
 rate-limiting, key rotation/revocation, and the dedicated database role's
