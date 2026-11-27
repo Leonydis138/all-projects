@@ -2,8 +2,9 @@
 
 This module is for a separate operator-owned scheduler process. It is not
 mounted into the FastAPI application and never exposes a dispatch HTTP route.
-The caller must supply repository snapshot metadata from a trusted intake
-component; this runtime only signs, persists, and publishes the dispatch.
+The low-level orchestrator builder accepts trusted snapshot metadata; the full
+service builder composes persisted proposal retrieval, immutable GitHub intake,
+private attempt-scoped artifacts, signing, ledger persistence, and queue publish.
 """
 from __future__ import annotations
 
