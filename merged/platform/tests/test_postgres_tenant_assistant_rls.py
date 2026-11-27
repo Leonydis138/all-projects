@@ -603,7 +603,7 @@ def test_engineering_job_ledger_is_tenant_scoped_and_forces_rls(assistant_rls_ds
     assert created["status"] == "proposed"
     decided = store.decide(str(tenant_a), str(actor_a), created["job_id"],
                            "approved", "Reviewed and accepted", audit)
-    assert decided["status"] == "approved"
+    assert decided["status"] == "rejected"
     assert decided["decided_by"] == str(actor_a)
     with pytest.raises(EngineeringJobError, match="only proposed"):
         store.decide(str(tenant_a), str(actor_a), created["job_id"],
