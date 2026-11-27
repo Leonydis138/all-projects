@@ -29,7 +29,7 @@ def test_javascript_xss_and_dynamic_eval_findings():
     assert {"JSSEC001", "JSSEC002"} <= rules
 
 
-@pytest.mark.parametrize("filename", ["/etc/passwd", "../secret.py", "src/../../secret.py", "bad\x00.py"])
+@pytest.mark.parametrize("filename", ["/etc/passwd", "../secret.py", "src/../../secret.py", r"src\\..\\secret.py", "C:/secret.py", "bad\x00.py"])
 def test_unsafe_filename_is_rejected(filename):
     with pytest.raises(CodeAnalysisError):
         analyze_source("print('safe')", filename, "python")
