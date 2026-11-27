@@ -212,8 +212,10 @@ class PostgresValidationQueue:
         """Fail closed on expired claimed work, then acknowledge atomically.
 
         Queue and dispatch rows are locked in one statement. A still-running
-        attempt is terminalized in a second statement, then its queue row is
-        acknowledged in a third statement in the same transaction. Keeping
+        attempt with an expired lease is terminalized in a second statement;
+        terminal rows with either expired or no lease are acknowledged in a
+        third statement in the same transaction. This also clears queue rows
+        left behind when a scheduler crashed during publication. Keeping
         these as ordered statements lets the database acknowledgement trigger
         observe the terminal dispatch state. A retry requires a fresh attempt.
         """
@@ -228,11 +230,15 @@ class PostgresValidationQueue:
                        JOIN omnis.tenant_validation_dispatch d
                          ON d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
                        WHERE q.tenant_id=%s AND q.acked_at IS NULL
-                         AND q.lease_token IS NOT NULL
-                         AND q.lease_expires_at <= now()
-                         AND (d.state='running' OR d.state IN
-                           ('passed','failed','blocked','cancelled','timed_out',
-                            'infrastructure_error','abandoned'))
+                         AND (
+                           (q.lease_token IS NOT NULL AND q.lease_expires_at <= now()
+                            AND (d.state='running' OR d.state IN
+                              ('passed','failed','blocked','cancelled','timed_out',
+                               'infrastructure_error','abandoned')))
+                           OR (q.lease_token IS NULL AND d.state IN
+                              ('passed','failed','blocked','cancelled','timed_out',
+                               'infrastructure_error','abandoned'))
+                         )
                        ORDER BY q.lease_expires_at, q.queue_id
                        LIMIT %s
                        FOR UPDATE OF q, d SKIP LOCKED""",
@@ -262,7 +268,8 @@ class PostgresValidationQueue:
                            lease_expires_at=NULL
                        FROM omnis.tenant_validation_dispatch d
                        WHERE q.tenant_id=%s AND q.queue_id=ANY(%s::uuid[])
-                         AND q.acked_at IS NULL AND q.lease_expires_at <= now()
+                         AND q.acked_at IS NULL
+                         AND (q.lease_token IS NULL OR q.lease_expires_at <= now())
                          AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
                          AND d.state IN ('passed','failed','blocked','cancelled','timed_out',
                                          'infrastructure_error','abandoned')
