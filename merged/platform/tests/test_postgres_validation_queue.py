@@ -153,6 +153,7 @@ def test_acknowledgement_requires_current_consumer_and_lease_token():
     queue(factory).acknowledge(queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1")
     sql, params = factory.connections[0].cur.statements[-1]
     assert "lease_owner=%s" in sql and "lease_token=%s" in sql and "acked_at IS NULL" in sql
+    assert "d.state IN ('passed','failed','blocked','cancelled','timed_out'," in sql
     assert params == (TENANT, QUEUE_ID, "consumer-1", LEASE)
 
 
@@ -170,6 +171,7 @@ def test_release_requires_current_lease_and_uses_bounded_delay():
     sql, params = factory.connections[0].cur.statements[-1]
     assert "available_at=now()" in sql
     assert "lease_token=%s" in sql
+    assert "d.state='published'" in sql
     assert params == (15, TENANT, QUEUE_ID, "consumer-1", LEASE)
     with pytest.raises(ValidationQueueError, match="delay_seconds"):
         queue(factory).release(
@@ -212,6 +214,7 @@ def test_renew_extends_only_the_current_unexpired_lease():
     assert "SET lease_expires_at=now()" in sql
     assert "lease_owner=%s" in sql and "lease_token=%s" in sql
     assert "lease_expires_at > now()" in sql
+    assert "d.state IN ('published','running')" in sql
     assert params == (90, TENANT, QUEUE_ID, "consumer-1", LEASE)
 
 
