@@ -28,6 +28,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 24. `024_validation_dispatch_proposed_job_guard.sql` requires every dispatch to bind to the exact current proposal and patch digest while the job remains proposed.
 25. `025_validation_dispatch_role_authority.sql` enforces the scheduler/collector result-state authority boundary in the database trigger.
 26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
+27. `027_approval_requires_passed_validation.sql` requires the latest validation attempt to pass for the exact proposal and patch before human approval; rejection remains available without validation.
 
 Example:
 
@@ -58,13 +59,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 023_tenant_validation_dispatch_
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 024_validation_dispatch_proposed_job_guard.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_authority.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-six migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-seven migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -82,7 +84,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-024, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-027, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
@@ -101,6 +103,7 @@ GRANT SELECT ON omnis.tenant_usage_policy TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_usage_event TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO omnis_app;
+GRANT SELECT ON omnis.tenant_engineering_validation TO omnis_app;
 ```
 
 Do not grant DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. Migration
