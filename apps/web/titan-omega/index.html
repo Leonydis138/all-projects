@@ -12102,6 +12102,22 @@ const WindowGeometry = (() => {
          ******************************************************************/
         const MarkdownEditorApp = (() => {
             function renderMd(src) {
+                function safeMarkdownUrl(raw, image = false) {
+                    try {
+                        const parsed = new URL(String(raw).trim(), window.location.href);
+                        if (parsed.username || parsed.password) return null;
+                        if (image) {
+                            if (!["http:", "https:"].includes(parsed.protocol)) return null;
+                            if (parsed.protocol !== "https:" && parsed.origin !== window.location.origin) return null;
+                        } else if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
+                            return null;
+                        }
+                        return Utils.escapeHtml(parsed.href);
+                    } catch {
+                        return null;
+                    }
+                }
+
                 return src
                     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                     .replace(/^#{4} (.+)$/gm, "<h4>$1</h4>").replace(/^#{3} (.+)$/gm, "<h3>$1</h3>")
