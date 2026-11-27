@@ -61,7 +61,7 @@ test("static code analysis requires both engineering and governance authority", 
 });
 
 test("tenant reconnect clears old authority before authentication completes", () => {
-  assert.match(script, /state\.permissions=\[\];state\.identity=null;state\.jobs=\[\];syncPermissionControls\(\)/);
+  assert.match(script, /state\.permissions=\[\];state\.identity=null;state\.jobs=\[\];clearAnalysisDraft\(\);syncPermissionControls\(\)/);
   assert.match(script, /clearTenant\(\);setStatus\('tenantIdentity','Tenant connection failed:/);
 });
 
