@@ -192,12 +192,15 @@ class PostgresValidationQueue:
             with db.cursor() as cur:
                 self._scope(cur)
                 cur.execute(
-                    """UPDATE omnis.tenant_validation_dispatch_queue
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
                        SET lease_expires_at=now() + (%s * interval '1 second')
-                       WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL
-                         AND lease_expires_at > now()
-                       RETURNING lease_expires_at""",
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=%s AND q.lease_owner=%s
+                         AND q.lease_token=%s AND q.acked_at IS NULL
+                         AND q.lease_expires_at > now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state IN ('published','running')
+                       RETURNING q.lease_expires_at""",
                     (lease_seconds, self.tenant_id, queue, consumer, token),
                 )
                 row = cur.fetchone()
@@ -283,12 +286,17 @@ class PostgresValidationQueue:
             with db.cursor() as cur:
                 self._scope(cur)
                 cur.execute(
-                    """UPDATE omnis.tenant_validation_dispatch_queue
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
                        SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
                            lease_expires_at=NULL
-                       WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL AND lease_expires_at > now()
-                       RETURNING queue_id""",
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=%s AND q.lease_owner=%s
+                         AND q.lease_token=%s AND q.acked_at IS NULL
+                         AND q.lease_expires_at > now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state IN ('passed','failed','blocked','cancelled','timed_out',
+                                         'infrastructure_error','abandoned')
+                       RETURNING q.queue_id""",
                     (self.tenant_id, queue, consumer, token),
                 )
                 if cur.fetchone() is None:
@@ -307,12 +315,16 @@ class PostgresValidationQueue:
             with db.cursor() as cur:
                 self._scope(cur)
                 cur.execute(
-                    """UPDATE omnis.tenant_validation_dispatch_queue
+                    """UPDATE omnis.tenant_validation_dispatch_queue q
                        SET available_at=now() + (%s * interval '1 second'),
                            lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL
-                       WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL AND lease_expires_at > now()
-                       RETURNING queue_id""",
+                       FROM omnis.tenant_validation_dispatch d
+                       WHERE q.tenant_id=%s AND q.queue_id=%s AND q.lease_owner=%s
+                         AND q.lease_token=%s AND q.acked_at IS NULL
+                         AND q.lease_expires_at > now()
+                         AND d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         AND d.state='published'
+                       RETURNING q.queue_id""",
                     (delay_seconds, self.tenant_id, queue, consumer, token),
                 )
                 if cur.fetchone() is None:
