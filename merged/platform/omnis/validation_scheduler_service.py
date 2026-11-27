@@ -71,15 +71,22 @@ class ValidationSchedulerService:
         job = self._uuid(job_id, "job_id")
 
         issuer = getattr(self.orchestrator, "issuer", None)
-        if not isinstance(issuer, object) or issuer is None:
+        if issuer is None:
             raise ValidationSchedulerServiceError("trusted scheduler issuer is unavailable")
         if worker_id not in set(getattr(issuer, "trusted_worker_ids", {}).values()):
             raise ValidationSchedulerServiceError("worker identity is not registered")
         if profile_id not in getattr(issuer, "allowed_profiles", {}):
             raise ValidationSchedulerServiceError("execution profile is not allowlisted")
+        if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 1 <= lifetime_seconds <= 900:
+            raise ValidationSchedulerServiceError("manifest lifetime must be between 1 and 900 seconds")
 
         record = self.job_store.get(tenant, principal, job)
-        if not isinstance(record, dict) or record.get("status") != "proposed":
+        if (
+            not isinstance(record, dict)
+            or record.get("tenant_id") != tenant
+            or record.get("job_id") != job
+            or record.get("status") != "proposed"
+        ):
             raise ValidationSchedulerServiceError("only a current proposed engineering job can be dispatched")
         proposal = record.get("proposal")
         try:
