@@ -56,6 +56,7 @@ class ValidationDispatchOrchestrator:
         source_tree_sha256: str,
         profile_id: str,
         lifetime_seconds: int = 300,
+        attempt_id: str | None = None,
     ) -> dict[str, Any]:
         """Issue nonce-bound manifest, persist it, then publish opaque metadata.
 
@@ -77,6 +78,7 @@ class ValidationDispatchOrchestrator:
             source_tree_sha256=source_tree_sha256,
             profile_id=profile_id,
             lifetime_seconds=lifetime_seconds,
+            attempt_id=self._uuid(attempt_id, "attempt_id") if attempt_id is not None else None,
         )
         try:
             prepared = self.ledger.prepare(
