@@ -108,6 +108,9 @@ class WorkerCredentialVerifier:
             raise WorkerCredentialError("bearer credential is malformed")
         try:
             raw = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+            canonical_token = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+            if canonical_token != token:
+                raise WorkerCredentialError("bearer credential encoding is not canonical")
             import json
             document = json.loads(raw.decode("utf-8"))
             if canonical_json(document) != raw:
