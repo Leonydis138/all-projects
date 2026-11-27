@@ -89,7 +89,7 @@ class FilesystemValidationArtifactStore:
         expected_patch_sha256: str,
     ) -> ValidationArtifact:
         attempt = self._attempt(attempt_id)
-        if not isinstance(patch, str) or not patch:
+        if not isinstance(patch, str) or not patch or len(patch) > 100000:
             raise ValidationArtifactError("patch must be non-empty UTF-8 text")
         try:
             patch_bytes = patch.encode("utf-8")
@@ -179,6 +179,10 @@ class FilesystemValidationArtifactStore:
             patch = patch_path.read_text(encoding="utf-8")
         except (OSError, UnicodeError, ValueError) as exc:
             raise ValidationArtifactError("validation artifact metadata or patch is malformed") from exc
+        if set(entry.name for entry in directory.iterdir()) != {
+            "snapshot", "patch.diff", "metadata.json"
+        }:
+            raise ValidationArtifactError("validation artifact directory contains unexpected entries")
         if not isinstance(metadata, dict) or set(metadata) != {
             "schema", "attempt_id", "source_tree_sha256", "patch_sha256"
         }:
@@ -187,7 +191,12 @@ class FilesystemValidationArtifactStore:
             raise ValidationArtifactError("validation artifact identity mismatch")
         patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
         try:
-            source_digest = DockerValidationRunner._snapshot_digest(snapshot_path)
+            with tempfile.TemporaryDirectory(prefix="omnis-artifact-verify-") as temp:
+                verified_snapshot = Path(temp) / "snapshot"
+                DockerValidationRunner._copy_snapshot(
+                    snapshot_path, verified_snapshot, self.max_workspace_bytes
+                )
+                source_digest = DockerValidationRunner._snapshot_digest(verified_snapshot)
         except (OSError, ValidationWorkerError) as exc:
             raise ValidationArtifactError("stored snapshot is unsafe or unavailable") from exc
         if patch_digest != metadata["patch_sha256"] or source_digest != metadata["source_tree_sha256"]:
@@ -203,7 +212,7 @@ class FilesystemValidationArtifactStore:
     def delete(self, attempt_id: str) -> None:
         attempt = self._attempt(attempt_id)
         directory = self.root / attempt
-        if not directory.exists():
+        if not directory.exists() and not directory.is_symlink():
             return
         if directory.is_symlink() or not directory.is_dir():
             raise ValidationArtifactError("refusing to delete an unsafe artifact path")
