@@ -17,8 +17,12 @@ from .postgres_validation_dispatch import PostgresValidationDispatchLedger
 from .validation_dispatch_claim import ValidationDispatchClaimService
 from .validation_worker_credentials import (
     WorkerCredentialVerifier,
+    WORKER_RESULT_CREDENTIAL_AUDIENCE,
     create_worker_claim_router,
 )
+from .postgres_audit import PostgresAuditLog
+from .postgres_validation_evidence import PostgresValidationEvidenceCollector
+from .validation_result_transport import create_worker_result_router
 
 _ENABLED = "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED"
 _TLS_ACK = "OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED"
@@ -137,3 +141,101 @@ def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None)
         trusted_worker_ids=worker_ids,
     )
     return create_worker_claim_router(service=service, verifier=verifier, require_https=True)
+
+
+
+_RESULT_ENABLED = "OMNIS_VALIDATION_RESULT_SUBMIT_ENABLED"
+_RESULT_TLS_ACK = "OMNIS_VALIDATION_RESULT_SUBMIT_HTTPS_TERMINATION_CONFIRMED"
+_RESULT_DSN = "OMNIS_VALIDATION_RESULT_DATABASE_URL"
+_RESULT_PRINCIPAL = "OMNIS_VALIDATION_RESULT_COLLECTOR_PRINCIPAL_ID"
+_RESULT_CREDENTIAL_KEYS = "OMNIS_VALIDATION_RESULT_CREDENTIAL_PUBLIC_KEYS_JSON"
+_RESULT_CREDENTIAL_WORKERS = "OMNIS_VALIDATION_RESULT_CREDENTIAL_WORKER_IDS_JSON"
+_RESULT_WORKER_KEYS = "OMNIS_VALIDATION_RESULT_WORKER_PUBLIC_KEYS_JSON"
+_RESULT_SCHEDULER_KEYS = "OMNIS_VALIDATION_RESULT_SCHEDULER_PUBLIC_KEYS_JSON"
+_RESULT_WORKERS = "OMNIS_VALIDATION_RESULT_WORKER_IDS_JSON"
+_RESULT_PROFILES = "OMNIS_VALIDATION_RESULT_ALLOWED_PROFILES_JSON"
+
+
+def build_worker_result_router_from_env(environ: Mapping[str, str] | None = None):
+    """Build result ingress only with a complete, isolated collector configuration."""
+    env = os.environ if environ is None else environ
+    enabled = env.get(_RESULT_ENABLED, "").strip().lower()
+    required = (
+        _RESULT_TLS_ACK, _RESULT_DSN, _RESULT_PRINCIPAL, _RESULT_CREDENTIAL_KEYS,
+        _RESULT_CREDENTIAL_WORKERS, _RESULT_WORKER_KEYS, _RESULT_SCHEDULER_KEYS,
+        _RESULT_WORKERS, _RESULT_PROFILES,
+    )
+    present = [name for name in required if env.get(name)]
+    if enabled not in {"", "true", "false"}:
+        raise WorkerClaimRuntimeConfigurationError(f"{_RESULT_ENABLED} must be true or false")
+    if enabled != "true":
+        if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
+            raise WorkerClaimRuntimeConfigurationError(
+                f"worker result settings are present while result ingress is {state}"
+            )
+        return None
+    missing = [name for name in required if not env.get(name, "").strip()]
+    if missing:
+        raise WorkerClaimRuntimeConfigurationError(
+            "worker result ingress is enabled but required settings are missing: " + ", ".join(missing)
+        )
+    if env[_RESULT_TLS_ACK].strip().lower() != "true":
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_RESULT_TLS_ACK} must be true before mounting result ingress"
+        )
+    dsn = env[_RESULT_DSN].strip()
+    if not dsn.startswith(("postgresql://", "postgres://")):
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_RESULT_DSN} must be a dedicated PostgreSQL collector DSN"
+        )
+    principal = env[_RESULT_PRINCIPAL].strip()
+    try:
+        if str(UUID(principal)) != principal:
+            raise ValueError("non-canonical UUID")
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_RESULT_PRINCIPAL} must be a canonical UUID"
+        ) from exc
+
+    credential_keys = _public_keyring(env[_RESULT_CREDENTIAL_KEYS])
+    credential_workers_raw = _json_object(env[_RESULT_CREDENTIAL_WORKERS], _RESULT_CREDENTIAL_WORKERS)
+    credential_workers = {key: value for key, value in credential_workers_raw.items()
+                          if isinstance(value, str) and value.strip()}
+    if set(credential_keys) != set(credential_workers) or len(credential_workers) != len(credential_workers_raw):
+        raise WorkerClaimRuntimeConfigurationError("result credential key and worker mappings must match exactly")
+
+    worker_keys = _public_keyring(env[_RESULT_WORKER_KEYS])
+    scheduler_keys = _public_keyring(env[_RESULT_SCHEDULER_KEYS])
+    worker_ids_raw = _json_object(env[_RESULT_WORKERS], _RESULT_WORKERS)
+    worker_ids = {key: value for key, value in worker_ids_raw.items()
+                  if isinstance(value, str) and value.strip()}
+    if set(worker_keys) != set(worker_ids) or len(worker_ids) != len(worker_ids_raw):
+        raise WorkerClaimRuntimeConfigurationError("result signing key and worker mappings must match exactly")
+    profiles_raw = _json_object(env[_RESULT_PROFILES], _RESULT_PROFILES)
+    profiles = {}
+    for profile_id, profile in profiles_raw.items():
+        if not isinstance(profile, dict) or set(profile) != {
+            "profile_version", "image_digest", "command_sha256"
+        }:
+            raise WorkerClaimRuntimeConfigurationError("result execution profile registry is malformed")
+        profiles[profile_id] = profile
+
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys=credential_keys,
+        trusted_worker_ids=credential_workers,
+        audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+    )
+    collector = PostgresValidationEvidenceCollector(
+        dsn,
+        trusted_scheduler_keys=scheduler_keys,
+        trusted_worker_keys=worker_keys,
+        trusted_worker_ids=worker_ids,
+        allowed_profiles=profiles,
+        expected_audience=worker_ids,
+        collector_principal_id=principal,
+    )
+    audit_log = PostgresAuditLog(dsn, actor="omnis-validation-result-collector")
+    return create_worker_result_router(
+        collector=collector, audit_log=audit_log, verifier=verifier, require_https=True
+    )
