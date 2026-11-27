@@ -274,6 +274,26 @@ class ValidationRepositorySnapshotIntake:
             temporary.cleanup()
             raise
 
+    def extract_archive_bytes(
+        self, archive: bytes, destination: str | Path
+    ) -> Path:
+        """Safely extract a bounded repository archive into a new private directory."""
+        if not isinstance(archive, bytes) or not archive:
+            raise ValidationRepositoryIntakeError("repository archive bytes are required")
+        if len(archive) > self.max_archive_bytes:
+            raise ValidationRepositoryIntakeError("repository archive exceeds the configured limit")
+        target = Path(destination)
+        if target.exists() or target.is_symlink():
+            raise ValidationRepositoryIntakeError("archive destination must not already exist")
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        target.mkdir(mode=0o700)
+        try:
+            self._extract_archive(archive, target)
+        except Exception:
+            shutil.rmtree(target, ignore_errors=True)
+            raise
+        return target
+
     def _extract_archive(self, archive_bytes: bytes, destination: Path) -> None:
         try:
             archive = tarfile.open(fileobj=io.BytesIO(archive_bytes), mode="r:gz")
