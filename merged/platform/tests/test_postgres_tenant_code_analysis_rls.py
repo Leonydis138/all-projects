@@ -132,6 +132,11 @@ def test_code_analysis_records_are_tenant_isolated_and_append_only(code_analysis
             "SELECT analysis_id FROM omnis.tenant_code_analysis WHERE tenant_id=%s",
             (tenant_b,),
         ).fetchall() == []
+        db.commit()
+
+    with _runtime(code_analysis_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_a,))
         with pytest.raises(psycopg.Error):
             db.execute(
                 """INSERT INTO omnis.tenant_code_analysis
@@ -139,7 +144,6 @@ def test_code_analysis_records_are_tenant_isolated_and_append_only(code_analysis
                    VALUES (%s,%s,%s,'src/b.py','python',%s::jsonb)""",
                 (tenant_b, actor_b, digest_b, json.dumps(_analysis(digest_b))),
             )
-        db.rollback()
 
     with psycopg.connect(code_analysis_dsn) as db:
         assert db.execute(
