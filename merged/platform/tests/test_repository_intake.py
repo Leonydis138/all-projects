@@ -246,7 +246,7 @@ def test_github_commit_resolution_rejects_abbreviated_sha():
 
 
 def test_intake_preserves_owner_executable_bit_for_fixed_validation_commands(tmp_path):
-    archive = make_tar([("scripts/check.sh", "file", (b"#!/bin/sh\\nexit 0\\n", 0o755))])
+    archive = make_tar([("scripts/check.sh", "file", (b"#!/bin/sh\nexit 0\n", 0o755))])
     staged = intake(FakeArchiveProvider(archive)).stage(
         repository="owner/repo", base_ref="main", patch="patch"
     )
