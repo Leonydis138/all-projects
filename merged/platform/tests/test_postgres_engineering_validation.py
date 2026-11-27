@@ -87,7 +87,7 @@ def validation_dsn():
             f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}"
         )
         db.execute(
-            f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
+            f"GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
         )
         db.execute("""
             DO $$
@@ -97,6 +97,9 @@ def validation_dsn():
                 END IF;
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_collector') THEN
                     CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_consumer') THEN
+                    CREATE ROLE omnis_validation_consumer NOLOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
             END
             $$;
