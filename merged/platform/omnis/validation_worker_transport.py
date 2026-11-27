@@ -149,7 +149,7 @@ class HTTPSValidationWorkerTransport:
                         file_info = tarfile.TarInfo(arcname)
                         file_info.type = tarfile.REGTYPE
                         file_info.size = info.st_size
-                        file_info.mode = 0o600
+                        file_info.mode = stat.S_IMODE(info.st_mode)
                         file_info.uid = file_info.gid = 0
                         file_info.uname = file_info.gname = ""
                         file_info.mtime = 0
