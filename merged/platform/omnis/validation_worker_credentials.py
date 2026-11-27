@@ -1,0 +1,185 @@
+"""Short-lived Ed25519 workload credentials and claim endpoint.
+
+Credentials are bearer tokens intended for TLS-protected control-plane transport.
+The trusted keyring and key-id-to-worker mapping are provisioned out of band.
+No worker identity is accepted from the queue message or request body.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any, Mapping
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request
+
+from .validation_dispatch_claim import (
+    ValidationDispatchClaimError,
+    ValidationDispatchClaimService,
+)
+from .validation_protocol import (
+    ValidationProtocolError,
+    canonical_json,
+    sign_document,
+    verify_document,
+)
+
+WORKER_CREDENTIAL_PURPOSE = "omnis-validation-worker-credential"
+WORKER_CREDENTIAL_AUDIENCE = "omnis-validation-dispatch-claim"
+_MAX_CREDENTIAL_LIFETIME_SECONDS = 300
+_CLOCK_SKEW_SECONDS = 30
+_WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+
+class WorkerCredentialError(ValueError):
+    """A workload credential is invalid, expired, or not trusted."""
+
+
+def _parse_time(value: Any, field: str) -> datetime:
+    if not isinstance(value, str) or len(value) > 40:
+        raise WorkerCredentialError(f"{field} is malformed")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise WorkerCredentialError(f"{field} is malformed") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise WorkerCredentialError(f"{field} must include a timezone")
+    return parsed.astimezone(timezone.utc)
+
+
+def issue_worker_credential(*, worker_id: str, private_key: Any,
+                            lifetime_seconds: int = 120,
+                            now: datetime | None = None) -> str:
+    """Issue a compact signed bearer credential for a provisioned worker."""
+    if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
+        raise WorkerCredentialError("worker_id is invalid")
+    if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 1 <= lifetime_seconds <= _MAX_CREDENTIAL_LIFETIME_SECONDS:
+        raise WorkerCredentialError("credential lifetime must be between 1 and 300 seconds")
+    issued = now or datetime.now(timezone.utc)
+    if issued.tzinfo is None or issued.utcoffset() is None:
+        raise WorkerCredentialError("credential issue time must be timezone-aware")
+    issued = issued.astimezone(timezone.utc)
+    payload = {
+        "schema": "omnis-validation-worker-credential-v1",
+        "worker_id": worker_id,
+        "audience": WORKER_CREDENTIAL_AUDIENCE,
+        "token_id": str(UUID(int=__import__("secrets").randbits(128), version=4)),
+        "issued_at": issued.isoformat(),
+        "expires_at": (issued + timedelta(seconds=lifetime_seconds)).isoformat(),
+    }
+    try:
+        document = sign_document(payload, private_key, purpose=WORKER_CREDENTIAL_PURPOSE)
+        encoded = base64.urlsafe_b64encode(canonical_json(document)).decode("ascii").rstrip("=")
+        return encoded
+    except ValidationProtocolError as exc:
+        raise WorkerCredentialError("unable to issue workload credential") from exc
+
+
+class WorkerCredentialVerifier:
+    """Verify short-lived bearer credentials against an out-of-band worker keyring."""
+
+    def __init__(self, *, trusted_public_keys: Mapping[str, bytes],
+                 trusted_worker_ids: Mapping[str, str],
+                 audience: str = WORKER_CREDENTIAL_AUDIENCE,
+                 clock_skew_seconds: int = _CLOCK_SKEW_SECONDS,
+                 max_lifetime_seconds: int = _MAX_CREDENTIAL_LIFETIME_SECONDS) -> None:
+        if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
+            raise ValueError("trusted worker public keys are required")
+        if not isinstance(trusted_worker_ids, Mapping) or not trusted_worker_ids:
+            raise ValueError("trusted key-id-to-worker mapping is required")
+        if audience != WORKER_CREDENTIAL_AUDIENCE:
+            raise ValueError("worker credential audience is fixed by protocol")
+        if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or not 0 <= clock_skew_seconds <= 120:
+            raise ValueError("clock skew allowance is outside policy")
+        if isinstance(max_lifetime_seconds, bool) or not isinstance(max_lifetime_seconds, int) or not 1 <= max_lifetime_seconds <= _MAX_CREDENTIAL_LIFETIME_SECONDS:
+            raise ValueError("maximum credential lifetime is outside policy")
+        self.trusted_public_keys = dict(trusted_public_keys)
+        self.trusted_worker_ids = dict(trusted_worker_ids)
+        self.audience = audience
+        self.clock_skew_seconds = clock_skew_seconds
+        self.max_lifetime_seconds = max_lifetime_seconds
+
+    def verify(self, token: str, *, now: datetime | None = None) -> str:
+        if not isinstance(token, str) or not 1 <= len(token) <= 8192 or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
+            raise WorkerCredentialError("bearer credential is malformed")
+        try:
+            raw = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+            import json
+            document = json.loads(raw.decode("utf-8"))
+            if canonical_json(document) != raw:
+                raise WorkerCredentialError("bearer credential is not canonical")
+            payload = verify_document(document, self.trusted_public_keys,
+                                      expected_purpose=WORKER_CREDENTIAL_PURPOSE)
+        except (ValueError, UnicodeError, binascii.Error, ValidationProtocolError) as exc:
+            raise WorkerCredentialError("bearer credential signature or encoding is invalid") from exc
+        if set(payload) != {"schema", "worker_id", "audience", "token_id", "issued_at", "expires_at"}:
+            raise WorkerCredentialError("credential claims are incomplete or contain unsupported fields")
+        if payload.get("schema") != "omnis-validation-worker-credential-v1" or payload.get("audience") != self.audience:
+            raise WorkerCredentialError("credential schema or audience is not accepted")
+        worker_id = payload.get("worker_id")
+        if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
+            raise WorkerCredentialError("credential worker identity is malformed")
+        try:
+            token_id = str(UUID(payload.get("token_id")))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise WorkerCredentialError("credential token_id must be a UUID") from exc
+        if token_id != payload.get("token_id"):
+            raise WorkerCredentialError("credential token_id must be canonical")
+        key_id = document.get("key_id") if isinstance(document, dict) else None
+        if self.trusted_worker_ids.get(key_id) != worker_id:
+            raise WorkerCredentialError("credential signing key is not provisioned for this worker")
+        issued = _parse_time(payload.get("issued_at"), "issued_at")
+        expires = _parse_time(payload.get("expires_at"), "expires_at")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise WorkerCredentialError("verification time must be timezone-aware")
+        current = current.astimezone(timezone.utc)
+        if issued > current + timedelta(seconds=self.clock_skew_seconds):
+            raise WorkerCredentialError("credential is not yet valid")
+        if expires <= current - timedelta(seconds=self.clock_skew_seconds):
+            raise WorkerCredentialError("credential has expired")
+        if expires <= issued or (expires - issued).total_seconds() > self.max_lifetime_seconds:
+            raise WorkerCredentialError("credential lifetime exceeds policy")
+        return worker_id
+
+
+def create_worker_claim_router(*, service: ValidationDispatchClaimService,
+                               verifier: WorkerCredentialVerifier) -> APIRouter:
+    """Create the authenticated claim endpoint for inclusion by a host API.
+
+    The host MUST serve this route only over HTTPS and provision verifier keys
+    out of band. The worker sends the opaque queue envelope as JSON and its
+    signed credential as an Authorization bearer token.
+    """
+    if not isinstance(service, ValidationDispatchClaimService):
+        raise ValueError("a configured validation dispatch claim service is required")
+    if not isinstance(verifier, WorkerCredentialVerifier):
+        raise ValueError("a configured worker credential verifier is required")
+    router = APIRouter()
+
+    @router.post("/internal/validation/dispatch/claim")
+    async def claim_dispatch(request: Request):
+        authorization = request.headers.get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token or " " in token.strip():
+            raise HTTPException(status_code=401, detail="worker_credential_required")
+        try:
+            worker_id = verifier.verify(token.strip())
+        except WorkerCredentialError as exc:
+            raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
+        try:
+            envelope = await request.json()
+            if not isinstance(envelope, dict):
+                raise ValueError("dispatch envelope must be an object")
+            result = service.claim(queue_message=envelope, authenticated_worker_id=worker_id)
+            return result
+        except ValidationDispatchClaimError as exc:
+            if "does not match" in str(exc):
+                raise HTTPException(status_code=403, detail="worker_dispatch_mismatch") from exc
+            raise HTTPException(status_code=409, detail="dispatch_unavailable") from exc
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail="dispatch_envelope_invalid") from exc
+
+    return router
