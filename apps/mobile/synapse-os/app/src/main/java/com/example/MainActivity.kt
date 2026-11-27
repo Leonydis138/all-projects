@@ -97,12 +97,18 @@ class SecureCredentialStore(context: Context) {
     }
 }
 
-class OmnisApi(baseUrl: String, private val credential: String) {
-    private val root = baseUrl.trimEnd('/')
-    private val http = OkHttpClient.Builder()
+internal fun buildOmnisHttpClient(): OkHttpClient =
+    OkHttpClient.Builder()
+        // Tenant bearer credentials must never be replayed through HTTP redirects.
+        .followRedirects(false)
+        .followSslRedirects(false)
         .callTimeout(45, TimeUnit.SECONDS)
         .connectTimeout(12, TimeUnit.SECONDS)
         .build()
+
+class OmnisApi(baseUrl: String, private val credential: String) {
+    private val root = baseUrl.trimEnd('/')
+    private val http = buildOmnisHttpClient()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
@@ -204,6 +210,12 @@ fun OmnisApp() {
         identity = null
         conversationId = null
         messages.clear()
+        draft = ""
+        sourceUrl = ""
+        sourceResult = ""
+        usageResult = ""
+        sourceLicence = "unspecified"
+        tab = "Home"
         notice = "Session disconnected."
     }
 
@@ -237,8 +249,15 @@ fun OmnisApp() {
                 notice = "Secure tenant session established."
                 try { usageResult = candidate.usage().toString(2) } catch (_: Exception) { usageResult = "Usage information unavailable." }
             } catch (error: Exception) {
+                // A failed replacement login must not leave an older tenant credential
+                // or tenant-specific screen data available for the next app launch.
+                store.clear()
                 api = null
                 identity = null
+                conversationId = null
+                messages.clear()
+                usageResult = ""
+                sourceResult = ""
                 notice = error.message ?: "Connection failed."
             } finally {
                 busy = false
