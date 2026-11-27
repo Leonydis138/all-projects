@@ -5,6 +5,8 @@ Full history of the previously imported original repos is preserved. TITAN Ω is
 
 **New: [`merged/`](./merged)** holds a verbatim copy of everything (`merged/sources`) plus **OMNIS** (`merged/platform`), one platform that combines the projects' features behind a single API and console.
 
+**OMNIS Command** is the responsive engineering operator app at [`apps/web/omnis-command`](./apps/web/omnis-command), served through OMNIS at `/sites/omnis-command/`.
+
 | Area | What lives here |
 |---|---|
 | `apps/web` | React/TS web apps: Vantage-ARS, OmniGPT, Quantum Flow OS, Neural Sovereign, Project Genesis, CodeEvolveAI, TITAN Ω, Site Mirror Studio, SA Threads, SAT portal |
