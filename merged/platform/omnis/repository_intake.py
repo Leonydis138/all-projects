@@ -7,6 +7,7 @@ It does not execute repository code or publish a dispatch.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -239,7 +240,7 @@ class ValidationRepositorySnapshotIntake:
         if not isinstance(patch, str) or not patch or len(patch) > 100000:
             raise RepositoryIntakeError("proposal patch must contain 1-100000 characters")
         try:
-            patch_digest = __import__("hashlib").sha256(patch.encode("utf-8")).hexdigest()
+            patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
         except UnicodeEncodeError as exc:
             raise RepositoryIntakeError("proposal patch is not valid UTF-8") from exc
         commit_sha = self.provider.resolve_commit(repository, base_ref)
