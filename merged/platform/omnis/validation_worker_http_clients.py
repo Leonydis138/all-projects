@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import ssl
+from pathlib import Path
 from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
 
@@ -16,6 +17,24 @@ _MAX_RESPONSE_BYTES = 1_048_576
 
 class WorkerControlPlaneClientError(RuntimeError):
     """The worker could not complete an authenticated control-plane exchange."""
+
+
+class RotatingFileCredentialProvider:
+    """Read a short-lived bearer credential from a mounted secret file per call."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        if self.path.is_symlink() or not self.path.is_file():
+            raise ValueError("worker credential file must be a regular non-symlink file")
+
+    def __call__(self) -> str:
+        try:
+            token = self.path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeError) as exc:
+            raise WorkerControlPlaneClientError("worker credential file is unavailable") from exc
+        if not token or len(token) > 8192 or any(char.isspace() for char in token):
+            raise WorkerControlPlaneClientError("worker credential file contains an invalid token")
+        return token
 
 
 def _unique_object(pairs):
