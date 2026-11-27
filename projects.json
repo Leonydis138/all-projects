@@ -74,6 +74,15 @@
    }
   },
   {
+   "path": "apps/web/omnis-command",
+   "kind": "static",
+   "summary": "OMNIS Command responsive operator app for project discovery, tenant engineering proposals, governance, and evidence inspection",
+   "validation": {
+    "test": "structural",
+    "build": "structural"
+   }
+  },
+  {
    "path": "apps/web/sa-threads",
    "kind": "node",
    "summary": "SA Threads online fashion store",
