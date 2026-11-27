@@ -38,3 +38,16 @@ def test_integrated_code_editor_does_not_execute_source_in_page_origin():
     assert "Execution disabled" in html
     assert html.count("function safeMarkdownUrl(raw, image = false)") == 2
     assert "href=\'$2\'" not in html
+
+def test_titan_markdown_renderers_enforce_protocol_and_origin_boundaries():
+    html = (config.REPOSITORY_ROOT / "apps" / "web" / "titan-omega" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    # Both Markdown entry points must reject credential-bearing URLs and keep
+    # image loads on HTTPS or the workspace's own origin.
+    assert html.count("if (parsed.username || parsed.password) return null;") == 2
+    assert html.count('if (![\\"http:\\", \\"https:\\"].includes(parsed.protocol)) return null;') == 2
+    assert html.count('parsed.origin !== window.location.origin') == 2
+    assert html.count('![\\"http:\\", \\"https:\\", \\"mailto:\\"].includes(parsed.protocol)') == 2
+    assert 'referrerpolicy="no-referrer"' in html
+    assert 'rel="noopener noreferrer"' in html
