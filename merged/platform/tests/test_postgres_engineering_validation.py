@@ -1007,7 +1007,7 @@ def test_postgres_scheduler_service_stages_persisted_proposal_and_artifact(valid
         root = tarfile.TarInfo("example-project-root/")
         root.type = tarfile.DIRTYPE
         archive.addfile(root)
-        source = b"print('base')\\n"
+        source = b"print('base')\n"
         file_info = tarfile.TarInfo("example-project-root/example.py")
         file_info.size = len(source)
         archive.addfile(file_info, io.BytesIO(source))
