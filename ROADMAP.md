@@ -115,7 +115,8 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Add fail-closed expired-lease recovery: a claimed worker crash becomes an auditable infrastructure error and cannot replay the same attempt.
 - [x] Enforce bounded queue lease renewal and terminal-only acknowledgement in both the PostgreSQL adapter and database trigger.
 - [x] Verify the signed patch and normalized source-tree digest before Docker container creation; reject mismatched inputs before untrusted code executes.
-- [ ] Deploy the queue consumer and connect it end-to-end to immutable repository intake, the disposable worker VM, and the least-privilege evidence collector; verify the runner on an isolated host before production use.
+- [x] Resolve proposal base refs to immutable GitHub commit SHAs, safely extract bounded archives, compute the worker-identical source-tree digest, and stage patch/snapshot artifacts by attempt ID on a private shared volume.
+- [ ] Deploy the authenticated queue consumer and remote worker transport; transfer attempt artifacts to a disposable worker VM, renew leases during execution, and acknowledge only after signed evidence collection. Verify the runner on an isolated host before production use.
 - [ ] Capture patch diffs, test output, dependency/security findings, and evidence references per job.
 - [ ] Require explicit approval of the exact validated patch digest before any repository write.
 - [ ] Create a pull request only; never push to a protected branch or auto-merge.
