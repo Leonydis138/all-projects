@@ -78,3 +78,9 @@ test("operator language choices cover every backend static-analysis adapter", ()
     assert.match(html, new RegExp(`<option value="${language}"`));
   }
 });
+
+test("disconnect and tenant reconnect clear source drafts from the previous session", () => {
+  assert.match(script, /function clearAnalysisDraft\(\)\{\$\('analysisCode'\)\.value='';/);
+  assert.match(script, /function clearTenant\(\)[\s\S]*?clearAnalysisDraft\(\)/);
+  assert.match(script, /async function connectTenant\(\)[\s\S]*?clearAnalysisDraft\(\)/);
+});
