@@ -14,7 +14,7 @@ From the repository root, the OMNIS gateway can serve it at:
 
 - Workspace state is stored locally in the browser's `localStorage`. It is not currently account-synchronized, encrypted at rest, or backed up to OMNIS.
 - The application does not call a project API or open a WebSocket in this imported version. Google Fonts are loaded from Google's font CDN.
-- The Code Editor remains available for editing, but its Run action is deliberately disabled in this integrated copy. The upstream implementation used `new Function` in the page's own origin, which could expose same-origin workspace data to arbitrary code entered there. Re-enable execution only after a separately reviewed, isolated runner with resource limits exists.
+- Markdown previews restrict links to HTTP(S)/mailto and images to HTTPS or same-origin URLs, with escaped rendered attributes.\n- The Code Editor remains available for editing, but its Run action is deliberately disabled in this integrated copy. The upstream implementation used `new Function` in the page's own origin, which could expose same-origin workspace data to arbitrary code entered there. Re-enable execution only after a separately reviewed, isolated runner with resource limits exists.
 - The terminal is a virtual filesystem and command simulator; it is not a host operating-system shell.
 - The local Cosmos AI, weather, presence, and system-monitor demonstrations are local simulations, not connected production services or verified live measurements.
 - Do not treat the local workspace lock as encryption. Use a private browser/OS profile on shared devices.
