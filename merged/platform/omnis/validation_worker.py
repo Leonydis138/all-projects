@@ -231,8 +231,11 @@ class DockerValidationRunner:
             "/bin/sh", "-lc", self._script(policy),
         ]
 
-    def run(self, repository_snapshot: str | Path, patch: str,
-            policy: ValidationPolicy) -> ValidationResult:
+    def run(
+        self, repository_snapshot: str | Path, patch: str, policy: ValidationPolicy,
+        *, expected_patch_sha256: str | None = None,
+        expected_source_tree_sha256: str | None = None,
+    ) -> ValidationResult:
         if not isinstance(patch, str) or not patch or len(patch.encode("utf-8")) > 100_000:
             raise ValidationWorkerError("patch must be non-empty UTF-8 text no larger than 100 KB")
         if not isinstance(policy, ValidationPolicy):
@@ -240,6 +243,15 @@ class DockerValidationRunner:
         if os.getuid() == 0:
             raise ValidationWorkerError("validation worker must run as a non-root host user")
         patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+        if expected_patch_sha256 is not None:
+            if not re.fullmatch(r"[0-9a-f]{64}", expected_patch_sha256):
+                raise ValidationWorkerError("expected patch digest is malformed")
+            if patch_digest != expected_patch_sha256:
+                raise ValidationWorkerError("patch digest differs from signed manifest")
+        if expected_source_tree_sha256 is not None and not re.fullmatch(
+            r"[0-9a-f]{64}", expected_source_tree_sha256
+        ):
+            raise ValidationWorkerError("expected source snapshot digest is malformed")
         started = datetime.now(timezone.utc)
         started_clock = time.monotonic()
         status = "failed"
@@ -273,6 +285,11 @@ class DockerValidationRunner:
                 raise ValidationWorkerError("Docker did not return a valid immutable image ID")
 
             snapshot_digest = self._snapshot_digest(workspace)
+            if (
+                expected_source_tree_sha256 is not None
+                and snapshot_digest != expected_source_tree_sha256
+            ):
+                raise ValidationWorkerError("source snapshot digest differs from signed manifest")
             try:
                 create = subprocess.run(
                     self._docker_create_args(container_name, workspace, patch_file, policy),
