@@ -101,6 +101,14 @@ After Vercel project creation and the first deployment:
 - Test tenant isolation with two separate tenant credentials and UUID headers.
 - Confirm that invalid, expired, revoked, and cross-tenant credentials fail closed.
 
-A Vercel project-creation attempt from the connected account returned HTTP 403
-(permission denied). A Vercel team member with project-creation permission must
-create or authorize the project before Git-connected deployment can proceed.
+Vercel's GitHub integration reported an existing `all-projects-merged2` project
+with root directory `merged/platform` and an earlier preview marked Ready. The
+connected Vercel management API did not expose that project, and a separate
+project-creation attempt returned HTTP 403 (permission denied); do not create a
+duplicate project. The integration subsequently blocked new preview builds with
+its Hobby-plan daily deployment limit (more than 100 deployments; retry after
+24 hours). The current branch's deployment has therefore not been built or
+runtime-verified. The `includeFiles` value in the root Vercel configuration is a
+single schema-compliant glob (under the 256-character limit); the next permitted
+build must confirm that the glob expands as intended and that the monorepo-root
+entrypoint resolves all source paths.
