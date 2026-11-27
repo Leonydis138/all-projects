@@ -232,3 +232,24 @@ def test_claim_route_requires_json_content_type():
 
     assert response.status_code == 415
     assert ledger.calls == []
+
+
+def test_noncanonical_base64url_alias_of_signed_credential_is_rejected():
+    import base64
+
+    key, _, _, verifier = fixture()
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    remainder = len(token) % 4
+    assert remainder in {2, 3}
+    last = alphabet.index(token[-1])
+    if remainder == 2:
+        alias = (last & 0b110000) | ((last + 1) & 0b001111)
+    else:
+        alias = (last & 0b111100) | ((last + 1) & 0b000011)
+    altered = token[:-1] + alphabet[alias]
+    original_bytes = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+    altered_bytes = base64.urlsafe_b64decode(altered + "=" * (-len(altered) % 4))
+    assert altered_bytes == original_bytes
+    with pytest.raises(WorkerCredentialError, match="encoding"):
+        verifier.verify(altered)
