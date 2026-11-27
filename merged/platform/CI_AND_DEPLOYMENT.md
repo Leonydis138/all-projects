@@ -51,7 +51,7 @@ Vercel is not required for Android installation or backend operation. The APK ca
 
 ## Engineering job ledger
 
-Apply migrations 001–022 in numeric order, including `018_tenant_engineering_jobs.sql` and `021_tenant_validation_nonce_registry.sql`. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
+Apply migrations 001–026 in numeric order, including the tenant job/evidence tables, nonce registry, dispatch ledger, authority guards, and durable validation queue. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
 
 The endpoints require tenant API credentials. All active tenant roles can inspect proposals with `engineering:read`; operators/admins/owners can propose with `engineering:propose`; admins/owners can approve or reject with `engineering:approve`. Operators can submit proposals; admins and owners can approve or reject them. This phase does not execute patches or write Git refs.
 
@@ -73,7 +73,7 @@ privileges. Both roles use transaction-local tenant and principal context for
 active service principals. The PostgreSQL readiness probe requires the nonce
 table to exist with forced RLS and tenant-scoped policies.
 
-Evidence is immutable after insertion. The database rejects evidence for a proposal whose stored digest no longer matches or whose job is no longer in the proposed state. This is a storage boundary, not proof that a runner is trustworthy: a production worker still needs authenticated execution, network/filesystem/resource isolation, patch-digest verification, and independently verifiable report hashing before this ledger can be treated as validation proof.
+Evidence is immutable after insertion. The database rejects evidence for a proposal whose stored digest no longer matches or whose job is no longer in the proposed state. This is a storage boundary, not proof that a runner is trustworthy. The worker foundation now verifies signed patch and normalized source-tree digests before Docker container creation, signs its execution report, and uses an isolated non-API process. Production still requires a deployed authenticated queue consumer/worker transport, disposable VM isolation, independently provisioned worker keys, and end-to-end acceptance before this ledger can be treated as validation proof.
 
 ## Isolated engineering validation worker (foundation)
 
@@ -89,7 +89,7 @@ Before running it:
 
 Each run uses a disposable container with `--network none`, a read-only root filesystem, dropped Linux capabilities, `no-new-privileges`, a non-root container UID, bounded CPU/memory/PIDs, a size-limited tmpfs workspace, a read-only patch input, a wall-clock timeout, and bounded captured output. The container is forcibly removed after execution. The report binds the run to the copied snapshot digest, immutable Docker image ID, and patch digest. The validator image must already be present locally and must include `git` plus every tool required by its policy.
 
-This is an isolation foundation, not yet a production trust attestation. The worker is not yet wired to the tenant job queue or migration 019; no worker role or evidence INSERT grant is provisioned. A later phase must bind the run to an immutable base snapshot, independently verify the patch and report digests, sign or otherwise attest the runner result, persist it through a dedicated least-privilege role, and require a human decision over the exact validated patch digest before any repository write. Never interpret a container exit code alone as proof of trustworthy validation.
+This is an isolation foundation, not yet a production trust attestation. The PostgreSQL dispatch ledger and durable queue, opt-in scheduler service, immutable GitHub commit/archive intake, private attempt-scoped snapshot/patch artifacts, and signed worker/collector protocol are implemented in code. The queue consumer and remote worker transport are not deployed, and the disposable VM boundary and production worker role are not yet provisioned. The remaining phase must transfer the exact staged artifact to the isolated worker, persist the signed result through the dedicated least-privilege collector, and require a human decision over the exact validated patch digest before any repository write. Never interpret a container exit code alone as proof of trustworthy validation.
 
 
 The verified-result collector is a separate trusted service, not an API route.
