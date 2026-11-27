@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 PLATFORM_DIR = Path(__file__).resolve().parent.parent
+REPOSITORY_ROOT = PLATFORM_DIR.parents[1]
 SOURCES = Path(os.environ.get("OMNIS_SOURCES", PLATFORM_DIR.parent / "sources")).resolve()
 CATALOG = Path(os.environ.get("OMNIS_CATALOG", PLATFORM_DIR / "catalog.json"))
 
@@ -23,9 +24,11 @@ if _raw_database_url is not None and not _raw_database_url.strip():
     raise ValueError("OMNIS_DATABASE_URL is set but blank; refusing to fall back to volatile storage")
 DATABASE_URL = _raw_database_url.strip() if _raw_database_url is not None else ""
 
-# Static sites served by the gateway: url name -> directory under sources/
+# Static sites served by the gateway: url name -> resolved project directory.
+# Archived source sites stay under SOURCES; maintained root projects use REPOSITORY_ROOT.
 STATIC_SITES = {
-    "portfolio": "apps/sites/portfolio",
-    "jacobsbay": "apps/sites/jacobsbay-site",
-    "sat-portal": "apps/web/hybrid-sat-solver-portal",
+    "portfolio": SOURCES / "apps/sites/portfolio",
+    "jacobsbay": SOURCES / "apps/sites/jacobsbay-site",
+    "sat-portal": SOURCES / "apps/web/hybrid-sat-solver-portal",
+    "titan-omega": REPOSITORY_ROOT / "apps/web/titan-omega",
 }
