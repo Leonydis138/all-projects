@@ -34,6 +34,12 @@ class FakeCursor:
         self.responses = list(responses)
         self.statements = []
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
     def execute(self, query, params=None):
         self.statements.append((query, params))
 
