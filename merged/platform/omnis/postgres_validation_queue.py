@@ -178,6 +178,33 @@ class PostgresValidationQueue:
             })
         return result
 
+    def renew(
+        self, *, queue_id: str, lease_token: str, consumer_id: str,
+        lease_seconds: int = 60,
+    ) -> Any:
+        """Extend only a live lease held by this consumer and exact token."""
+        queue = self._uuid(queue_id, "queue_id")
+        token = self._uuid(lease_token, "lease_token")
+        consumer = self._consumer(consumer_id)
+        if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int) or not 5 <= lease_seconds <= 300:
+            raise ValidationQueueError("lease_seconds must be between 5 and 300")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur)
+                cur.execute(
+                    """UPDATE omnis.tenant_validation_dispatch_queue
+                       SET lease_expires_at=now() + (%s * interval '1 second')
+                       WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
+                         AND lease_token=%s AND acked_at IS NULL
+                         AND lease_expires_at > now()
+                       RETURNING lease_expires_at""",
+                    (lease_seconds, self.tenant_id, queue, consumer, token),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    raise ValidationQueueError("queue lease is stale, expired, foreign, or already acknowledged")
+                return row["lease_expires_at"]
+
     def reap_expired_leases(self, *, limit: int = 50) -> list[dict[str, str]]:
         """Fail closed on a worker crash after claim, then acknowledge atomically.
 
@@ -260,7 +287,7 @@ class PostgresValidationQueue:
                        SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
                            lease_expires_at=NULL
                        WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL
+                         AND lease_token=%s AND acked_at IS NULL AND lease_expires_at > now()
                        RETURNING queue_id""",
                     (self.tenant_id, queue, consumer, token),
                 )
