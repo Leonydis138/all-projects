@@ -132,6 +132,7 @@ class DockerValidationRunner:
             raise ValidationWorkerError("repository snapshot must be a directory")
         total = 0
         file_count = 0
+        entry_count = 0
         for root, dirs, files in os.walk(source, topdown=True, followlinks=False):
             root_path = Path(root)
             kept_dirs = []
@@ -139,8 +140,18 @@ class DockerValidationRunner:
                 candidate = root_path / name
                 if candidate.is_symlink():
                     raise ValidationWorkerError("repository snapshots may not contain symlinks")
-                if not cls._ignored(name):
-                    kept_dirs.append(name)
+                if cls._ignored(name):
+                    continue
+                try:
+                    metadata = candidate.lstat()
+                except OSError as exc:
+                    raise ValidationWorkerError("unable to inspect repository snapshot") from exc
+                if not stat.S_ISDIR(metadata.st_mode):
+                    raise ValidationWorkerError("repository snapshots may contain only regular directories")
+                entry_count += 1
+                if entry_count > 20000:
+                    raise ValidationWorkerError("repository snapshot exceeds the entry-count limit")
+                kept_dirs.append(name)
             dirs[:] = kept_dirs
             for name in files:
                 candidate = root_path / name
@@ -149,15 +160,21 @@ class DockerValidationRunner:
                 if cls._ignored(name):
                     continue
                 try:
-                    size = candidate.stat().st_size
+                    metadata = candidate.lstat()
                 except OSError as exc:
                     raise ValidationWorkerError("unable to inspect repository snapshot") from exc
+                if not stat.S_ISREG(metadata.st_mode):
+                    raise ValidationWorkerError("repository snapshots may contain only regular files")
+                if metadata.st_nlink != 1:
+                    raise ValidationWorkerError("repository snapshots may not contain hard-linked files")
+                size = metadata.st_size
                 total += size
                 file_count += 1
+                entry_count += 1
                 if total > max_bytes:
                     raise ValidationWorkerError("repository snapshot exceeds the configured size limit")
-                if file_count > 20000:
-                    raise ValidationWorkerError("repository snapshot exceeds the file-count limit")
+                if file_count > 20000 or entry_count > 20000:
+                    raise ValidationWorkerError("repository snapshot exceeds the file or entry-count limit")
         shutil.copytree(
             source,
             destination,
