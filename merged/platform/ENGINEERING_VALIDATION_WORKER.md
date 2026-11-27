@@ -180,16 +180,17 @@ in the signed result.
 
 The worker has no nonce callback, database credential, or network dependency.
 The scheduler alone uses its dedicated nonce-registry DSN to register and
-consume attempts before queue publication. A production deployment still needs an authenticated queue consumer and remote
-worker transport, disposable VM provisioning, worker-key provisioning/rotation,
-and end-to-end acceptance tests. The queue consumer must fetch the attempt-scoped
-artifact from the private shared volume, transfer it to the authenticated worker,
-renew the lease during execution, and acknowledge only after signed result
-collection. A queue
-redelivery must never replay a claimed attempt: expired claimed work is
-terminalized, and any retry requires a new attempt and nonce. The runtime and
-adapter tests do not claim that production dispatch or VM isolation has been
-deployed.
+consume attempts before queue publication. The lease-renewing queue consumer is
+now implemented as an opt-in runtime with an injected worker-transport contract.
+It fetches the attempt-scoped artifact from the private shared volume, renews
+the lease during execution, verifies terminal dispatch state before
+acknowledgement, and deletes artifacts only after terminal collection. A
+production deployment still needs the authenticated mTLS worker transport,
+disposable VM provisioning, worker-key provisioning/rotation, and end-to-end
+acceptance tests. A queue redelivery must never replay a claimed attempt:
+expired claimed work is terminalized, and any retry requires a new attempt and
+nonce. The runtime and adapter tests do not claim production dispatch or VM
+isolation has been deployed.
 
 
 The collector's trusted worker registry maps each Ed25519 key ID to one worker
@@ -306,7 +307,7 @@ The current publisher is not a production broker integration. No Redis, SQS, Rab
 
 The control-plane principal is configured server-side. The worker does not receive a PostgreSQL DSN or database principal. The `authenticated_worker_id` argument is a trust boundary: a future HTTP/gRPC adapter MUST derive it from verified workload credentials (for example, a per-worker mTLS certificate mapped to a provisioned worker identity), MUST NOT copy it from a request body or queue field, and MUST authenticate before calling this service.
 
-**Transport limitation:** this change provides the claim/retrieval core and its service contract only. It does not implement an HTTP/gRPC endpoint, mTLS certificate issuance/rotation, worker registry, provider-specific queue consumer, or remote result transport. Until those adapters exist and are tested, this is not a remotely reachable worker-control plane and must not be described as production worker connectivity.
+**Transport limitation:** the claim/retrieval core and lease-safe queue consumer runtime are implemented, but no HTTP/gRPC worker execution endpoint, mTLS certificate issuance/rotation, provisioned worker registry, provider-specific remote transport, or remote result submission adapter is deployed. The consumer accepts an injected `ValidationWorkerTransport`; production must provide a pinned mTLS implementation that returns only after the signed result collector commits. Until that adapter and worker endpoint exist and are tested, this is not remotely reachable production worker connectivity.
 
 
 ## Authenticated worker credential transport
@@ -409,8 +410,9 @@ not be a table owner or superuser; the worker receives no database credential.
 
 This is an implemented API integration point, not a deployed worker fleet.
 Credential issuance/distribution, key rotation/revocation, ingress TLS and
-network controls, production database grants, queue consumer delivery,
-disposable VM execution, and an end-to-end remote worker acceptance test
+network controls, deployment of the queue consumer runtime, authenticated
+remote worker transport, disposable VM execution, and an end-to-end remote
+worker acceptance test
 remain deployment gates. The HTTPS environment
 flag is an operator assertion, not proof of the ingress topology.
 
@@ -459,3 +461,47 @@ fails and the evidence/dispatch transaction can proceed afterward.
 Rejection remains available without validation evidence. The application role
 therefore needs tenant-scoped `SELECT` on
 `omnis.tenant_engineering_validation`, but no evidence INSERT privilege.
+
+
+## Lease-safe queue consumer runtime
+
+`omnis.validation_queue_consumer.ValidationQueueConsumer` is the control-plane
+consumer for one tenant and one operator-configured worker identity. Its
+`process_once()` sequence is:
+
+1. Abandon stale `prepared`/`publishing` attempts after the 300-second recovery
+   window and remove their private artifacts.
+2. Reap expired leases; running attempts become `infrastructure_error`, and
+   already-terminal or orphaned queue rows are acknowledged.
+3. Lease at most one published message for the configured worker.
+4. Load the attempt-scoped artifact, renew the queue lease in a background
+   thread, and call the injected `ValidationWorkerTransport.execute()`.
+5. Read the dispatch ledger again. A transport receipt alone is never accepted;
+   only a terminal ledger state permits acknowledgement and artifact deletion.
+6. Retry an unclaimed `published` attempt with bounded delivery count and
+   backoff. A claimed attempt that loses its worker becomes terminal
+   `infrastructure_error`; it is never replayed under the same nonce.
+
+The consumer is built separately with
+`build_validation_queue_consumer_from_env(transport, environ)`. Set
+`OMNIS_VALIDATION_CONSUMER_ENABLED=true` and provide
+`OMNIS_VALIDATION_CONSUMER_DATABASE_URL`,
+`OMNIS_VALIDATION_CONSUMER_TENANT_ID`,
+`OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID`,
+`OMNIS_VALIDATION_CONSUMER_ID`,
+`OMNIS_VALIDATION_CONSUMER_WORKER_ID`, and
+`OMNIS_VALIDATION_ARTIFACT_ROOT`. Optional lease controls are
+`OMNIS_VALIDATION_CONSUMER_LEASE_SECONDS` (120),
+`OMNIS_VALIDATION_CONSUMER_RENEW_INTERVAL_SECONDS` (30),
+`OMNIS_VALIDATION_CONSUMER_MAX_DELIVERIES` (3), and
+`OMNIS_VALIDATION_CONSUMER_RETRY_DELAY_SECONDS` (15). Run
+`consumer.run_forever(stop_event)` under an external process supervisor.
+Deploy one consumer per tenant/worker identity or horizontally scale with
+distinct consumer IDs.
+
+The database role is `omnis_validation_consumer`: it can lease/ack queue rows
+and record only `infrastructure_error` or `abandoned`. It cannot publish,
+claim, or commit signed validation outcomes. The scheduler retains publish and
+claim authority; the collector alone commits `passed`, `failed`, and
+`blocked`. The transport implementation remains a required production
+integration and must authenticate the worker independently of the queue body.
