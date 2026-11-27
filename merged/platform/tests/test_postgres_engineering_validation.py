@@ -854,3 +854,65 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
     assert queue_state[0] is not None
     assert queue_state[1] is None
     assert queue.receive(worker_id=worker_id, consumer_id="ci-consumer") == []
+
+
+def test_postgres_queue_reaper_preserves_already_committed_terminal_state(validation_dsn):
+    import psycopg
+    from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+    job = _seed_job(validation_dsn, "queue-terminal-claim-" + uuid4().hex)
+    attempt_id = uuid4()
+    worker_id = "worker-ledger-test"
+    ledger = _dispatch_ledger(validation_dsn)
+    prepared = ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id=worker_id,
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    queue = _queue_adapter(validation_dsn, job)
+    message = {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": job["tenant_id"],
+        "job_id": job["job_id"],
+        "attempt_id": str(attempt_id),
+        "worker_id": worker_id,
+        "manifest_sha256": prepared["manifest_sha256"],
+    }
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id),
+    )
+    queue_id = queue.publish(message, idempotency_key=str(attempt_id))
+    ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id=queue_id,
+    )
+    queue.receive(worker_id=worker_id, consumer_id="ci-consumer", lease_seconds=5)
+    ledger.claim_for_worker(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        worker_id=worker_id, job_id=job["job_id"], attempt_id=str(attempt_id),
+        manifest_sha256=prepared["manifest_sha256"],
+    )
+    ledger.complete(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), status="infrastructure_error",
+        failure_code="runner_result_committed",
+    )
+    with psycopg.connect(validation_dsn) as db:
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch_queue
+               SET lease_expires_at=now() - interval '1 second'
+               WHERE tenant_id=%s AND queue_id=%s""",
+            (job["tenant_id"], queue_id),
+        )
+
+    assert queue.reap_expired_leases(limit=10) == [
+        {"queue_id": queue_id, "attempt_id": str(attempt_id)}
+    ]
+    with psycopg.connect(validation_dsn) as db:
+        state = db.execute(
+            """SELECT state, failure_code FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        ).fetchone()
+    assert state == ("infrastructure_error", "runner_result_committed")
