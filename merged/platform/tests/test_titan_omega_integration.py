@@ -52,6 +52,8 @@ def test_titan_workspace_import_is_atomic_and_rejects_untrusted_keys():
     assert "Object.getPrototypeOf(data)" in importer
     assert "Object.prototype.hasOwnProperty.call(this._state, k)" in importer
     assert "serialized.length > 1500000" in importer
+    assert "Object.getPrototypeOf(value) === Object.prototype" in html
+    assert "!Array.isArray(value)" in html
     assert "const updates = new Map()" in importer
     assert "if (!this._saveNow())" in importer
     assert 'EventBus.emit("workspace:import", { keys: [...updates.keys()] })' in importer
