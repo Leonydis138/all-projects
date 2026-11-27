@@ -437,7 +437,20 @@ def _dispatch_ledger(dsn: str):
 
     def connect():
         db = psycopg.connect(dsn, row_factory=dict_row)
-        db.execute(f"SET ROLE {TEST_ROLE}")
+        db.execute("SET ROLE omnis_validation_scheduler")
+        return db
+
+    return PostgresValidationDispatchLedger(dsn, connect_factory=connect)
+
+
+def _consumer_dispatch_ledger(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_consumer")
         return db
 
     return PostgresValidationDispatchLedger(dsn, connect_factory=connect)
@@ -1199,3 +1212,57 @@ def test_approval_is_blocked_while_validation_dispatch_is_active(validation_dsn)
         "approved", "Approve after the active validation completes", AuditStub(),
     )
     assert decided["status"] == "approved"
+
+
+def test_consumer_reaps_scheduler_crash_after_enqueue_and_acknowledges_orphan(validation_dsn):
+    from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+    job = _seed_job(validation_dsn, "scheduler-crash-after-enqueue-" + uuid4().hex)
+    attempt_id = uuid4()
+    scheduler_ledger = _dispatch_ledger(validation_dsn)
+    prepared = scheduler_ledger.prepare(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        job_id=job["job_id"],
+        worker_id="worker-ledger-test",
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    scheduler_ledger.begin_publish(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        attempt_id=str(attempt_id),
+    )
+    publisher_queue = _publisher_queue_adapter(validation_dsn, job)
+    queue_id = publisher_queue.publish(
+        {
+            "schema": MESSAGE_SCHEMA,
+            "tenant_id": job["tenant_id"],
+            "job_id": job["job_id"],
+            "attempt_id": str(attempt_id),
+            "worker_id": "worker-ledger-test",
+            "manifest_sha256": prepared["manifest_sha256"],
+        },
+        idempotency_key=str(attempt_id),
+    )
+
+    consumer_ledger = _consumer_dispatch_ledger(validation_dsn)
+    consumer_queue = _queue_adapter(validation_dsn, job)
+    stale = consumer_ledger.reap_stale_prepared(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        older_than_seconds=0, limit=10,
+    )
+    assert stale == [{"attempt_id": str(attempt_id), "state": "abandoned"}]
+    reaped = consumer_queue.reap_expired_leases(limit=50)
+    assert any(item["attempt_id"] == str(attempt_id) for item in reaped)
+
+    with psycopg.connect(validation_dsn) as db:
+        dispatch_state = db.execute(
+            "SELECT state FROM omnis.tenant_validation_dispatch WHERE attempt_id=%s",
+            (str(attempt_id),),
+        ).fetchone()[0]
+        queue_state = db.execute(
+            "SELECT acked_at FROM omnis.tenant_validation_dispatch_queue WHERE queue_id=%s",
+            (queue_id,),
+        ).fetchone()[0]
+    assert dispatch_state == "abandoned"
+    assert queue_state is not None
