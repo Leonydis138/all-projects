@@ -1,0 +1,3 @@
+# Root-level dependency manifest for Vercel's Python runtime.
+# Keep the canonical dependency list with the OMNIS platform package.
+-r merged/platform/requirements.txt
