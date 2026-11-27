@@ -1,3 +1,9 @@
-# Root-level dependency manifest for Vercel's Python runtime.
-# Keep the canonical dependency list with the OMNIS platform package.
--r merged/platform/requirements.txt
+fastapi>=0.165.0
+uvicorn>=0.54.0
+pydantic>=2.14.4
+httpx>=0.28.1
+numpy>=2.5.5
+psycopg[binary]>=3.3.9
+scipy>=1.18.1
+statsmodels>=0.15.0
+cryptography>=50.0.2
