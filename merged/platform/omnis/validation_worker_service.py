@@ -93,6 +93,16 @@ class WorkerControlPlaneIdentityVerifier(Protocol):
         ...
 
 
+class _ArchiveOnlyProvider:
+    """Satisfy the intake contract without enabling repository network access."""
+
+    def resolve_commit(self, repository: str, base_ref: str) -> str:
+        raise RuntimeError("archive-only worker cannot resolve repository refs")
+
+    def download_archive(self, repository: str, commit_sha: str) -> bytes:
+        raise RuntimeError("archive-only worker cannot download repository archives")
+
+
 class ValidationWorkerExecutionService:
     """Claim, verify, execute, sign, and submit one remote worker attempt."""
 
@@ -227,7 +237,7 @@ class ValidationWorkerExecutionService:
 
             try:
                 extractor = ValidationRepositorySnapshotIntake(
-                    provider=None,
+                    provider=_ArchiveOnlyProvider(),
                     allowed_repositories={manifest["repository"]},
                     max_archive_bytes=self.max_archive_bytes,
                     max_workspace_bytes=self.max_workspace_bytes,
