@@ -1,6 +1,6 @@
 -- Durable, tenant-scoped, one-time validation manifest nonce registry.
--- The scheduler provisions a nonce before signing/dispatching a manifest.
--- The collector consumes it atomically; raw nonce values are never stored.
+-- The scheduler provisions and consumes a nonce before publishing a manifest.
+-- Raw nonce values are never stored; only the SHA-256 digest is persisted.
 CREATE TABLE IF NOT EXISTS omnis.tenant_validation_nonce (
     nonce_sha256 CHAR(64) PRIMARY KEY
         CHECK (nonce_sha256 ~ '^[0-9a-f]{64}$'),
