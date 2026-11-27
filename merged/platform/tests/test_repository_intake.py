@@ -59,7 +59,12 @@ def make_tar(entries):
                 info.type = tarfile.FIFOTYPE
                 archive.addfile(info)
             else:
-                data = value
+                if isinstance(value, tuple):
+                    data, mode = value
+                    info.mode = mode
+                else:
+                    data = value
+                    info.mode = 0o644
                 info.type = tarfile.REGTYPE
                 info.size = len(data)
                 archive.addfile(info, io.BytesIO(data))
@@ -238,3 +243,20 @@ def test_github_commit_resolution_rejects_abbreviated_sha():
     provider = GitHubArchiveProvider(opener=opener)
     with pytest.raises(RepositoryIntakeError, match="full immutable commit SHA"):
         provider.resolve_commit("owner/repo", "main")
+
+
+def test_intake_preserves_owner_executable_bit_for_fixed_validation_commands(tmp_path):
+    archive = make_tar([("scripts/check.sh", "file", (b"#!/bin/sh\\nexit 0\\n", 0o755))])
+    staged = intake(FakeArchiveProvider(archive)).stage(
+        repository="owner/repo", base_ref="main", patch="patch"
+    )
+    try:
+        source_mode = staged.snapshot_path.joinpath("scripts/check.sh").stat().st_mode & 0o777
+        copied = tmp_path / "worker-copy"
+        DockerValidationRunner._copy_snapshot(staged.snapshot_path, copied, 1024 * 1024)
+        copied_mode = copied.joinpath("scripts/check.sh").stat().st_mode & 0o777
+        assert source_mode == 0o700
+        assert copied_mode == source_mode
+        assert staged.source_tree_sha256 == DockerValidationRunner._snapshot_digest(copied)
+    finally:
+        staged.close()
