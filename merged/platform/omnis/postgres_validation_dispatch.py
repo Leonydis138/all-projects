@@ -96,6 +96,46 @@ class PostgresValidationDispatchLedger:
             for key, value in row.items()
         }
 
+    def reap_stale_prepared(
+        self, *, tenant_id: str, principal_id: str,
+        older_than_seconds: int = 300, limit: int = 50,
+    ) -> list[dict[str, str]]:
+        """Abandon prepared/publishing attempts stranded by a crashed scheduler."""
+        tenant = self._uuid(tenant_id, "tenant_id")
+        principal = self._uuid(principal_id, "principal_id")
+        if isinstance(older_than_seconds, bool) or not isinstance(older_than_seconds, int) or not 0 <= older_than_seconds <= 3600:
+            raise ValidationDispatchLedgerError("stale dispatch age must be between 0 and 3600 seconds")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValidationDispatchLedgerError("stale dispatch reap limit must be between 1 and 500")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur, tenant, principal)
+                cur.execute(
+                    """WITH stale AS (
+                         SELECT dispatch_id
+                           FROM omnis.tenant_validation_dispatch
+                          WHERE tenant_id=%s
+                            AND state IN ('prepared','publishing')
+                            AND COALESCE(publishing_at, created_at)
+                                <= now() - (%s * interval '1 second')
+                          ORDER BY COALESCE(publishing_at, created_at), dispatch_id
+                          LIMIT %s
+                          FOR UPDATE SKIP LOCKED
+                       )
+                       UPDATE omnis.tenant_validation_dispatch d
+                          SET state='abandoned', completed_at=now(),
+                              failure_code='stale_scheduler_dispatch'
+                         FROM stale s
+                        WHERE d.tenant_id=%s AND d.dispatch_id=s.dispatch_id
+                       RETURNING d.attempt_id, d.state""",
+                    (tenant, older_than_seconds, limit, tenant),
+                )
+                rows = cur.fetchall()
+        return [
+            {"attempt_id": str(row["attempt_id"]), "state": row["state"]}
+            for row in rows
+        ]
+
     def prepare(self, *, tenant_id: str, principal_id: str, job_id: str,
                 worker_id: str, signed_manifest: Mapping[str, Any]) -> dict[str, Any]:
         """Persist one signed manifest as prepared; duplicate attempts fail closed."""
