@@ -28,7 +28,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 24. `024_validation_dispatch_proposed_job_guard.sql` requires every dispatch to bind to the exact current proposal and patch digest while the job remains proposed.
 25. `025_validation_dispatch_role_authority.sql` enforces the scheduler/collector result-state authority boundary in the database trigger.
 26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
-27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.
+27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.\n28. `028_tenant_code_analysis.sql` adds append-only, tenant-scoped CodeEvolve analysis records containing deterministic findings and a source digest, but never the submitted source text.
 
 Example:
 
@@ -59,7 +59,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 023_tenant_validation_dispatch_
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 024_validation_dispatch_proposed_job_guard.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_authority.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
-psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
@@ -84,7 +84,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-027, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-028, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
@@ -390,3 +390,28 @@ UPDATE grant to lease, release, and acknowledge messages; it must not receive
 membership and transaction-local tenant/principal context for forced RLS. Do
 not grant table ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or
 superuser privileges.
+
+
+## Tenant CodeEvolve analysis
+
+Migration 028 adds an append-only `omnis.tenant_code_analysis` ledger.
+The OMNIS API stores only the source SHA-256, relative filename, normalized
+language, deterministic static findings, and actor/timestamp metadata. Submitted
+source text is not retained. The API runtime needs `SELECT, INSERT`
+on this table and active tenant membership; no UPDATE, DELETE, TRUNCATE,
+ownership, BYPASSRLS, or schema CREATE privileges are required. The table uses
+forced RLS and a database trigger rejects updates and deletes.
+
+Apply migration 028 after 027. Add the following least-privilege grant to the
+existing application-role provisioning step:
+
+```sql
+GRANT SELECT, INSERT ON omnis.tenant_code_analysis TO omnis_app;
+```
+
+The CodeEvolve bridge is available at `POST /v1/tenant/code-analysis`
+and `GET /v1/tenant/code-analysis`. The POST route requires the
+existing `engineering:propose` and `governance:execute`
+permissions; listing requires `engineering:read`. Analysis is
+non-executing and suggestion-only: it does not rewrite source, calculate
+unsupported quality scores, or substitute mock results when a model is absent.
