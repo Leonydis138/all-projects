@@ -184,3 +184,51 @@ def test_claim_route_rejects_queue_worker_spoofing_before_database_access():
 
     assert response.status_code == 403
     assert ledger.calls == []
+
+
+def test_claim_route_rejects_oversized_body_before_json_parsing():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+
+    response = client.post(
+        "/internal/validation/dispatch/claim",
+        content=b'{"payload":"' + (b"x" * 5000) + b'"}',
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
+
+    assert response.status_code == 413
+    assert ledger.calls == []
+
+
+def test_claim_route_requires_json_content_type():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+
+    response = client.post(
+        "/internal/validation/dispatch/claim",
+        content=b"{}",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "text/plain",
+        },
+    )
+
+    assert response.status_code == 415
+    assert ledger.calls == []

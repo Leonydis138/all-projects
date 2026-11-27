@@ -264,3 +264,38 @@ The control-plane principal is configured server-side. The worker does not recei
 The router factory is deliberately dependency-injected. The host API must include it with a configured `ValidationDispatchClaimService` and `WorkerCredentialVerifier`, provision signing keys and worker mappings out of band, and expose it only over HTTPS. The queue payload remains opaque; its worker ID is only a consistency check against the independently authenticated credential. The existing atomic ledger claim remains the single-use gate.
 
 **Integration status:** the credential protocol and FastAPI router factory are implemented, but the router is not yet mounted into the production OMNIS app. Credential issuance/provisioning, rotation/revocation operations, HTTPS ingress configuration, rate limiting, and an end-to-end remote worker test remain outstanding. Do not treat this change as a deployed worker endpoint until those pieces are configured and verified.
+
+### Opt-in OMNIS API mount
+
+The OMNIS gateway can now mount the claim router at
+`POST /v1/internal/validation/dispatch/claim`, but it remains disabled unless
+`OMNIS_VALIDATION_WORKER_CLAIM_ENABLED=true` is explicitly set. Enabling it
+requires all of the following settings:
+
+- `OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED=true`: operator
+  confirmation that a trusted ingress terminates TLS and forwards to the ASGI
+  application over a trusted channel. The route independently rejects requests
+  whose ASGI URL scheme is not HTTPS.
+- `OMNIS_VALIDATION_DISPATCH_DATABASE_URL`: a dedicated PostgreSQL DSN for
+  the dispatch control plane. It never falls back to `OMNIS_DATABASE_URL`.
+- `OMNIS_VALIDATION_DISPATCH_PRINCIPAL_ID`: the provisioned canonical UUID
+  used by the claim service and database RLS policy.
+- `OMNIS_VALIDATION_WORKER_PUBLIC_KEYS_JSON`: non-empty JSON object mapping
+  signing key IDs to base64url-encoded raw 32-byte Ed25519 public keys.
+- `OMNIS_VALIDATION_WORKER_IDS_JSON`: non-empty JSON object mapping the same
+  key IDs to provisioned worker identities. The key sets must match exactly.
+
+A partial or malformed enabled configuration prevents application startup;
+there is no fallback to the general application database role. Private keys
+must never be placed in these settings. The endpoint accepts only `application/json` and caps the queue envelope at
+4 KiB before parsing. The endpoint is audited by the existing `/v1/`
+request-audit middleware. The HTTPS confirmation is an operator
+assertion, not automatic proof of ingress configuration; deployment review
+must verify TLS termination, trusted proxy handling, network isolation,
+rate-limiting, key rotation/revocation, and the dedicated database role's
+least-privilege grants before enabling remote workers.
+
+The mount is an integration point, not evidence that a broker consumer,
+worker fleet, immutable repository intake, disposable VM isolation, or
+end-to-end result transport has been deployed.
+
