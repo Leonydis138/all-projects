@@ -213,7 +213,7 @@ class EngineeringJobStore:
                 if current["status"] != "proposed":
                     raise EngineeringJobError("only proposed jobs can receive a decision")
                 if decision == "approved":
-                    patch_digest = sha256_hex(normalized_proposal["patch"].encode("utf-8"))
+                    patch_digest = hashlib.sha256(normalized_proposal["patch"].encode("utf-8")).hexdigest()
                     cur.execute(
                         """SELECT status, proposal_sha256, patch_sha256
                            FROM omnis.tenant_engineering_validation
