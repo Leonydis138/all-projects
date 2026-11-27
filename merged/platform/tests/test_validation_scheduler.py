@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from omnis.validation_protocol import MANIFEST_SCHEMA, key_id_for_public_key, public_key_bytes
+from omnis.validation_protocol import MANIFEST_SCHEMA
 from omnis.validation_scheduler import (
     ValidationDispatchScheduler,
     ValidationSchedulerError,
