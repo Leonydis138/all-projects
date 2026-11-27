@@ -28,7 +28,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 24. `024_validation_dispatch_proposed_job_guard.sql` requires every dispatch to bind to the exact current proposal and patch digest while the job remains proposed.
 25. `025_validation_dispatch_role_authority.sql` enforces the scheduler/collector result-state authority boundary in the database trigger.
 26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
-27. `027_approval_requires_passed_validation.sql` requires the latest validation attempt to pass for the exact proposal and patch before human approval; rejection remains available without validation.
+27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch before human approval; rejection remains available without validation.
 
 Example:
 
