@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** protocol primitives, a constrained Docker runner, pre-execution signed-input verification, signed worker handoff, PostgreSQL dispatch ledger and durable queue, opt-in isolated scheduler runtime, scheduler/collector database authority controls, fail-closed queue lease recovery, and authenticated dispatch-claim service are implemented in code. Immutable repository intake, a deployed queue consumer and remote worker transport, disposable VM provisioning, worker-key provisioning/rotation, and end-to-end production acceptance remain outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
+**Status:** protocol primitives, a constrained Docker runner, pre-execution signed-input verification, signed worker handoff, PostgreSQL dispatch ledger and durable queue, opt-in isolated scheduler runtime, immutable GitHub commit/archive intake, private attempt-scoped snapshot/patch artifact staging, scheduler/collector database authority controls, fail-closed queue lease recovery, and authenticated dispatch-claim service are implemented in code. A deployed queue consumer and remote worker transport, disposable VM provisioning, worker-key provisioning/rotation, and end-to-end production acceptance remain outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -181,8 +181,11 @@ in the signed result.
 The worker has no nonce callback, database credential, or network dependency.
 The scheduler alone uses its dedicated nonce-registry DSN to register and
 consume attempts before queue publication. A production deployment still needs an authenticated queue consumer and remote
-worker transport, immutable repository intake, disposable VM provisioning,
-worker-key provisioning/rotation, and end-to-end acceptance tests. A queue
+worker transport, disposable VM provisioning, worker-key provisioning/rotation,
+and end-to-end acceptance tests. The queue consumer must fetch the attempt-scoped
+artifact from the private shared volume, transfer it to the authenticated worker,
+renew the lease during execution, and acknowledge only after signed result
+collection. A queue
 redelivery must never replay a claimed attempt: expired claimed work is
 terminalized, and any retry requires a new attempt and nonce. The runtime and
 adapter tests do not claim that production dispatch or VM isolation has been
@@ -214,8 +217,8 @@ separate scheduler/intake responsibilities.
 
 ## Isolated scheduler runtime
 
-`omnis.validation_scheduler_runtime.build_validation_scheduler_from_env`
-constructs the trusted scheduler only when
+`omnis.validation_scheduler_runtime.build_validation_scheduler_service_from_env`
+constructs the complete trusted proposal-to-artifact scheduler only when
 `OMNIS_VALIDATION_SCHEDULER_ENABLED=true` and every required setting is
 present. It wires the signed manifest issuer, PostgreSQL nonce registry,
 dispatch ledger, tenant-scoped PostgreSQL queue publisher, and dispatch
@@ -229,15 +232,21 @@ an exact server-owned profile registry, an explicit repository allowlist, and
 a key-ID-to-worker identity map. The runtime exposes no HTTP route and does not
 start code execution. Its queue reaper uses the same tenant-scoped scheduler
 role to fail closed on expired claimed-worker leases.
-Required settings are `OMNIS_VALIDATION_SCHEDULER_ENABLED`,
+Core settings are `OMNIS_VALIDATION_SCHEDULER_ENABLED`,
 `OMNIS_VALIDATION_SCHEDULER_DATABASE_URL`,
 `OMNIS_VALIDATION_SCHEDULER_PRINCIPAL_ID`,
 `OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64`,
 `OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON`,
 `OMNIS_VALIDATION_SCHEDULER_ALLOWED_REPOSITORIES_JSON`, and
-`OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON`. Construct the service with
-`build_validation_scheduler_from_env()` in a separate trusted process; a missing
-flag or partial configuration fails closed.
+`OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON`. The complete service also requires
+`OMNIS_VALIDATION_ARTIFACT_ROOT`; `OMNIS_VALIDATION_GITHUB_TOKEN` is optional for
+public repositories and should be a short-lived GitHub App installation token
+for private repositories. Construct the service with
+`build_validation_scheduler_service_from_env()` in a separate trusted process;
+a missing flag or partial configuration fails closed. The artifact root must be
+a private shared volume mounted by the scheduler and queue consumer, never by
+the worker. The consumer retrieves artifacts by attempt ID and transfers them
+over the authenticated worker channel.
 
 The runtime is a trusted orchestration boundary, not a repository-intake
 implementation. Its caller must obtain the immutable base commit, staged
