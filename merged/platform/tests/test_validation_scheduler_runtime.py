@@ -73,7 +73,7 @@ def test_scheduler_builds_trusted_issuer_ledger_and_tenant_scoped_publisher():
 def test_scheduler_rejects_noncanonical_private_key():
     env = configuration()
     env["OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64"] = base64.urlsafe_b64encode(b"x" * 31).decode("ascii").rstrip("=")
-    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="32 bytes"):
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="base64url"):
         build_validation_scheduler_from_env(env)
 
 
