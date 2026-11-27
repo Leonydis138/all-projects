@@ -178,6 +178,73 @@ class PostgresValidationQueue:
             })
         return result
 
+    def reap_expired_leases(self, *, limit: int = 50) -> list[dict[str, str]]:
+        """Fail closed on a worker crash after claim, then acknowledge atomically.
+
+        A claimed dispatch is never reset to published or automatically executed
+        twice. If its queue lease expires while the ledger is still running, the
+        scheduler marks that attempt infrastructure_error and acknowledges the
+        expired delivery in the same transaction. The caller may then create a
+        fresh attempt with a fresh nonce after operational review.
+        Already-terminal attempts are acknowledged without changing their result.
+        """
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
+            raise ValidationQueueError("reap limit must be between 1 and 500")
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur)
+                cur.execute(
+                    """WITH candidates AS MATERIALIZED (
+                         SELECT q.queue_id, q.tenant_id, q.attempt_id
+                         FROM omnis.tenant_validation_dispatch_queue q
+                         JOIN omnis.tenant_validation_dispatch d
+                           ON d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                         WHERE q.tenant_id=%s AND q.acked_at IS NULL
+                           AND q.lease_token IS NOT NULL
+                           AND q.lease_expires_at <= now()
+                           AND (d.state='running' OR d.state IN
+                             ('passed','failed','blocked','cancelled','timed_out',
+                              'infrastructure_error','abandoned'))
+                         ORDER BY q.lease_expires_at, q.queue_id
+                         FOR UPDATE OF q, d SKIP LOCKED
+                         LIMIT %s
+                       ), expired_running AS (
+                         UPDATE omnis.tenant_validation_dispatch d
+                         SET state='infrastructure_error', completed_at=now(),
+                             failure_code='worker_lease_expired'
+                         FROM candidates c
+                         WHERE d.tenant_id=c.tenant_id AND d.attempt_id=c.attempt_id
+                           AND d.state='running'
+                         RETURNING d.tenant_id, d.attempt_id
+                       ), eligible AS (
+                         SELECT c.queue_id
+                         FROM candidates c
+                         JOIN omnis.tenant_validation_dispatch d
+                           ON d.tenant_id=c.tenant_id AND d.attempt_id=c.attempt_id
+                         WHERE d.state IN ('passed','failed','blocked','cancelled',
+                           'timed_out','infrastructure_error','abandoned')
+                         UNION
+                         SELECT c.queue_id
+                         FROM candidates c
+                         JOIN expired_running e
+                           ON e.tenant_id=c.tenant_id AND e.attempt_id=c.attempt_id
+                       )
+                       UPDATE omnis.tenant_validation_dispatch_queue q
+                       SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
+                           lease_expires_at=NULL
+                       FROM eligible e
+                       WHERE q.queue_id=e.queue_id AND q.tenant_id=%s
+                         AND q.acked_at IS NULL
+                         AND q.lease_expires_at <= now()
+                       RETURNING q.queue_id, q.attempt_id""",
+                    (self.tenant_id, limit, self.tenant_id),
+                )
+                rows = cur.fetchall()
+        return [
+            {"queue_id": str(row["queue_id"]), "attempt_id": str(row["attempt_id"])}
+            for row in rows
+        ]
+
     def acknowledge(
         self, *, queue_id: str, lease_token: str, consumer_id: str
     ) -> None:
