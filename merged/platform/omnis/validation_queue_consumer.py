@@ -65,7 +65,7 @@ class ValidationQueueConsumer:
         for name in ("receive", "renew", "release", "acknowledge", "reap_expired_leases"):
             if not callable(getattr(queue, name, None)):
                 raise ValueError(f"queue adapter must provide {name}")
-        for name in ("get", "complete", "abandon"):
+        for name in ("get", "complete", "abandon", "reap_stale_prepared"):
             if not callable(getattr(ledger, name, None)):
                 raise ValueError(f"dispatch ledger must provide {name}")
         if not callable(getattr(artifact_store, "get", None)) or not callable(
@@ -278,6 +278,14 @@ class ValidationQueueConsumer:
 
     def process_once(self) -> list[dict[str, Any]]:
         """Reap expired deliveries, then process at most one newly leased message."""
+        stale = self.ledger.reap_stale_prepared(
+            tenant_id=self.tenant_id,
+            principal_id=self.principal_id,
+            older_than_seconds=300,
+            limit=50,
+        )
+        for item in stale:
+            self.artifact_store.delete(item["attempt_id"])
         reaped = self.queue.reap_expired_leases(limit=50)
         for item in reaped:
             self.artifact_store.delete(item["attempt_id"])
