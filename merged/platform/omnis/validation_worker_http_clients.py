@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import re
 import ssl
 from typing import Any, Callable, Mapping
 from urllib.parse import urlsplit
@@ -176,6 +175,8 @@ class HTTPValidationResultSubmitter(_WorkerControlPlaneHTTPClient):
         response = self._post(payload)
         if (
             response.get("attempt_id") != attempt_id
+            or response.get("tenant_id") != tenant_id
+            or response.get("job_id") != job_id
             or response.get("status") not in {"passed", "failed", "blocked"}
         ):
             raise WorkerControlPlaneClientError("collector receipt does not match the signed result")
