@@ -935,7 +935,19 @@ def test_postgres_scheduler_consumes_nonce_before_publishing_and_claiming(valida
         manifest_sha256=result["manifest_sha256"],
     )
     assert claimed["state"] == "running"
+    renewed = queue.renew(
+        queue_id=deliveries[0]["queue_id"],
+        lease_token=deliveries[0]["lease_token"],
+        consumer_id="scheduler-ci", lease_seconds=30,
+    )
+    assert renewed > deliveries[0]["lease_expires_at"]
     from omnis.postgres_validation_queue import ValidationQueueError
+    with pytest.raises(ValidationQueueError, match="stale"):
+        queue.release(
+            queue_id=deliveries[0]["queue_id"],
+            lease_token=deliveries[0]["lease_token"],
+            consumer_id="scheduler-ci",
+        )
     with pytest.raises(ValidationQueueError, match="stale"):
         queue.acknowledge(
             queue_id=deliveries[0]["queue_id"],
