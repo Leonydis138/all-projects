@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** protocol primitives, a constrained Docker runner, signed worker handoff, PostgreSQL dispatch ledger, scheduler/collector database authority controls, and a provider-neutral opaque queue publisher, and provider-neutral authenticated dispatch-claim service are implemented. A provider-specific durable broker adapter, production scheduler service, immutable repository-intake service, remote worker manifest/result transport, disposable VM provisioning, and end-to-end deployment wiring are still outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
+**Status:** protocol primitives, a constrained Docker runner, pre-execution signed-input verification, signed worker handoff, PostgreSQL dispatch ledger and durable queue, opt-in isolated scheduler runtime, scheduler/collector database authority controls, fail-closed queue lease recovery, and authenticated dispatch-claim service are implemented in code. Immutable repository intake, a deployed queue consumer and remote worker transport, disposable VM provisioning, worker-key provisioning/rotation, and end-to-end production acceptance remain outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
@@ -166,9 +166,13 @@ of the ordered argument vectors:
 sha256(canonical_json([list(argv) for argv in policy.commands])).hexdigest()
 ```
 
-After execution, the worker compares the runner's base-snapshot digest and
-patch digest to the manifest. It signs the result envelope with its dedicated
-Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
+Before Docker creates or starts a container, the worker verifies the exact
+patch digest against the signed manifest. The runner copies the repository into
+a private normalized workspace, computes its source-tree digest, and compares it
+to the signed manifest before image inspection or container creation. A mismatch
+aborts before proposal code executes. After execution, the worker compares the
+runner's base-snapshot and patch digests again to the manifest. It signs the
+result envelope with its dedicated Ed25519 worker key. A runner cleanup failure raises an error and cannot produce
 a passing signed result. The runner captures Docker CLI stdout and stderr through separate pipes while
 applying one combined byte ceiling. The worker signs the independently captured
 stream digests in `stdout_sha256` and `stderr_sha256`; raw output is not included
@@ -176,12 +180,13 @@ in the signed result.
 
 The worker has no nonce callback, database credential, or network dependency.
 The scheduler alone uses its dedicated nonce-registry DSN to register and
-consume attempts before queue publication. A production deployment still needs
-scheduler/queue integration, repository intake, disposable VM provisioning,
-worker-key provisioning/rotation, and end-to-end integration tests. A queue
-redelivery must never replay the original manifest: create a new attempt and
-nonce whenever dispatch certainty is lost. The adapter and its unit tests do not claim that
-production dispatch or VM isolation has been deployed.
+consume attempts before queue publication. A production deployment still needs an authenticated queue consumer and remote
+worker transport, immutable repository intake, disposable VM provisioning,
+worker-key provisioning/rotation, and end-to-end acceptance tests. A queue
+redelivery must never replay a claimed attempt: expired claimed work is
+terminalized, and any retry requires a new attempt and nonce. The runtime and
+adapter tests do not claim that production dispatch or VM isolation has been
+deployed.
 
 
 The collector's trusted worker registry maps each Ed25519 key ID to one worker
