@@ -87,6 +87,22 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Exit criteria:** each stored result is reproducible from its source digest and analyzer version; tenant isolation is proven; no source executes or changes during analysis; unavailable model or database dependencies fail explicitly.
 
+## 5B. TITAN Ω workspace integration
+
+**Objective:** preserve the TITAN Ω desktop workspace as a maintained app in the monorepo and expose it through OMNIS without misrepresenting local simulations as production services.
+
+- [x] Import the standalone 13K-line browser workspace at `apps/web/titan-omega`; retain upstream source provenance.
+- [x] Register TITAN Ω in the root project catalog and OMNIS catalog discovery.
+- [x] Serve the app through the OMNIS static gateway at `/sites/titan-omega/`.
+- [x] Disable same-origin arbitrary JavaScript execution in the imported Code Editor; retain editing until an isolated runner is reviewed.
+- [x] Document the local-first storage and simulation boundaries.
+- [ ] Run the complete project catalog, OMNIS unit/API and PostgreSQL test suites.
+- [ ] Perform isolated-browser desktop/mobile smoke tests, accessibility checks, and a full lifecycle/timer audit.
+- [ ] Implement tenant-authenticated workspace sync only after the identity provider and database deployment are configured; preserve offline profiles and explicit conflict resolution.
+- [ ] Add export/restore and account-isolation acceptance tests before enabling cloud sync.
+
+**Exit criteria:** the app is served through OMNIS, retains its local-first functionality, cannot execute arbitrary code in its own origin, and any future account sync is proven tenant-isolated and conflict-safe.
+
 ## 6. Operator experience and governed automation
 
 **Objective:** make OMNIS a usable control plane rather than API-only infrastructure.
