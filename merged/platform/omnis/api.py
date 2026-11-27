@@ -38,7 +38,7 @@ from .source_fetch import (
     acquire_and_attest,
     public_key_document,
 )
-from .validation_worker_runtime import (\n    build_worker_claim_router_from_env, build_worker_result_router_from_env,\n)
+from .validation_worker_runtime import build_worker_claim_router_from_env, build_worker_result_router_from_env
 
 
 sources.wire()
