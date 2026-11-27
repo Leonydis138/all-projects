@@ -212,3 +212,29 @@ def test_github_archive_rejects_untrusted_redirect_host():
     with pytest.raises(RepositoryIntakeError, match="redirect target"):
         provider.download_archive("owner/repo", COMMIT)
     assert len(opener.requests) == 1
+
+
+class SingleResponseOpener:
+    def __init__(self, response):
+        self.response = response
+        self.requests = []
+
+    def open(self, request, timeout):
+        self.requests.append(request)
+        return self.response
+
+
+def test_github_commit_resolution_uses_authenticated_api_and_full_sha():
+    opener = SingleResponseOpener(FakeResponse(json.dumps({"sha": COMMIT}).encode()))
+    provider = GitHubArchiveProvider(token="installation-token", opener=opener)
+    assert provider.resolve_commit("owner/repo", "feature/immutable-intake") == COMMIT
+    request = opener.requests[0]
+    assert request.full_url.endswith("/commits/feature%2Fimmutable-intake")
+    assert request.headers.get("Authorization") == "Bearer installation-token"
+
+
+def test_github_commit_resolution_rejects_abbreviated_sha():
+    opener = SingleResponseOpener(FakeResponse(json.dumps({"sha": "abc123"}).encode()))
+    provider = GitHubArchiveProvider(opener=opener)
+    with pytest.raises(RepositoryIntakeError, match="full immutable commit SHA"):
+        provider.resolve_commit("owner/repo", "main")
