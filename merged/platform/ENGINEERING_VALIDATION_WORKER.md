@@ -361,3 +361,25 @@ network controls, production database grants, queue consumer delivery,
 immutable repository intake, disposable VM execution, and an end-to-end
 remote worker acceptance test remain deployment gates. The HTTPS environment
 flag is an operator assertion, not proof of the ingress topology.
+
+
+## PostgreSQL-backed durable dispatch queue
+
+Migration 026 and `omnis.postgres_validation_queue.PostgresValidationQueue`
+provide a first-party PostgreSQL broker adapter. It stores only the exact
+six-field opaque dispatch message, enforces tenant RLS, binds each message to
+the dispatch ledger, and provides idempotent enqueue plus leased, concurrent
+`SKIP LOCKED` delivery. Queue rows become eligible only after the corresponding
+dispatch ledger transition reaches `published`; an abandoned or uncertain
+attempt is therefore not delivered to a worker. Lease tokens bind acknowledgement
+and release to the current consumer, and expired leases support redelivery.
+
+This is a durable broker implementation, not yet a complete deployed queue
+consumer or worker fleet. The adapter's `receive`/acknowledge/release methods
+are library operations; a separately deployed consumer still needs to poll under
+a dedicated tenant service principal, deliver messages over the authenticated
+worker transport, and acknowledge only after a confirmed worker claim. Recovery
+for a consumer crash after a successful dispatch claim but before queue
+acknowledgement must be explicitly implemented and tested before enabling
+automatic redelivery in production. Workers receive neither the queue DSN nor
+direct database access.
