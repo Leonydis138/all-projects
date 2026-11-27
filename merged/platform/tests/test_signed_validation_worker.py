@@ -22,7 +22,7 @@ from omnis.validation_protocol import (
     verify_manifest,
     verify_result,
 )
-from omnis.validation_worker import ValidationPolicy
+from omnis.validation_worker import ValidationPolicy, ValidationWorkerError
 
 
 IMAGE_DIGEST = "sha256:" + "a" * 64
@@ -41,7 +41,15 @@ class FakeRunner:
         self.snapshot_digest = snapshot_digest
         self.status = status
 
-    def run(self, snapshot, patch, policy):
+    def run(
+        self, snapshot, patch, policy, *,
+        expected_patch_sha256=None, expected_source_tree_sha256=None,
+    ):
+        actual_patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+        if expected_patch_sha256 is not None and actual_patch_digest != expected_patch_sha256:
+            raise ValidationWorkerError("patch digest differs from signed manifest")
+        if expected_source_tree_sha256 is not None and self.snapshot_digest != expected_source_tree_sha256:
+            raise ValidationWorkerError("source snapshot digest differs from signed manifest")
         self.calls.append((snapshot, patch, policy))
         return SimpleNamespace(
             status=self.status,
@@ -227,3 +235,16 @@ def test_source_snapshot_mismatch_never_returns_signed_result():
             patch=patch,
             policy=POLICY,
         )
+    assert runner.calls == []
+
+
+def test_patch_input_digest_mismatch_is_rejected_before_runner():
+    worker, runner, manifest, patch, *_ = fixture()
+    with pytest.raises(SignedValidationWorkerError, match="patch digest"):
+        worker.execute(
+            manifest_document=manifest,
+            repository_snapshot="/immutable/snapshot",
+            patch=patch + "# tampered after signing",
+            policy=POLICY,
+        )
+    assert runner.calls == []
