@@ -447,7 +447,7 @@ access.
 
 ## Human approval gate (migration 027)
 
-The latest validation attempt must be `passed` and must bind to the exact current
+At least one validation attempt must be `passed` and bind to the exact current
 proposal and patch digests before a proposed job can transition to `approved`.
 The application decision path checks this before updating the job, and the
 database trigger independently enforces it for direct SQL updates. Migration
