@@ -250,27 +250,30 @@ and expiry. Never store or log the raw nonce.
 Provision separate non-owner scheduler and collector roles; do not grant either
 role to `omnis_app` or the sandbox. Both roles need `USAGE` on schema `omnis`
 and read access to the identity relations used by the RLS policies. The scheduler
-needs `INSERT` on `tenant_validation_nonce`; the collector needs `SELECT`,
-`UPDATE (consumed_at)`, and EXECUTE on the invoker-rights consume function:
+registers and consumes each nonce before publishing its signed manifest, so it
+needs `SELECT, INSERT`, column-level `UPDATE (consumed_at)`, and EXECUTE on the
+invoker-rights consume function. The result collector does not consume nonces
+and must not receive nonce-table privileges:
 
 ```sql
 GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector;
 GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership
   TO omnis_validation_scheduler, omnis_validation_collector;
-GRANT INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
-GRANT SELECT ON omnis.tenant_validation_nonce TO omnis_validation_collector;
-GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_collector;
+GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
+GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler;
 GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT)
-  TO omnis_validation_collector;
+  TO omnis_validation_scheduler;
 ```
 
-The scheduler and collector must set transaction-local `omnis.tenant_id` and
-`omnis.principal_id` for an active, authorized service principal. The collector
-calls the consume function in the same transaction as manifest verification.
-A true result means exactly one unexpired matching row was consumed; false means
-missing, mismatched, expired, or already-consumed. Concurrent replay attempts
-serialize on the row update, so at most one can return true. The function is
-SECURITY INVOKER and does not bypass RLS. Retention/purge must be a separately
+The scheduler must set transaction-local `omnis.tenant_id` and
+`omnis.principal_id` for an active, authorized service principal. The scheduler
+calls the consume function after registering and signing the manifest but before
+the dispatch can be persisted or published. A true result means exactly one
+unexpired matching row was consumed; false means missing, mismatched, expired,
+or already-consumed. Concurrent replay attempts serialize on the row update,
+so at most one can return true. The function is SECURITY INVOKER and does not
+bypass RLS. The collector verifies the signed manifest and worker result using
+its independent keyrings; it does not need the nonce registry. Retention/purge must be a separately
 reviewed owner-operated maintenance process; runtime roles receive no DELETE,
 TRUNCATE, ownership, or BYPASSRLS privileges.
 
