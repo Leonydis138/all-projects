@@ -408,15 +408,18 @@ dispatch ledger transition reaches `published`; an abandoned or uncertain
 attempt is therefore not delivered to a worker. Lease tokens bind acknowledgement
 and release to the current consumer, and expired leases support redelivery.
 
-The adapter's receive/acknowledge/release methods are library operations; a
-separately deployed consumer still needs to poll under a dedicated tenant service
-principal and deliver messages over the authenticated worker transport. The
-scheduler-only reap_expired_leases operation now handles the critical
-claim-before-ack crash window fail-closed: after the lease expires, it atomically
-marks a still-running dispatch infrastructure_error and acknowledges the queue
-row. It never resets a claimed attempt to published and never automatically
-re-executes untrusted code. A retry must create a fresh attempt and nonce. If a
-signed result was already committed, the reaper only acknowledges the queue row.
-This closes the ambiguous-claim recovery gap at the state-machine level, but does
-not substitute for an end-to-end worker/queue acceptance test or a deployed
-consumer. Workers receive neither the queue DSN nor direct database access.
+The adapter's receive/renew/acknowledge/release methods are library operations;
+a separately deployed consumer still needs to poll under a dedicated tenant
+service principal and deliver messages over the authenticated worker transport.
+The lease must be renewed throughout execution and acknowledged only after the
+signed result collector commits a terminal state. Acknowledging immediately
+after claim would leave a later worker crash unrecoverable. The scheduler-only
+reap_expired_leases operation handles the crash window fail-closed: after the
+lease expires, it atomically marks a still-running dispatch infrastructure_error
+and acknowledges the queue row. It never resets a claimed attempt to published
+or automatically re-executes untrusted code. A retry must create a fresh attempt
+and nonce. If a signed result was already committed, the reaper only acknowledges
+the queue row. This closes the ambiguous-claim recovery gap at the state-machine
+level, but does not substitute for an end-to-end worker/queue acceptance test or
+a deployed consumer. Workers receive neither the queue DSN nor direct database
+access.
