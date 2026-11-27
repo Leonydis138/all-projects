@@ -80,9 +80,10 @@ def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None)
     if enabled not in {"", "true", "false"}:
         raise WorkerClaimRuntimeConfigurationError(f"{_ENABLED} must be true or false")
     if enabled != "true":
-        if enabled == "false" and present:
+        if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
             raise WorkerClaimRuntimeConfigurationError(
-                "worker claim settings are present while the endpoint is explicitly disabled"
+                f"worker claim settings are present while the endpoint is {state}"
             )
         return None
 
