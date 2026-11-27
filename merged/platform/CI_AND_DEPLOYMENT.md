@@ -2,11 +2,12 @@
 
 ## Continuous integration: CircleCI Free
 
-The repository includes `.circleci/config.yml`. It runs three independent jobs:
+The repository includes `.circleci/config.yml`. It runs four independent jobs:
 
 1. Monorepo catalog and repository-script validation.
-2. OMNIS platform tests against a real PostgreSQL 16 service container.
-3. Native Android unit tests and a debug APK build using CircleCI's Android toolchain image.
+2. OMNIS Command tenant-session security contract tests using Node.js 22.
+3. OMNIS platform tests against a real PostgreSQL 16 service container.
+4. Native Android unit tests and a debug APK build using CircleCI's Android toolchain image.
 
 The configuration does not require a Vercel project, OpenAI key, paid model API, signing secret, or application runtime credential.
 
