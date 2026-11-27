@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from omnis.validation_protocol import MANIFEST_SCHEMA
+from omnis.validation_protocol import MANIFEST_SCHEMA, canonical_json, sha256_hex
 from omnis.validation_scheduler import (
     ValidationDispatchScheduler,
     ValidationSchedulerError,
@@ -48,7 +48,7 @@ class FakeLedger:
             "job_id": kwargs["job_id"],
             "attempt_id": payload["attempt_id"],
             "worker_id": kwargs["worker_id"],
-            "manifest_sha256": "c" * 64,
+            "manifest_sha256": sha256_hex(canonical_json(kwargs["signed_manifest"])),
             "state": "prepared",
         }
 
