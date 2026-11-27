@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS omnis.tenant_validation_dispatch_queue (
     message_json JSONB NOT NULL CHECK (
       jsonb_typeof(message_json) = 'object'
       AND message_json ?& ARRAY['schema','tenant_id','job_id','attempt_id','worker_id','manifest_sha256']
-      AND jsonb_object_length(message_json) = 6
+      AND (message_json - ARRAY['schema','tenant_id','job_id','attempt_id','worker_id','manifest_sha256']) = '{}'::jsonb
       AND message_json->>'schema' = 'omnis-validation-dispatch-v1'
       AND message_json->>'tenant_id' = tenant_id::text
       AND message_json->>'attempt_id' = attempt_id::text
