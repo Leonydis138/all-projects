@@ -1,8 +1,6 @@
 """Tests for lease renewal, terminal acknowledgement, and fail-closed retries."""
 from __future__ import annotations
 
-from uuid import uuid4
-
 import pytest
 
 from omnis.validation_artifacts import ValidationArtifactError
@@ -213,6 +211,7 @@ def test_missing_artifact_is_retried_then_abandoned_without_execution():
 
 def test_expired_terminal_delivery_is_reaped_and_artifact_deleted():
     queue = FakeQueue(reaped=[{"attempt_id": ATTEMPT, "state": "passed"}])
+    queue.deliveries = []
     ledger = FakeLedger(state="passed")
     artifacts = FakeArtifacts()
     transport = FakeTransport(ledger)
@@ -224,12 +223,12 @@ def test_expired_terminal_delivery_is_reaped_and_artifact_deleted():
 
 def test_consumer_rejects_wrong_worker_scope():
     queue = FakeQueue()
+    queue.deliveries[0]["message"]["worker_id"] = "other-worker"
     ledger = FakeLedger()
     artifacts = FakeArtifacts()
     transport = FakeTransport(ledger)
-    transport.worker_id = "other-worker"
-    with pytest.raises(ValueError, match="queue adapter"):
-        consumer(queue, ledger, artifacts, transport)
+    with pytest.raises(ValidationQueueConsumerError, match="scope"):
+        consumer(queue, ledger, artifacts, transport).process_once()
 
 
 def test_consumer_rejects_invalid_lease_renewal_configuration():
