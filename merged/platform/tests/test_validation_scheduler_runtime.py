@@ -13,6 +13,7 @@ from omnis.validation_scheduler_runtime import (
     ValidationSchedulerRuntimeConfigurationError,
     build_validation_scheduler_from_env,
     build_validation_scheduler_service_from_env,
+    build_validation_queue_consumer_from_env,
 )
 from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
 
@@ -121,3 +122,52 @@ def test_complete_scheduler_service_requires_private_artifact_root(tmp_path):
     assert service.repository_intake.allowed_repositories == frozenset({"owner/repository"})
     assert service.artifact_store.root == (tmp_path / "private-artifacts").resolve()
     assert service.orchestrator.publisher.ledger is service.orchestrator.ledger
+
+
+def test_queue_consumer_runtime_is_opt_in_and_requires_complete_configuration(tmp_path):
+    class Transport:
+        worker_id = "worker-vm-17"
+
+        def execute(self, *, queue_message, artifact):
+            return {"attempt_id": queue_message["attempt_id"]}
+
+    assert build_validation_queue_consumer_from_env(Transport(), {}) is None
+    env = {
+        "OMNIS_VALIDATION_CONSUMER_ENABLED": "true",
+        "OMNIS_VALIDATION_CONSUMER_DATABASE_URL": "postgresql://consumer.invalid/omnis",
+        "OMNIS_VALIDATION_CONSUMER_TENANT_ID": "00000000-0000-4000-8000-000000000001",
+        "OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID": "00000000-0000-4000-8000-000000000002",
+        "OMNIS_VALIDATION_CONSUMER_ID": "consumer-1",
+        "OMNIS_VALIDATION_CONSUMER_WORKER_ID": "worker-vm-17",
+        "OMNIS_VALIDATION_ARTIFACT_ROOT": str(tmp_path / "artifacts"),
+    }
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="incomplete"):
+        build_validation_queue_consumer_from_env(Transport(), {
+            "OMNIS_VALIDATION_CONSUMER_ENABLED": "true"
+        })
+    consumer = build_validation_queue_consumer_from_env(Transport(), env)
+    assert consumer.worker_id == "worker-vm-17"
+    assert consumer.consumer_id == "consumer-1"
+    assert consumer.queue.tenant_id == env["OMNIS_VALIDATION_CONSUMER_TENANT_ID"]
+    assert consumer.queue.principal_id == env["OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID"]
+    assert consumer.lease_seconds == 120
+
+
+def test_queue_consumer_runtime_rejects_transport_identity_mismatch(tmp_path):
+    class Transport:
+        worker_id = "other-worker"
+
+        def execute(self, *, queue_message, artifact):
+            return {}
+
+    env = {
+        "OMNIS_VALIDATION_CONSUMER_ENABLED": "true",
+        "OMNIS_VALIDATION_CONSUMER_DATABASE_URL": "postgresql://consumer.invalid/omnis",
+        "OMNIS_VALIDATION_CONSUMER_TENANT_ID": "00000000-0000-4000-8000-000000000001",
+        "OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID": "00000000-0000-4000-8000-000000000002",
+        "OMNIS_VALIDATION_CONSUMER_ID": "consumer-1",
+        "OMNIS_VALIDATION_CONSUMER_WORKER_ID": "worker-vm-17",
+        "OMNIS_VALIDATION_ARTIFACT_ROOT": str(tmp_path / "artifacts"),
+    }
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="identity"):
+        build_validation_queue_consumer_from_env(Transport(), env)
