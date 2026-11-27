@@ -11,7 +11,7 @@ import binascii
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -65,7 +65,7 @@ def issue_worker_credential(*, worker_id: str, private_key: Any,
         "schema": "omnis-validation-worker-credential-v1",
         "worker_id": worker_id,
         "audience": WORKER_CREDENTIAL_AUDIENCE,
-        "token_id": str(UUID(int=__import__("secrets").randbits(128), version=4)),
+        "token_id": str(uuid4()),
         "issued_at": issued.isoformat(),
         "expires_at": (issued + timedelta(seconds=lifetime_seconds)).isoformat(),
     }
