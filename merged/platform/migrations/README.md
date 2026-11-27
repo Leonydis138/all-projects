@@ -356,12 +356,17 @@ queue-consumer service uses its own active tenant service principal to lease
 messages, then forwards the opaque envelope to the worker over the authenticated
 worker transport.
 
-Provision non-owner roles separately. The publisher requires `USAGE` on schema
-`omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, plus the
-scheduler's existing dispatch-ledger grants. The queue consumer requires
-`USAGE` on schema `omnis`, `SELECT` on `tenant_validation_dispatch`, and
-`SELECT` plus column-level `UPDATE (available_at, lease_owner, lease_token,
-lease_expires_at, delivery_count, acked_at)` on `tenant_validation_dispatch_queue`.
-Both service principals must have active tenant membership and set the
-transaction-local tenant/principal context for forced RLS. Do not grant table
-ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or superuser privileges.
+Provision non-owner roles separately. The scheduler/publisher requires `USAGE`
+on schema `omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, and
+its existing `SELECT, INSERT, UPDATE` dispatch-ledger grants. The scheduler also
+needs column-level queue `UPDATE (available_at, lease_owner, lease_token,
+lease_expires_at, delivery_count, acked_at)` to run the fail-closed expired-lease
+reaper. Keep this capability on the scheduler role: it must be able to mark a
+stale `running` dispatch `infrastructure_error` before acknowledging its lease.
+A separate queue consumer requires `USAGE` on schema `omnis`, `SELECT` on
+`tenant_validation_dispatch`, and `SELECT` plus the same column-level queue
+UPDATE grant to lease, release, and acknowledge messages; it must not receive
+`UPDATE` on the dispatch ledger. Both service principals need active tenant
+membership and transaction-local tenant/principal context for forced RLS. Do
+not grant table ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or
+superuser privileges.
