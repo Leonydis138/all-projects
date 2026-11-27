@@ -71,6 +71,28 @@ including regex source rewrites, random scores, and mock AI/research fallbacks.
 Those paths must be removed or isolated as explicitly labelled test fixtures
 before the legacy UI is connected to production OMNIS APIs.
 
+## TITAN Ω workspace integration
+
+The standalone TITAN Ω browser workspace is maintained at
+`apps/web/titan-omega` and served by the OMNIS static gateway at
+`/sites/titan-omega/`. Its root project metadata is merged into the live
+`/v1/catalog` response so projects added after the immutable
+`merged/sources` inventory snapshot remain discoverable without inventing
+inventory metrics.
+
+TITAN Ω remains a local-first browser application. Its persisted workspace is
+in browser localStorage; it is not yet connected to tenant identity, durable
+cloud workspace storage, or cross-device sync. The upstream private-workspace
+design is a reference for future work, not a deployed capability.
+
+The integrated Code Editor does not execute entered source in the page origin.
+The upstream same-origin `new Function` runner was disabled because it could
+access the TITAN browser storage. The virtual terminal is not a host shell.
+Local AI/weather/presence/system-monitor demo values remain simulations.
+
+See `docs/TITAN-OMEGA-INTEGRATION.md` for provenance, architecture, security,
+and future sync acceptance criteria.
+
 ## Research quality gate
 
 A research result is publishable only when the repository records:
