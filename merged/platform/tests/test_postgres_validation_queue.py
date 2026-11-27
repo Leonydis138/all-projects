@@ -1,0 +1,170 @@
+"""Tests for the PostgreSQL-backed at-least-once validation queue."""
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from omnis.postgres_validation_queue import PostgresValidationQueue, ValidationQueueError
+from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+
+TENANT = str(uuid4())
+PRINCIPAL = str(uuid4())
+ATTEMPT = str(uuid4())
+JOB = str(uuid4())
+QUEUE_ID = str(uuid4())
+LEASE = str(uuid4())
+
+
+def message(**overrides):
+    return {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": TENANT,
+        "job_id": JOB,
+        "attempt_id": ATTEMPT,
+        "worker_id": "worker-17",
+        "manifest_sha256": "a" * 64,
+        **overrides,
+    }
+
+
+class FakeCursor:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.statements = []
+
+    def execute(self, query, params=None):
+        self.statements.append((query, params))
+
+    def fetchone(self):
+        return self.responses.pop(0) if self.responses else None
+
+    def fetchall(self):
+        return self.responses.pop(0) if self.responses else []
+
+
+class FakeDB:
+    def __init__(self, responses):
+        self.cur = FakeCursor(responses)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def cursor(self):
+        return self.cur
+
+
+class DBFactory:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.connections = []
+
+    def __call__(self):
+        db = FakeDB(self.responses.pop(0) if self.responses else [])
+        self.connections.append(db)
+        return db
+
+
+def queue(factory):
+    return PostgresValidationQueue(
+        "postgresql://queue.invalid/omnis",
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        connect_factory=factory,
+    )
+
+
+def test_publish_inserts_only_allowlisted_opaque_envelope():
+    factory = DBFactory([{"queue_id": QUEUE_ID}])
+    result = queue(factory).publish(message(), idempotency_key=ATTEMPT)
+    assert result == QUEUE_ID
+    statements = factory.connections[0].cur.statements
+    insert = next(sql for sql, _ in statements if "INSERT INTO omnis.tenant_validation_dispatch_queue" in sql)
+    assert "ON CONFLICT (tenant_id, attempt_id) DO NOTHING" in insert
+    assert "signed_manifest" not in insert
+    assert "patch" not in insert
+    assert "command" not in insert
+
+
+def test_publish_is_idempotent_for_identical_unacknowledged_attempt():
+    factory = DBFactory(
+        [None, {"queue_id": QUEUE_ID, "message_json": message(), "acked_at": None}]
+    )
+    assert queue(factory).publish(message(), idempotency_key=ATTEMPT) == QUEUE_ID
+    assert len(factory.connections[0].cur.statements) == 4
+
+
+def test_publish_rejects_attempt_reuse_with_different_payload():
+    altered = message(worker_id="worker-other")
+    factory = DBFactory([None, {"queue_id": QUEUE_ID, "message_json": altered, "acked_at": None}])
+    with pytest.raises(ValidationQueueError, match="already bound"):
+        queue(factory).publish(message(), idempotency_key=ATTEMPT)
+
+
+def test_publish_rejects_cross_tenant_and_non_attempt_idempotency_before_database():
+    factory = DBFactory()
+    with pytest.raises(ValidationQueueError, match="tenant"):
+        queue(factory).publish(message(tenant_id=str(uuid4())), idempotency_key=ATTEMPT)
+    with pytest.raises(ValidationQueueError, match="idempotency key"):
+        queue(factory).publish(message(), idempotency_key=str(uuid4()))
+    assert factory.connections == []
+
+
+def test_receive_leases_only_published_dispatches_with_skip_locked():
+    row = {
+        "queue_id": QUEUE_ID,
+        "message_json": message(),
+        "lease_token": LEASE,
+        "lease_expires_at": None,
+        "delivery_count": 1,
+    }
+    factory = DBFactory([[row]])
+    deliveries = queue(factory).receive(worker_id="worker-17", consumer_id="consumer-1")
+    assert deliveries[0]["queue_id"] == QUEUE_ID
+    assert deliveries[0]["lease_token"] == LEASE
+    sql = factory.connections[0].cur.statements[-1][0]
+    assert "FOR UPDATE OF q SKIP LOCKED" in sql
+    assert "d.state='published'" in sql
+    assert "d.manifest_sha256=q.manifest_sha256" in sql
+
+
+def test_receive_rejects_invalid_limits_without_database_access():
+    factory = DBFactory()
+    with pytest.raises(ValidationQueueError, match="limit"):
+        queue(factory).receive(worker_id="worker-17", consumer_id="consumer-1", limit=51)
+    with pytest.raises(ValidationQueueError, match="lease_seconds"):
+        queue(factory).receive(worker_id="worker-17", consumer_id="consumer-1", lease_seconds=301)
+    assert factory.connections == []
+
+
+def test_acknowledgement_requires_current_consumer_and_lease_token():
+    factory = DBFactory([{"queue_id": QUEUE_ID}])
+    queue(factory).acknowledge(queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1")
+    sql, params = factory.connections[0].cur.statements[-1]
+    assert "lease_owner=%s" in sql and "lease_token=%s" in sql and "acked_at IS NULL" in sql
+    assert params == (TENANT, QUEUE_ID, "consumer-1", LEASE)
+
+
+def test_stale_lease_cannot_be_acknowledged():
+    factory = DBFactory([None])
+    with pytest.raises(ValidationQueueError, match="stale"):
+        queue(factory).acknowledge(queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1")
+
+
+def test_release_requires_current_lease_and_uses_bounded_delay():
+    factory = DBFactory([{"queue_id": QUEUE_ID}])
+    queue(factory).release(
+        queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1", delay_seconds=15
+    )
+    sql, params = factory.connections[0].cur.statements[-1]
+    assert "available_at=now()" in sql
+    assert "lease_token=%s" in sql
+    assert params == (15, TENANT, QUEUE_ID, "consumer-1", LEASE)
+    with pytest.raises(ValidationQueueError, match="delay_seconds"):
+        queue(factory).release(
+            queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1", delay_seconds=301
+        )
