@@ -28,6 +28,8 @@ from .validation_dispatch_publisher import ValidationDispatchPublisher
 from .repository_intake import GitHubArchiveProvider, ValidationRepositorySnapshotIntake
 from .validation_artifacts import FilesystemValidationArtifactStore
 from .validation_scheduler_service import ValidationSchedulerService
+from .postgres_validation_queue import PostgresValidationQueue
+from .validation_queue_consumer import ValidationQueueConsumer, ValidationWorkerTransport
 
 _ENABLED = "OMNIS_VALIDATION_SCHEDULER_ENABLED"
 _DSN = "OMNIS_VALIDATION_SCHEDULER_DATABASE_URL"
@@ -261,4 +263,70 @@ def build_validation_scheduler_service_from_env(environ: Mapping[str, str] | Non
         repository_intake=intake,
         artifact_store=artifacts,
         orchestrator=orchestrator,
+    )
+
+
+def build_validation_queue_consumer_from_env(
+    transport: ValidationWorkerTransport,
+    environ: Mapping[str, str] | None = None,
+):
+    """Build one tenant/worker queue consumer in a separate trusted process.
+
+    The consumer uses its own non-owner database role and service principal.
+    The transport is injected so production can require a pinned mTLS worker
+    endpoint; this builder never silently substitutes an in-process runner.
+    """
+    env = os.environ if environ is None else environ
+    enabled = env.get("OMNIS_VALIDATION_CONSUMER_ENABLED", "false").strip().lower()
+    if enabled != "true":
+        return None
+    required = (
+        "OMNIS_VALIDATION_CONSUMER_DATABASE_URL",
+        "OMNIS_VALIDATION_CONSUMER_TENANT_ID",
+        "OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID",
+        "OMNIS_VALIDATION_CONSUMER_ID",
+        "OMNIS_VALIDATION_CONSUMER_WORKER_ID",
+        "OMNIS_VALIDATION_ARTIFACT_ROOT",
+    )
+    missing = [key for key in required if not env.get(key, "").strip()]
+    if missing:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "queue consumer configuration is incomplete: " + ", ".join(missing)
+        )
+    worker_id = env["OMNIS_VALIDATION_CONSUMER_WORKER_ID"].strip()
+    if getattr(transport, "worker_id", None) != worker_id:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "authenticated transport worker identity does not match consumer configuration"
+        )
+    try:
+        lease_seconds = int(env.get("OMNIS_VALIDATION_CONSUMER_LEASE_SECONDS", "120"))
+        renew_interval = int(env.get("OMNIS_VALIDATION_CONSUMER_RENEW_INTERVAL_SECONDS", "30"))
+        max_deliveries = int(env.get("OMNIS_VALIDATION_CONSUMER_MAX_DELIVERIES", "3"))
+        retry_delay = int(env.get("OMNIS_VALIDATION_CONSUMER_RETRY_DELAY_SECONDS", "15"))
+    except (TypeError, ValueError) as exc:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "queue consumer numeric settings must be integers"
+        ) from exc
+    dsn = env["OMNIS_VALIDATION_CONSUMER_DATABASE_URL"].strip()
+    tenant_id = env["OMNIS_VALIDATION_CONSUMER_TENANT_ID"].strip()
+    principal_id = env["OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID"].strip()
+    queue = PostgresValidationQueue(
+        dsn, tenant_id=tenant_id, principal_id=principal_id
+    )
+    ledger = PostgresValidationDispatchLedger(dsn)
+    artifacts = FilesystemValidationArtifactStore(
+        env["OMNIS_VALIDATION_ARTIFACT_ROOT"].strip()
+    )
+    return ValidationQueueConsumer(
+        queue=queue,
+        ledger=ledger,
+        artifact_store=artifacts,
+        transport=transport,
+        tenant_id=tenant_id,
+        principal_id=principal_id,
+        consumer_id=env["OMNIS_VALIDATION_CONSUMER_ID"].strip(),
+        lease_seconds=lease_seconds,
+        renew_interval_seconds=renew_interval,
+        max_deliveries=max_deliveries,
+        retry_delay_seconds=retry_delay,
     )
