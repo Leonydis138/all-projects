@@ -383,3 +383,28 @@ for a consumer crash after a successful dispatch claim but before queue
 acknowledgement must be explicitly implemented and tested before enabling
 automatic redelivery in production. Workers receive neither the queue DSN nor
 direct database access.
+
+
+## Fail-closed scheduler orchestration core
+
+`omnis.validation_scheduler.ValidationDispatchScheduler` now composes the
+existing nonce registry, Ed25519 manifest protocol, PostgreSQL dispatch ledger,
+and opaque queue publisher into one fail-closed dispatch operation. It accepts
+only a complete manifest payload whose tenant matches the scheduler's
+transaction scope and whose profile/version/image/command digests match the
+operator-owned allowlist. It signs the manifest, registers and atomically
+consumes the one-time nonce, persists the signed envelope as a prepared
+dispatch, verifies the returned ledger identity, and only then invokes the
+publisher.
+
+The orchestration core does not fetch repositories, execute code, provision
+VMs, issue worker credentials, or expose database access to workers. Any
+failure after nonce consumption requires a new attempt ID and nonce; callers
+must never replay the old signed manifest. Unit tests cover ordering, tenant
+mismatch, profile mismatch, nonce rejection, and failure after nonce
+consumption.
+
+This is a reusable scheduler core, not a deployed scheduler service. Durable
+job discovery/claiming, immutable repository intake, worker provisioning,
+remote transport/queue consumption, reconciliation after uncertain delivery,
+and isolated-host acceptance tests remain separate production gates.
