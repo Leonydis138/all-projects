@@ -407,3 +407,12 @@ GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at,
   delivery_count, acked_at)
   ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer;
 ```
+
+
+The consumer runs the stale-dispatch reaper before polling: `prepared` or
+`publishing` attempts older than the safety window are moved to `abandoned`.
+It then runs the queue lease reaper. Migration 029 permits an unleased queue row
+to be acknowledged only when its dispatch ledger is already terminal, closing
+the crash window after durable enqueue but before the publisher records
+`published`. Artifacts for reaped terminal attempts can then be deleted without
+leaving an undeliverable queue row.
