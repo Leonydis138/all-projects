@@ -7,6 +7,7 @@ PLATFORM_DIR = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT = PLATFORM_DIR.parents[1]
 SOURCES = Path(os.environ.get("OMNIS_SOURCES", PLATFORM_DIR.parent / "sources")).resolve()
 CATALOG = Path(os.environ.get("OMNIS_CATALOG", PLATFORM_DIR / "catalog.json"))
+PROJECTS_CATALOG = Path(os.environ.get("OMNIS_PROJECTS_CATALOG", REPOSITORY_ROOT / "projects.json"))
 
 # Inference is deliberately local/self-hosted: no paid hosted-model credentials.
 OLLAMA_BASE_URL = os.environ.get("OMNIS_OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
