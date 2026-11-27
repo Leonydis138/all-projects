@@ -9,6 +9,7 @@ The browser client therefore:
 - Refuses tenant-authenticated requests if the configured base URL no longer matches that session binding.
 - Clears the tenant token, tenant UUID, permissions, identity snapshot, and tenant-scoped UI state before switching to a different API endpoint through Connection settings.
 - Clears the endpoint binding on disconnect or failed authentication.
+- Invalidates in-flight tenant requests when a session is disconnected or replaced, so late responses cannot repopulate tenant-scoped UI state.
 - Keeps credentials in page memory only; it does not persist them in local or session storage.
 
 This is a client-side containment control, not a substitute for server-side tenant authentication, authorization, TLS, or credential revocation. The API must continue to derive and verify tenant access from the authenticated principal and must not trust the client-supplied tenant header as authorization.
