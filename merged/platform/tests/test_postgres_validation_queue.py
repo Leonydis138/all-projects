@@ -175,3 +175,28 @@ def test_release_requires_current_lease_and_uses_bounded_delay():
         queue(factory).release(
             queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1", delay_seconds=301
         )
+
+
+def test_reaper_terminalizes_expired_running_attempt_and_acks_atomically():
+    factory = DBFactory([[{"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}]])
+    result = queue(factory).reap_expired_leases(limit=10)
+    assert result == [{"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}]
+    sql, params = factory.connections[0].cur.statements[-1]
+    assert "FOR UPDATE OF q, d SKIP LOCKED" in sql
+    assert "d.state='running'" in sql
+    assert "state='infrastructure_error'" in sql
+    assert "failure_code='worker_lease_expired'" in sql
+    assert "acked_at=now()" in sql
+    assert "expired_running" in sql
+    assert params == (TENANT, 10, TENANT)
+
+
+def test_reaper_only_acknowledges_expired_leases_and_has_bounded_batch():
+    factory = DBFactory([[]])
+    assert queue(factory).reap_expired_leases(limit=500) == []
+    sql, params = factory.connections[0].cur.statements[-1]
+    assert "q.lease_expires_at <= now()" in sql
+    assert "q.acked_at IS NULL" in sql
+    assert params == (TENANT, 500, TENANT)
+    with pytest.raises(ValidationQueueError, match="reap limit"):
+        queue(factory).reap_expired_leases(limit=501)
