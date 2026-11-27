@@ -741,7 +741,6 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
         signed_manifest=_signed_test_manifest(job, attempt_id),
     )
     publisher_queue = _publisher_queue_adapter(validation_dsn, job)
-    publisher_queue = _publisher_queue_adapter(validation_dsn, job)
     queue = _queue_adapter(validation_dsn, job)
     message = {
         "schema": MESSAGE_SCHEMA,
@@ -817,6 +816,7 @@ def test_postgres_queue_reaper_preserves_already_committed_terminal_state(valida
     from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
 
     job = _seed_job(validation_dsn, "queue-terminal-claim-" + uuid4().hex)
+    publisher_queue = _publisher_queue_adapter(validation_dsn, job)
     attempt_id = uuid4()
     worker_id = "worker-ledger-test"
     ledger = _dispatch_ledger(validation_dsn)
