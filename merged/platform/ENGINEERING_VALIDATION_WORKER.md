@@ -448,12 +448,14 @@ access.
 ## Human approval gate (migration 027)
 
 At least one validation attempt must be `passed` and bind to the exact current
-proposal and patch digests before a proposed job can transition to `approved`.
+proposal and patch digests, and no dispatch may remain active, before a proposed
+job can transition to `approved`.
 The application decision path checks this before updating the job, and the
 database trigger independently enforces it for direct SQL updates. Migration
 020's parent-row lock serializes evidence insertion with the approval update:
-if evidence commits first, approval can proceed; if approval starts first without
-passed evidence, it fails and the evidence transaction can proceed afterward.
+if evidence commits first, approval can proceed once all dispatches are terminal;
+if approval starts first without passed evidence or while a dispatch is active, it
+fails and the evidence/dispatch transaction can proceed afterward.
 Rejection remains available without validation evidence. The application role
 therefore needs tenant-scoped `SELECT` on
 `omnis.tenant_engineering_validation`, but no evidence INSERT privilege.
