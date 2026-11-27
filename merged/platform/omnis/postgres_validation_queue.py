@@ -311,7 +311,7 @@ class PostgresValidationQueue:
                        SET available_at=now() + (%s * interval '1 second'),
                            lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL
                        WHERE tenant_id=%s AND queue_id=%s AND lease_owner=%s
-                         AND lease_token=%s AND acked_at IS NULL
+                         AND lease_token=%s AND acked_at IS NULL AND lease_expires_at > now()
                        RETURNING queue_id""",
                     (delay_seconds, self.tenant_id, queue, consumer, token),
                 )
