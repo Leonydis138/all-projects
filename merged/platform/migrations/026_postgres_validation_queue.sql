@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS omnis.tenant_validation_dispatch_queue (
     queue_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant_id UUID NOT NULL,
     attempt_id UUID NOT NULL,
+    job_id UUID NOT NULL,
     worker_id TEXT NOT NULL CHECK (worker_id ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
     manifest_sha256 CHAR(64) NOT NULL CHECK (manifest_sha256 ~ '^[0-9a-f]{64}$'),
     message_json JSONB NOT NULL CHECK (
@@ -15,6 +16,7 @@ CREATE TABLE IF NOT EXISTS omnis.tenant_validation_dispatch_queue (
       AND message_json->>'schema' = 'omnis-validation-dispatch-v1'
       AND message_json->>'tenant_id' = tenant_id::text
       AND message_json->>'attempt_id' = attempt_id::text
+      AND message_json->>'job_id' = job_id::text
       AND message_json->>'worker_id' = worker_id
       AND message_json->>'manifest_sha256' = manifest_sha256
     ),
@@ -78,6 +80,7 @@ BEGIN
  IF OLD.queue_id IS DISTINCT FROM NEW.queue_id
  OR OLD.tenant_id IS DISTINCT FROM NEW.tenant_id
  OR OLD.attempt_id IS DISTINCT FROM NEW.attempt_id
+ OR OLD.job_id IS DISTINCT FROM NEW.job_id
  OR OLD.worker_id IS DISTINCT FROM NEW.worker_id
  OR OLD.manifest_sha256 IS DISTINCT FROM NEW.manifest_sha256
  OR OLD.message_json IS DISTINCT FROM NEW.message_json
