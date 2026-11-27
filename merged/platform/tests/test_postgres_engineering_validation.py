@@ -954,7 +954,7 @@ def test_postgres_scheduler_consumes_nonce_before_publishing_and_claiming(valida
             lease_token=deliveries[0]["lease_token"],
             consumer_id="scheduler-ci",
         )
-    with psycopg.connect(validation_dsn) as db:
+    with psycopg.connect(validation_dsn, autocommit=True) as db:
         with pytest.raises(psycopg.errors.RaiseException, match="terminal dispatch state"):
             db.execute(
                 """UPDATE omnis.tenant_validation_dispatch_queue
