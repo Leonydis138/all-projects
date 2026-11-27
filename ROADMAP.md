@@ -74,6 +74,19 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Exit criteria:** assistant inference works against a locally hosted free model without any paid provider key; autonomous code changes cannot reach a protected branch without tests, policy checks, and explicit approval.
 
+## 5A. CodeEvolve code intelligence
+
+**Objective:** integrate code analysis as a tenant-governed OMNIS capability without executing or mutating submitted source.
+
+- [x] Add deterministic, bounded static findings for Python and JavaScript/TypeScript.
+- [x] Persist analysis digests and findings in an append-only tenant-RLS PostgreSQL ledger; do not retain submitted source.
+- [x] Expose tenant-authenticated, permission-gated and audited analysis/list endpoints.
+- [ ] Run unit, API, migration/RLS and full platform CI against a clean PostgreSQL 16 database.
+- [ ] Replace legacy CodeEvolve mock AI/research fallbacks and unsafe regex source rewrites before connecting its UI to the production OMNIS API.
+- [ ] Add parser-backed language adapters and reproducible benchmark workers behind the isolated validation boundary; no automatic patch application.
+
+**Exit criteria:** each stored result is reproducible from its source digest and analyzer version; tenant isolation is proven; no source executes or changes during analysis; unavailable model or database dependencies fail explicitly.
+
 ## 6. Operator experience and governed automation
 
 **Objective:** make OMNIS a usable control plane rather than API-only infrastructure.
