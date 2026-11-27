@@ -44,13 +44,13 @@ test("disconnect clears tenant credentials, permissions, identity and endpoint b
 
 
 test("tenant requests capture and re-check the session generation after fetch", () => {
-  assert.match(script, /const tenantEpoch=tenant\\?state\\.tenantEpoch:null/);
-  assert.match(script, /if\\(tenant&&tenantEpoch!==state\\.tenantEpoch\\)throw Error\\('Tenant session changed while request was in flight/);
+  assert.match(script, /const tenantEpoch=tenant\?state\.tenantEpoch:null/);
+  assert.match(script, /if\(tenant&&tenantEpoch!==state\.tenantEpoch\)throw Error\('Tenant session changed while request was in flight/);
 });
 
 test("disconnect and new authentication attempts invalidate older in-flight requests", () => {
-  assert.match(script, /function clearTenant\\(\\)\\{state\\.tenantEpoch\\+=1/);
-  assert.match(script, /async function connectTenant\\(\\)\\{state\\.tenantEpoch\\+=1/);
+  assert.match(script, /function clearTenant\(\)\{state\.tenantEpoch\+=1/);
+  assert.match(script, /async function connectTenant\(\)\{state\.tenantEpoch\+=1/);
 });
 
 test("credentials are not persisted in browser storage", () => {
