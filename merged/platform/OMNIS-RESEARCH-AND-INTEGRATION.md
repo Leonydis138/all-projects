@@ -38,6 +38,39 @@ The evidence verification endpoint checks ledger integrity only. Source authenti
 - The connector stores the digest and attestation, not the fetched body. Its signature identifies an OMNIS fetch observation only; it is not a publisher signature and does not validate source claims or caller-declared licensing. The evidence status remains `unverified` / `not_established`.
 - The signing public key is exposed at `GET /v1/source/attestation-key`; clients must pin its fingerprint out-of-band. The private key is configured only through the deployment secret store.
 
+## CodeEvolve / OMNIS code-intelligence integration
+
+The original CodeEvolve application remains in `apps/web/codeevolve-ai` as a
+source project. Its legacy Express/Neon interface is not the OMNIS trust
+boundary and must not be treated as production-integrated merely because the
+application exists in the monorepo.
+
+The first OMNIS integration slice is exposed through the tenant API:
+
+- `POST /v1/tenant/code-analysis` accepts bounded source text and returns
+  deterministic static findings. `GET /v1/tenant/code-analysis` lists the
+  authenticated tenant's prior records.
+- Python analysis uses the standard-library AST for syntax and selected
+  dangerous-call checks. JavaScript/TypeScript analysis uses narrowly scoped
+  static signatures. Findings are advisory signals, not proof of exploitability
+  or a complete security audit.
+- Analysis never imports or executes submitted code, never rewrites it, and
+  emits no synthetic performance/readability/security scores.
+- Migration 028 stores only source SHA-256, filename, language, findings, and
+  actor/timestamp metadata in an append-only table with forced tenant RLS.
+  Submitted source text is not retained.
+- The write path is tenant-authenticated, permission-gated, COVENANT-governed,
+  and transactionally audited. Missing PostgreSQL configuration fails closed.
+- This slice does not yet provide parser-complete language coverage, semantic
+  optimization, benchmark execution, research-paper ingestion, or model-based
+  analysis. Those capabilities require separate versioned workers and evidence
+  contracts; model output remains a proposal, never an automatic patch.
+
+The legacy CodeEvolve application currently contains demonstration behavior
+including regex source rewrites, random scores, and mock AI/research fallbacks.
+Those paths must be removed or isolated as explicitly labelled test fixtures
+before the legacy UI is connected to production OMNIS APIs.
+
 ## Research quality gate
 
 A research result is publishable only when the repository records:

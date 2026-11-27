@@ -63,6 +63,7 @@ def postgres_dsn():
     "025_validation_dispatch_role_authority.sql",
     "026_postgres_validation_queue.sql",
     "027_approval_requires_passed_validation.sql",
+    "028_tenant_code_analysis.sql",
     )
     with psycopg.connect(DSN, autocommit=True) as db:
         for name in migrations:
