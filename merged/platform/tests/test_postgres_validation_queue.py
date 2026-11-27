@@ -200,3 +200,38 @@ def test_reaper_only_acknowledges_expired_leases_and_has_bounded_batch():
     assert params == (TENANT, 500, TENANT)
     with pytest.raises(ValidationQueueError, match="reap limit"):
         queue(factory).reap_expired_leases(limit=501)
+
+
+def test_renew_extends_only_the_current_unexpired_lease():
+    factory = DBFactory([{"lease_expires_at": "2026-11-27T02:00:00+00:00"}])
+    expiry = queue(factory).renew(
+        queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1", lease_seconds=90
+    )
+    assert expiry == "2026-11-27T02:00:00+00:00"
+    sql, params = factory.connections[0].cur.statements[-1]
+    assert "SET lease_expires_at=now()" in sql
+    assert "lease_owner=%s" in sql and "lease_token=%s" in sql
+    assert "lease_expires_at > now()" in sql
+    assert params == (90, TENANT, QUEUE_ID, "consumer-1", LEASE)
+
+
+def test_expired_lease_cannot_be_renewed_acknowledged_or_released():
+    factory = DBFactory([None, None, None])
+    q = queue(factory)
+    with pytest.raises(ValidationQueueError, match="expired"):
+        q.renew(queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1")
+    with pytest.raises(ValidationQueueError, match="stale"):
+        q.acknowledge(queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1")
+    with pytest.raises(ValidationQueueError, match="stale"):
+        q.release(queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1")
+    assert "lease_expires_at > now()" in factory.connections[1].cur.statements[-1][0]
+    assert "lease_expires_at > now()" in factory.connections[2].cur.statements[-1][0]
+
+
+def test_renew_rejects_unbounded_lease_without_database_access():
+    factory = DBFactory()
+    with pytest.raises(ValidationQueueError, match="lease_seconds"):
+        queue(factory).renew(
+            queue_id=QUEUE_ID, lease_token=LEASE, consumer_id="consumer-1", lease_seconds=301
+        )
+    assert factory.connections == []
