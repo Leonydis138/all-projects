@@ -49,7 +49,7 @@ test("credentials are not persisted in browser storage", () => {
 test("tenant controls are disabled until the authenticated principal grants their permissions", () => {
   assert.match(html, /data-permission="evidence:read" disabled/);
   assert.match(html, /data-permission="audit:read" disabled/);
-  assert.match(script, /state\.permissions\.includes\(permission\)/);
+  assert.match(script, /state\.permissions\.includes\(value\)/);
   assert.match(script, /button\.disabled=!allowed/);
 });
 
