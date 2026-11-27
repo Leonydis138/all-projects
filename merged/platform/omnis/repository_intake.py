@@ -351,8 +351,9 @@ class ValidationRepositorySnapshotIntake:
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
                 if hasattr(os, "O_NOFOLLOW"):
                     flags |= os.O_NOFOLLOW
+                file_mode = 0o600 | (member.mode & 0o100)
                 try:
-                    descriptor = os.open(target, flags, 0o600)
+                    descriptor = os.open(target, flags, file_mode)
                 except OSError as exc:
                     raise RepositoryIntakeError("repository archive contains a duplicate or unsafe file path") from exc
                 source = archive.extractfile(member)
@@ -367,5 +368,5 @@ class ValidationRepositorySnapshotIntake:
                             raise RepositoryIntakeError("repository archive file is truncated")
                         output.write(chunk)
                         written += len(chunk)
-                os.chmod(target, 0o600)
+                os.chmod(target, file_mode)
 
