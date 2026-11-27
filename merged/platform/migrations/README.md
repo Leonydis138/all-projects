@@ -338,11 +338,15 @@ to the authenticated `POST /v1/internal/validation/dispatch/claim` endpoint.
 That endpoint verifies the independent short-lived worker credential and uses
 the dispatch ledger's atomic `published -> running` transition. A consumer should
 acknowledge the queue lease only after the claim succeeds. If the worker crashes
-before claiming, the lease expires and the queue redelivers. If it crashes after
-claiming but before acknowledgement, the duplicate delivery cannot claim the
-already-running attempt; the consumer must reconcile that state and acknowledge
-only after verifying the same worker/attempt is already running. Never reset a
-running dispatch to published.
+before claiming, the lease expires and the queue redelivers. If it crashes after claiming but before acknowledgement, the attempt must not
+be reset to published or executed again. The scheduler-only
+reap_expired_leases operation takes queue and dispatch row locks, atomically
+moves an expired running attempt to infrastructure_error, and acknowledges
+the expired queue delivery. A late worker result is rejected because the dispatch
+is no longer running. A retry requires a fresh attempt UUID, nonce, signed
+manifest, and queue message. If the result collector already committed a terminal
+state before the lease expired, the reaper acknowledges the queue row without
+changing the signed result.
 
 The `omnis.postgres_validation_queue.PostgresValidationQueue` adapter implements
 the publisher's `ValidationQueue.publish` contract and adds `receive`,
