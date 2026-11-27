@@ -56,6 +56,8 @@ def test_omnis_command_uses_live_api_and_tenant_permission_boundaries():
         assert f'data-permission="{permission}"' in html
     assert 'data-permissions="engineering:propose,governance:execute"' in html
     assert "syncPermissionControls" in html
+    assert "state.permissions=[];state.identity=null;state.jobs=[];syncPermissionControls()" in html
+    assert "clearTenant();setStatus('tenantIdentity','Tenant connection failed:" in html
     assert "new TextEncoder().encode(code).length" in html
     assert "source_executed!==false" in html
     assert "source_modified!==false" in html
