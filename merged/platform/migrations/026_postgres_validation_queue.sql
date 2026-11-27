@@ -77,7 +77,7 @@ CREATE POLICY tenant_validation_queue_update ON omnis.tenant_validation_dispatch
 -- Bind every queued envelope to the exact durable publishing attempt.
 -- The parent row lock prevents identity/state changes until the queue insert commits.
 CREATE OR REPLACE FUNCTION omnis.enforce_tenant_validation_queue_insert()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   dispatch_job_id UUID;
   dispatch_worker_id TEXT;
@@ -100,7 +100,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS tenant_validation_queue_insert_guard ON omnis.tenant_validation_dispatch_queue;
 CREATE TRIGGER tenant_validation_queue_insert_guard
  BEFORE INSERT ON omnis.tenant_validation_dispatch_queue
