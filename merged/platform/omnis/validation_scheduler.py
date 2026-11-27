@@ -91,8 +91,6 @@ class ValidationDispatchScheduler:
             raise ValidationSchedulerError("manifest payload failed protocol validation") from exc
         if payload["tenant_id"] != tenant_id:
             raise ValidationSchedulerError("manifest tenant does not match scheduler scope")
-        if payload["audience"] not in {payload["audience"]}:
-            raise ValidationSchedulerError("manifest audience is invalid")
         profile = self.allowed_profiles.get(payload["profile_id"])
         if not isinstance(profile, Mapping) or any(
             profile.get(field) != payload[field]
