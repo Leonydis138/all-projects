@@ -28,6 +28,9 @@ from .tenant_decision_rules import TenantDecisionRuleStore, TenantRuleError, Ten
 from .tenant_assistant import TenantAssistantStore, TenantConversationError, TenantConversationUnavailable
 from .tenant_usage import TenantUsageError, TenantUsageStore, TenantUsageUnavailable
 from .engineering_jobs import EngineeringJobError, EngineeringJobStore, EngineeringJobUnavailable
+from .code_intelligence import CodeAnalysisError, analyze_source
+from .tenant_code_analysis import (TenantCodeAnalysisError, TenantCodeAnalysisStore,
+                                   TenantCodeAnalysisUnavailable)
 from .protocols import AEON, Context
 from .recommend import Recommender
 from .identity import IdentityUnavailable, InvalidCredential, Principal, authenticate_api_key
@@ -56,6 +59,7 @@ tenant_decision_rules = TenantDecisionRuleStore(config.DATABASE_URL) if config.D
 tenant_assistant = TenantAssistantStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_usage = TenantUsageStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_engineering_jobs = EngineeringJobStore(config.DATABASE_URL) if config.DATABASE_URL else None
+tenant_code_analysis = TenantCodeAnalysisStore(config.DATABASE_URL) if config.DATABASE_URL else None
 # The remote worker claim endpoint is opt-in and requires a dedicated control-plane
 # DSN, provisioned worker keys, a fixed principal, and confirmed HTTPS termination.
 _worker_claim_router = build_worker_claim_router_from_env()
@@ -116,8 +120,9 @@ async def audit_api_requests(request: Request, call_next):
         "/v1/tenant/assistant/conversations",
         "/v1/tenant/usage",
         "/v1/tenant/engineering/jobs",
+        "/v1/tenant/code-analysis",
     }
-    if path.startswith("/v1/tenant/engineering/jobs/") or path.startswith("/v1/tenant/assistant/conversations/") or path.startswith("/v1/tenant/decision-rules/") or path.startswith("/v1/tenant/members/") or path.startswith("/v1/tenant/credentials/"):
+    if path.startswith("/v1/tenant/code-analysis/") or path.startswith("/v1/tenant/engineering/jobs/") or path.startswith("/v1/tenant/assistant/conversations/") or path.startswith("/v1/tenant/decision-rules/") or path.startswith("/v1/tenant/members/") or path.startswith("/v1/tenant/credentials/"):
         tenant_auth_paths.add(path)
     if path in tenant_auth_paths:
         authorization = request.headers.get("authorization", "")
@@ -345,6 +350,12 @@ class TenantDecisionRuleIn(BaseModel):
     value: Any
     action: str = Field(min_length=1, max_length=160)
     priority: int = Field(default=0, ge=-100000, le=100000)
+
+
+class TenantCodeAnalysisIn(BaseModel):
+    code: str = Field(min_length=1, max_length=65536)
+    filename: str = Field(min_length=1, max_length=255)
+    language: str = Field(min_length=1, max_length=32)
 
 
 class TenantEngineeringJobIn(BaseModel):
@@ -665,6 +676,53 @@ def _tenant_usage_store() -> TenantUsageStore:
         raise HTTPException(503, "PostgreSQL tenant usage metering is not configured")
     return tenant_usage
 
+
+
+def _tenant_code_analysis_store() -> TenantCodeAnalysisStore:
+    if tenant_code_analysis is None:
+        raise HTTPException(503, "PostgreSQL tenant code analysis is not configured")
+    return tenant_code_analysis
+
+
+@app.post("/v1/tenant/code-analysis", status_code=201)
+def create_tenant_code_analysis(
+    body: TenantCodeAnalysisIn,
+    principal: Principal = Depends(tenant_identity),
+) -> dict:
+    if not principal.allows("engineering:propose"):
+        raise HTTPException(403, "tenant role lacks engineering:propose")
+    try:
+        analysis = analyze_source(body.code, body.filename, body.language)
+        _tenant_operation(
+            principal, "tenant.code_analysis.create",
+            {"filename": analysis["filename"], "language": analysis["language"],
+             "source_bytes": analysis["source_bytes"], "finding_count": len(analysis["findings"])},
+        )
+        record = _tenant_code_analysis_store().create(
+            principal.tenant_id, principal.principal_id, analysis, _require_tenant_audit())
+        return {"record": record}
+    except CodeAnalysisError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except TenantCodeAnalysisError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except TenantCodeAnalysisUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/v1/tenant/code-analysis")
+def list_tenant_code_analysis(
+    limit: int = 50,
+    principal: Principal = Depends(tenant_identity),
+) -> dict:
+    if not principal.allows("engineering:read"):
+        raise HTTPException(403, "tenant role lacks engineering:read")
+    try:
+        return {"records": _tenant_code_analysis_store().list(
+            principal.tenant_id, principal.principal_id, limit)}
+    except TenantCodeAnalysisError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except TenantCodeAnalysisUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 def _tenant_engineering_store() -> EngineeringJobStore:
