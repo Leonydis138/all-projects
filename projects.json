@@ -76,7 +76,7 @@
   {
    "path": "apps/web/omnis-command",
    "kind": "static",
-   "summary": "OMNIS Command responsive operator app for project discovery, tenant engineering proposals, governance, and evidence inspection",
+   "summary": "OMNIS Command responsive operator app for project discovery, tenant engineering proposals, static code intelligence, governance, evidence and audit inspection",
    "validation": {
     "test": "structural",
     "build": "structural"

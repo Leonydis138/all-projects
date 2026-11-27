@@ -45,3 +45,42 @@ test("disconnect clears tenant credentials, permissions, identity and endpoint b
 test("credentials are not persisted in browser storage", () => {
   assert.doesNotMatch(script, /(?:localStorage|sessionStorage)\s*\./);
 });
+
+test("tenant controls are disabled until the authenticated principal grants their permissions", () => {
+  assert.match(html, /data-permission="evidence:read" disabled/);
+  assert.match(html, /data-permission="audit:read" disabled/);
+  assert.match(script, /state\.permissions\.includes\(value\)/);
+  assert.match(script, /button\.disabled=!allowed/);
+});
+
+test("static code analysis requires both engineering and governance authority", () => {
+  assert.match(html, /data-permissions="engineering:propose,governance:execute" disabled/);
+  assert.match(script, /required\.every\(value=>state\.permissions\.includes\(value\)\)/);
+  assert.match(script, /request\('\/v1\/tenant\/code-analysis',\{method:'POST'/);
+  assert.match(script, /request\('\/v1\/tenant\/code-analysis',\{tenant:true\}\)/);
+});
+
+test("tenant reconnect clears old authority before authentication completes", () => {
+  assert.match(script, /state\.permissions=\[\];state\.identity=null;state\.jobs=\[\];clearAnalysisDraft\(\);syncPermissionControls\(\)/);
+  assert.match(script, /clearTenant\(\);setStatus\('tenantIdentity','Tenant connection failed:/);
+});
+
+test("code analysis enforces UTF-8 byte limits and never injects returned findings as HTML", () => {
+  assert.match(script, /new TextEncoder\(\)\.encode\(code\)\.length/);
+  assert.match(script, /bytes>65536/);
+  assert.doesNotMatch(script, /\.innerHTML\s*=/);
+  assert.match(script, /source_executed!==false/);
+  assert.match(script, /source_modified!==false/);
+});
+
+test("operator language choices cover every backend static-analysis adapter", () => {
+  for (const language of ["python", "javascript", "typescript", "jsx", "tsx", "java", "go", "rust", "c", "cpp", "csharp", "ruby", "php", "sql", "shell"]) {
+    assert.match(html, new RegExp(`<option value="${language}"`));
+  }
+});
+
+test("disconnect and tenant reconnect clear source drafts from the previous session", () => {
+  assert.match(script, /function clearAnalysisDraft\(\)\{\$\('analysisCode'\)\.value='';/);
+  assert.match(script, /function clearTenant\(\)[\s\S]*?clearAnalysisDraft\(\)/);
+  assert.match(script, /async function connectTenant\(\)[\s\S]*?clearAnalysisDraft\(\)/);
+});
