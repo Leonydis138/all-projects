@@ -343,7 +343,16 @@ def build_remote_worker_execution_router_from_env(
             "profile_version", "image", "commands"
         }:
             raise WorkerClaimRuntimeConfigurationError("remote worker policy entry is malformed")
-        if not isinstance(value["profile_version"], str) or not isinstance(value["commands"], list):
+        if (
+            not isinstance(value["profile_version"], str) or not value["profile_version"]
+            or not isinstance(value["image"], str)
+            or not isinstance(value["commands"], list) or not value["commands"]
+            or any(
+                not isinstance(command, list) or not command
+                or any(not isinstance(argument, str) or not argument for argument in command)
+                for command in value["commands"]
+            )
+        ):
             raise WorkerClaimRuntimeConfigurationError("remote worker policy fields are invalid")
         try:
             commands = tuple(tuple(command) for command in value["commands"])
@@ -371,7 +380,7 @@ def build_remote_worker_execution_router_from_env(
         limits = ValidationLimits(
             timeout_seconds=int(env.get("OMNIS_REMOTE_WORKER_TIMEOUT_SECONDS", "300")),
             memory=env.get("OMNIS_REMOTE_WORKER_MEMORY", "1g"),
-            cpus=env.get("OMNIS_REMOTE_WORKER_CPUS", "1.0"),
+            cpus=float(env.get("OMNIS_REMOTE_WORKER_CPUS", "1.0")),
             pids=int(env.get("OMNIS_REMOTE_WORKER_PIDS", "128")),
             workspace_bytes=int(env.get("OMNIS_REMOTE_WORKER_WORKSPACE_BYTES", str(128 * 1024 * 1024))),
             output_bytes=int(env.get("OMNIS_REMOTE_WORKER_OUTPUT_BYTES", str(1024 * 1024))),
