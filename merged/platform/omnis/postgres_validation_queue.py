@@ -89,11 +89,11 @@ class PostgresValidationQueue:
                 self._scope(cur)
                 cur.execute(
                     """INSERT INTO omnis.tenant_validation_dispatch_queue
-                       (tenant_id, attempt_id, worker_id, manifest_sha256, message_json)
-                       VALUES (%s, %s, %s, %s, %s::jsonb)
+                       (tenant_id, attempt_id, job_id, worker_id, manifest_sha256, message_json)
+                       VALUES (%s, %s, %s, %s, %s, %s::jsonb)
                        ON CONFLICT (tenant_id, attempt_id) DO NOTHING
                        RETURNING queue_id""",
-                    (self.tenant_id, attempt, parsed.worker_id, parsed.manifest_sha256, encoded),
+                    (self.tenant_id, attempt, parsed.job_id, parsed.worker_id, parsed.manifest_sha256, encoded),
                 )
                 row = cur.fetchone()
                 if row is not None:
@@ -139,7 +139,7 @@ class PostgresValidationQueue:
                          SELECT q.queue_id
                          FROM omnis.tenant_validation_dispatch_queue q
                          JOIN omnis.tenant_validation_dispatch d
-                           ON d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id
+                           ON d.tenant_id=q.tenant_id AND d.attempt_id=q.attempt_id AND d.job_id=q.job_id
                          WHERE q.tenant_id=%s AND q.worker_id=%s AND q.acked_at IS NULL
                            AND q.available_at <= now()
                            AND (q.lease_expires_at IS NULL OR q.lease_expires_at <= now())
