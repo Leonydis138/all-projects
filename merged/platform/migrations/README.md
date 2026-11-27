@@ -355,7 +355,7 @@ after claim alone would hide a later worker crash from recovery.
 
 If the worker or consumer crashes before claim, the lease expires and the still
 published message can be redelivered. If the dispatch is already running when
-the lease expires, the scheduler-only reap_expired_leases operation takes queue
+the lease expires, the queue-consumer reap_expired_leases operation takes queue
 and dispatch row locks, atomically moves the attempt to infrastructure_error,
 and acknowledges the expired delivery. A late worker result is rejected because
 the dispatch is no longer running. A retry requires a fresh attempt UUID, nonce,
