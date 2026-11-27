@@ -1105,3 +1105,31 @@ def test_postgres_scheduler_service_stages_persisted_proposal_and_artifact(valid
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
         attempt_id=result["attempt_id"],
     )
+
+
+def test_engineering_job_store_requires_latest_passed_evidence_before_approval(validation_dsn):
+    from omnis.engineering_jobs import EngineeringJobError, EngineeringJobStore
+
+    job = _seed_job(validation_dsn, "application-approval-gate")
+
+    class AuditStub:
+        def record_in_transaction(self, db, event, payload, *, actor):
+            assert event == "tenant.engineering_job.approved"
+            assert payload["proposal_sha256"] == job["proposal_sha256"]
+            assert actor == job["actor_id"]
+
+    store = EngineeringJobStore(validation_dsn, connect_factory=_runtime_dict_connection)
+    with pytest.raises(EngineeringJobError, match="latest validation attempt"):
+        store.decide(
+            job["tenant_id"], job["actor_id"], job["job_id"],
+            "approved", "Approve only after passing evidence", AuditStub(),
+        )
+
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    decided = store.decide(
+        job["tenant_id"], job["actor_id"], job["job_id"],
+        "approved", "Approve only after passing evidence", AuditStub(),
+    )
+    assert decided["status"] == "approved"
