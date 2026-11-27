@@ -7,7 +7,6 @@ import tarfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import uuid4
 
 import pytest
 from cryptography import x509
@@ -221,7 +220,7 @@ def test_worker_service_claims_verifies_executes_and_submits_signed_result(tmp_p
 
 
 def test_worker_service_rejects_wrong_worker_before_claim(tmp_path):
-    service, message, archive, claim, worker, submitter = build_service(tmp_path)
+    service, message, archive, claim, worker, _submitter = build_service(tmp_path)
     message["worker_id"] = "worker-other"
     with pytest.raises(ValidationWorkerExecutionError, match="another worker"):
         service.execute(queue_message=message, patch=PATCH, snapshot_archive=archive)
@@ -255,7 +254,7 @@ def test_worker_service_rejects_collector_receipt_mismatch(tmp_path):
 
 
 def test_worker_service_rejects_untrusted_control_plane_identity(tmp_path):
-    service, message, archive, claim, worker, submitter = build_service(
+    service, _, _, claim, _, _ = build_service(
         tmp_path, identity="untrusted-client"
     )
     with pytest.raises(WorkerTransportIdentityError, match="not authorized"):
