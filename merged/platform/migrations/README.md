@@ -27,6 +27,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 23. `023_tenant_validation_dispatch_ledger.sql` adds a tenant-scoped signed-manifest dispatch ledger with immutable attempt identity and fail-closed delivery state transitions.
 24. `024_validation_dispatch_proposed_job_guard.sql` requires every dispatch to bind to the exact current proposal and patch digest while the job remains proposed.
 25. `025_validation_dispatch_role_authority.sql` enforces the scheduler/collector result-state authority boundary in the database trigger.
+26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
 
 Example:
 
@@ -56,13 +57,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 022_verified_validation_attempt
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 023_tenant_validation_dispatch_ledger.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 024_validation_dispatch_proposed_job_guard.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_authority.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-five migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-six migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -314,3 +316,44 @@ Migration 023 runtime access is intentionally not granted by the migration. Prov
 Migration 024 takes a parent-row `FOR SHARE` lock while creating a dispatch, requires the engineering job to remain `proposed`, and checks that the signed manifest tenant/job/attempt/worker audience and proposal/patch digests match the persisted job. This serializes dispatch creation against the one-way human decision transition; decided jobs cannot start new validation attempts.
 
 For least privilege, use `GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler` and `GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector; GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector`. Migration 025 moves the result-state authority check into the PostgreSQL transition trigger. When connected as `omnis_validation_scheduler`, direct updates to `passed`, `failed`, or `blocked` are rejected even if the scheduler has table-level UPDATE. When connected as `omnis_validation_collector`, only `running` to one of those signed result states is accepted. Operational terminal transitions remain scheduler-owned. Deployments must connect the respective adapters using these exact database role names; role membership, table grants, and RLS remain independently required. The trigger is defense in depth and does not replace non-owner roles or least-privilege grants.
+
+
+## Durable validation dispatch queue
+
+Migration 026 creates `omnis.tenant_validation_dispatch_queue`, a PostgreSQL-backed
+at-least-once queue for the six-field opaque dispatch envelope. It does not store
+signed manifests, source snapshots, patches, commands, environment variables, or
+credentials. The queue row is bound by a foreign key to the durable dispatch
+ledger, and its payload identity is immutable. Queue consumers lease rows with
+`FOR UPDATE SKIP LOCKED`; expired leases can be delivered again. A message is
+visible to consumers only while its dispatch ledger row is in `published` state
+and the worker, attempt, and manifest digest still match.
+
+The queue is not the worker authorization boundary. A delivery must be submitted
+to the authenticated `POST /v1/internal/validation/dispatch/claim` endpoint.
+That endpoint verifies the independent short-lived worker credential and uses
+the dispatch ledger's atomic `published -> running` transition. A consumer should
+acknowledge the queue lease only after the claim succeeds. If the worker crashes
+before claiming, the lease expires and the queue redelivers. If it crashes after
+claiming but before acknowledgement, the duplicate delivery cannot claim the
+already-running attempt; the consumer must reconcile that state and acknowledge
+only after verifying the same worker/attempt is already running. Never reset a
+running dispatch to published.
+
+The `omnis.postgres_validation_queue.PostgresValidationQueue` adapter implements
+the publisher's `ValidationQueue.publish` contract and adds `receive`,
+`acknowledge`, and `release` operations. Construct one instance per trusted
+tenant/principal scope. The worker must not receive the queue DSN. A separate
+queue-consumer service uses its own active tenant service principal to lease
+messages, then forwards the opaque envelope to the worker over the authenticated
+worker transport.
+
+Provision non-owner roles separately. The publisher requires `USAGE` on schema
+`omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, plus the
+scheduler's existing dispatch-ledger grants. The queue consumer requires
+`USAGE` on schema `omnis`, `SELECT` on `tenant_validation_dispatch`, and
+`SELECT` plus column-level `UPDATE (available_at, lease_owner, lease_token,
+lease_expires_at, delivery_count, acked_at)` on `tenant_validation_dispatch_queue`.
+Both service principals must have active tenant membership and set the
+transaction-local tenant/principal context for forced RLS. Do not grant table
+ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or superuser privileges.
