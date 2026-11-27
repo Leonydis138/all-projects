@@ -3534,7 +3534,8 @@
                 if (typeof fallback === "number") return Number.isFinite(value);
                 if (typeof fallback === "string") return typeof value === "string";
                 if (fallback === null) return value === null || ["object", "string", "number", "boolean"].includes(typeof value);
-                return value !== null && typeof value === "object";
+                return value !== null && typeof value === "object" && !Array.isArray(value) &&
+                    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
             }
 
             _loadFromStorage() {
