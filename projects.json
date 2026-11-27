@@ -65,6 +65,15 @@
    }
   },
   {
+   "path": "apps/web/titan-omega",
+   "kind": "static",
+   "summary": "TITAN Ω local-first browser desktop workspace with productivity, creative and developer tools",
+   "validation": {
+    "test": "structural",
+    "build": "structural"
+   }
+  },
+  {
    "path": "apps/web/sa-threads",
    "kind": "node",
    "summary": "SA Threads online fashion store",
