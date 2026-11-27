@@ -24,6 +24,19 @@ from .validation_worker_credentials import (
 from .postgres_audit import PostgresAuditLog
 from .postgres_validation_evidence import PostgresValidationEvidenceCollector
 from .validation_result_transport import create_worker_result_router
+from .signed_validation_worker import SignedValidationWorker, command_vector_sha256
+from .validation_worker import DockerValidationRunner, ValidationLimits, ValidationPolicy
+from .validation_worker_http_clients import (
+    HTTPValidationDispatchClaimClient,
+    HTTPValidationResultSubmitter,
+    RotatingFileCredentialProvider,
+)
+from .validation_worker_service import (
+    ASGIMTLSClientCertificateVerifier,
+    ValidationWorkerExecutionService,
+    create_validation_worker_execution_router,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 _ENABLED = "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED"
 _TLS_ACK = "OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED"
@@ -242,3 +255,177 @@ def build_worker_result_router_from_env(environ: Mapping[str, str] | None = None
     return create_worker_result_router(
         collector=collector, audit_log=audit_log, verifier=verifier, require_https=True
     )
+
+
+_REMOTE_EXECUTION_ENABLED = "OMNIS_REMOTE_WORKER_EXECUTION_ENABLED"
+_REMOTE_TLS_ACK = "OMNIS_REMOTE_WORKER_MTLS_SERVER_CONFIRMED"
+_REMOTE_REQUIRED = (
+    _REMOTE_TLS_ACK,
+    "OMNIS_REMOTE_WORKER_ID",
+    "OMNIS_REMOTE_WORKER_PRIVATE_KEY_B64",
+    "OMNIS_REMOTE_WORKER_SCHEDULER_PUBLIC_KEYS_JSON",
+    "OMNIS_REMOTE_WORKER_POLICIES_JSON",
+    "OMNIS_REMOTE_WORKER_CONTROL_PLANE_CERT_FINGERPRINTS_JSON",
+    "OMNIS_REMOTE_WORKER_TEMP_ROOT",
+    "OMNIS_REMOTE_WORKER_CLAIM_ENDPOINT",
+    "OMNIS_REMOTE_WORKER_CLAIM_CREDENTIAL_FILE",
+    "OMNIS_REMOTE_WORKER_RESULT_ENDPOINT",
+    "OMNIS_REMOTE_WORKER_RESULT_CREDENTIAL_FILE",
+    "OMNIS_REMOTE_WORKER_CA_BUNDLE",
+    "OMNIS_REMOTE_WORKER_CLIENT_CERTIFICATE",
+    "OMNIS_REMOTE_WORKER_CLIENT_PRIVATE_KEY",
+)
+
+
+def _worker_private_key(raw: str) -> Ed25519PrivateKey:
+    if not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw):
+        raise WorkerClaimRuntimeConfigurationError(
+            "remote worker private key must be canonical base64url Ed25519 key material"
+        )
+    try:
+        padded = raw + "=" * (-len(raw) % 4)
+        decoded = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
+    except (ValueError, UnicodeError, binascii.Error) as exc:
+        raise WorkerClaimRuntimeConfigurationError("remote worker private key is malformed") from exc
+    canonical = base64.urlsafe_b64encode(decoded).decode("ascii").rstrip("=")
+    if canonical != raw or len(decoded) != 32:
+        raise WorkerClaimRuntimeConfigurationError("remote worker private key must decode to 32 bytes")
+    return Ed25519PrivateKey.from_private_bytes(decoded)
+
+
+def build_remote_worker_execution_router_from_env(
+    environ: Mapping[str, str] | None = None,
+):
+    """Build one remote worker endpoint only with explicit mTLS and execution policy.
+
+    The ASGI server must require client certificates and expose the verified
+    leaf certificate through the ASGI TLS extension. Outbound claim/result
+    credentials are read from mounted files on every request so a secret
+    provisioner can rotate short-lived bearer credentials without code changes.
+    """
+    env = os.environ if environ is None else environ
+    enabled = env.get(_REMOTE_EXECUTION_ENABLED, "").strip().lower()
+    present = [name for name in _REMOTE_REQUIRED if env.get(name)]
+    if enabled not in {"", "true", "false"}:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_REMOTE_EXECUTION_ENABLED} must be true or false"
+        )
+    if enabled != "true":
+        if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
+            raise WorkerClaimRuntimeConfigurationError(
+                f"remote worker settings are present while execution is {state}"
+            )
+        return None
+    missing = [name for name in _REMOTE_REQUIRED if not env.get(name, "").strip()]
+    if missing:
+        raise WorkerClaimRuntimeConfigurationError(
+            "remote worker execution is enabled but settings are missing: " + ", ".join(missing)
+        )
+    if env[_REMOTE_TLS_ACK].strip().lower() != "true":
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_REMOTE_TLS_ACK} must be true before mounting the mTLS worker endpoint"
+        )
+
+    worker_id = env["OMNIS_REMOTE_WORKER_ID"].strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", worker_id):
+        raise WorkerClaimRuntimeConfigurationError("remote worker identity is invalid")
+    scheduler_keys = _public_keyring(env["OMNIS_REMOTE_WORKER_SCHEDULER_PUBLIC_KEYS_JSON"])
+    private_key = _worker_private_key(env["OMNIS_REMOTE_WORKER_PRIVATE_KEY_B64"].strip())
+
+    policies_raw = _json_object(
+        env["OMNIS_REMOTE_WORKER_POLICIES_JSON"], "OMNIS_REMOTE_WORKER_POLICIES_JSON"
+    )
+    policies: dict[str, ValidationPolicy] = {}
+    allowed_profiles: dict[str, dict[str, str]] = {}
+    for profile_id, value in policies_raw.items():
+        if not isinstance(value, dict) or set(value) != {
+            "profile_version", "image", "commands"
+        }:
+            raise WorkerClaimRuntimeConfigurationError("remote worker policy entry is malformed")
+        if not isinstance(value["profile_version"], str) or not isinstance(value["commands"], list):
+            raise WorkerClaimRuntimeConfigurationError("remote worker policy fields are invalid")
+        try:
+            commands = tuple(tuple(command) for command in value["commands"])
+            policy = ValidationPolicy(
+                policy_id=profile_id,
+                image=value["image"],
+                commands=commands,
+            )
+        except (TypeError, ValueError) as exc:
+            raise WorkerClaimRuntimeConfigurationError("remote worker validation policy is invalid") from exc
+        image_digest = policy.image.rsplit("@", 1)[1]
+        policies[profile_id] = policy
+        allowed_profiles[profile_id] = {
+            "profile_version": value["profile_version"],
+            "image_digest": image_digest,
+            "command_sha256": command_vector_sha256(policy),
+        }
+
+    fingerprints = _json_object(
+        env["OMNIS_REMOTE_WORKER_CONTROL_PLANE_CERT_FINGERPRINTS_JSON"],
+        "OMNIS_REMOTE_WORKER_CONTROL_PLANE_CERT_FINGERPRINTS_JSON",
+    )
+    try:
+        identity_verifier = ASGIMTLSClientCertificateVerifier(fingerprints)
+        limits = ValidationLimits(
+            timeout_seconds=int(env.get("OMNIS_REMOTE_WORKER_TIMEOUT_SECONDS", "300")),
+            memory=env.get("OMNIS_REMOTE_WORKER_MEMORY", "1g"),
+            cpus=env.get("OMNIS_REMOTE_WORKER_CPUS", "1.0"),
+            pids=int(env.get("OMNIS_REMOTE_WORKER_PIDS", "128")),
+            workspace_bytes=int(env.get("OMNIS_REMOTE_WORKER_WORKSPACE_BYTES", str(128 * 1024 * 1024))),
+            output_bytes=int(env.get("OMNIS_REMOTE_WORKER_OUTPUT_BYTES", str(1024 * 1024))),
+        )
+        runner = DockerValidationRunner(
+            limits=limits,
+            docker_binary=env.get("OMNIS_REMOTE_WORKER_DOCKER_BINARY", "docker"),
+            create_timeout_seconds=int(env.get("OMNIS_REMOTE_WORKER_CREATE_TIMEOUT_SECONDS", "20")),
+        )
+        http_timeout = int(env.get("OMNIS_REMOTE_WORKER_HTTP_TIMEOUT_SECONDS", "30"))
+        claim_client = HTTPValidationDispatchClaimClient(
+            endpoint=env["OMNIS_REMOTE_WORKER_CLAIM_ENDPOINT"].strip(),
+            credential_provider=RotatingFileCredentialProvider(
+                env["OMNIS_REMOTE_WORKER_CLAIM_CREDENTIAL_FILE"].strip()
+            ),
+            ca_bundle=env["OMNIS_REMOTE_WORKER_CA_BUNDLE"].strip(),
+            client_certificate=env["OMNIS_REMOTE_WORKER_CLIENT_CERTIFICATE"].strip(),
+            client_private_key=env["OMNIS_REMOTE_WORKER_CLIENT_PRIVATE_KEY"].strip(),
+            timeout_seconds=http_timeout,
+        )
+        result_submitter = HTTPValidationResultSubmitter(
+            endpoint=env["OMNIS_REMOTE_WORKER_RESULT_ENDPOINT"].strip(),
+            credential_provider=RotatingFileCredentialProvider(
+                env["OMNIS_REMOTE_WORKER_RESULT_CREDENTIAL_FILE"].strip()
+            ),
+            ca_bundle=env["OMNIS_REMOTE_WORKER_CA_BUNDLE"].strip(),
+            client_certificate=env["OMNIS_REMOTE_WORKER_CLIENT_CERTIFICATE"].strip(),
+            client_private_key=env["OMNIS_REMOTE_WORKER_CLIENT_PRIVATE_KEY"].strip(),
+            timeout_seconds=http_timeout,
+        )
+        worker = SignedValidationWorker(
+            runner=runner,
+            worker_id=worker_id,
+            worker_private_key=private_key,
+            trusted_scheduler_keys=scheduler_keys,
+            expected_audience=worker_id,
+            allowed_profiles=allowed_profiles,
+        )
+        service = ValidationWorkerExecutionService(
+            worker=worker,
+            claim_client=claim_client,
+            result_submitter=result_submitter,
+            policies=policies,
+            identity_verifier=identity_verifier,
+            allowed_control_plane_identities=set(fingerprints.values()),
+            temp_root=env["OMNIS_REMOTE_WORKER_TEMP_ROOT"].strip(),
+        )
+        router = create_validation_worker_execution_router(service, require_https=True)
+        router.add_event_handler("shutdown", claim_client.close)
+        router.add_event_handler("shutdown", result_submitter.close)
+        return router
+    except WorkerClaimRuntimeConfigurationError:
+        raise
+    except Exception as exc:
+        raise WorkerClaimRuntimeConfigurationError(
+            "remote worker runtime configuration is invalid"
+        ) from exc
