@@ -73,9 +73,11 @@ class ValidationSchedulerService:
         issuer = getattr(self.orchestrator, "issuer", None)
         if issuer is None:
             raise ValidationSchedulerServiceError("trusted scheduler issuer is unavailable")
-        if worker_id not in set(getattr(issuer, "trusted_worker_ids", {}).values()):
+        if not isinstance(worker_id, str) or worker_id not in set(
+            getattr(issuer, "trusted_worker_ids", {}).values()
+        ):
             raise ValidationSchedulerServiceError("worker identity is not registered")
-        if profile_id not in getattr(issuer, "allowed_profiles", {}):
+        if not isinstance(profile_id, str) or profile_id not in getattr(issuer, "allowed_profiles", {}):
             raise ValidationSchedulerServiceError("execution profile is not allowlisted")
         if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 1 <= lifetime_seconds <= 900:
             raise ValidationSchedulerServiceError("manifest lifetime must be between 1 and 900 seconds")
