@@ -147,8 +147,8 @@ class PostgresValidationQueue:
                            AND d.worker_id=q.worker_id
                            AND d.manifest_sha256=q.manifest_sha256
                          ORDER BY q.created_at, q.queue_id
-                         FOR UPDATE OF q SKIP LOCKED
                          LIMIT %s
+                         FOR UPDATE OF q SKIP LOCKED
                        )
                        UPDATE omnis.tenant_validation_dispatch_queue q
                        SET lease_owner=%s, lease_token=gen_random_uuid(),
@@ -206,8 +206,8 @@ class PostgresValidationQueue:
                              ('passed','failed','blocked','cancelled','timed_out',
                               'infrastructure_error','abandoned'))
                          ORDER BY q.lease_expires_at, q.queue_id
-                         FOR UPDATE OF q, d SKIP LOCKED
                          LIMIT %s
+                         FOR UPDATE OF q, d SKIP LOCKED
                        ), expired_running AS (
                          UPDATE omnis.tenant_validation_dispatch d
                          SET state='infrastructure_error', completed_at=now(),
