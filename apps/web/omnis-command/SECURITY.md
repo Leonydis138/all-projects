@@ -18,8 +18,8 @@ This is a client-side containment control, not a substitute for server-side tena
 1. Connect to endpoint A with a valid tenant credential. Confirm identity and permissions load.
 2. Change the API base URL to endpoint B and select **Test and connect**. Confirm the tenant session is cleared before any tenant-scoped request can be made.
 3. Attempt to refresh proposals, inspect evidence, or run governance without reconnecting. Confirm the controls remain disabled.
-4. Reconnect using credentials issued for endpoint B. Confirm requests target B and the tenant UI becomes available only after identity authentication succeeds.
-5. Disconnect. Confirm the token, tenant ID, permissions, identity, proposal list, and tenant data displays are cleared.
+4. Reconnect using credentials issued for endpoint B. Confirm requests target B, the prior tenant's unsent source draft is cleared, and the tenant UI becomes available only after identity authentication succeeds.
+5. Disconnect. Confirm the token, tenant ID, permissions, identity, proposal list, tenant data displays, and unsent source draft are cleared.
 6. Reload the page. Confirm no API or tenant credential is restored from browser storage.
 
 ## Production boundary
