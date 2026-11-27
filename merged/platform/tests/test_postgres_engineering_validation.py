@@ -1055,7 +1055,10 @@ def test_postgres_scheduler_service_stages_persisted_proposal_and_artifact(valid
     assert result["state"] == "published"
     assert result["base_commit_sha"] == "b" * 40
     assert result["artifact_id"] == result["attempt_id"]
-    artifact = scheduler.get_artifact(result["attempt_id"])
+    artifact = scheduler.get_artifact(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"],
+    )
     assert artifact.patch_sha256 == job["patch_sha256"]
     assert artifact.source_tree_sha256 == result["source_tree_sha256"]
     assert artifact.patch.startswith("diff --git a/example.py")
@@ -1079,4 +1082,11 @@ def test_postgres_scheduler_service_stages_persisted_proposal_and_artifact(valid
     assert dispatch == ("published", result["manifest_sha256"])
     assert nonce[0] is not None
     assert queue_row[0]["manifest_sha256"] == result["manifest_sha256"]
-    scheduler.delete_artifact(result["attempt_id"])
+    ledger.abandon(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"], failure_code="ci_artifact_cleanup",
+    )
+    scheduler.delete_artifact(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=result["attempt_id"],
+    )
