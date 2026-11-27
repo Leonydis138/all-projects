@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from omnis import catalog, config
 
 
@@ -46,8 +44,8 @@ def test_titan_markdown_renderers_enforce_protocol_and_origin_boundaries():
     # Both Markdown entry points must reject credential-bearing URLs and keep
     # image loads on HTTPS or the workspace's own origin.
     assert html.count("if (parsed.username || parsed.password) return null;") == 2
-    assert html.count('if (![\\"http:\\", \\"https:\\"].includes(parsed.protocol)) return null;') == 2
+    assert html.count('if (!["http:", "https:"].includes(parsed.protocol)) return null;') == 2
     assert html.count('parsed.origin !== window.location.origin') == 2
-    assert html.count('![\\"http:\\", \\"https:\\", \\"mailto:\\"].includes(parsed.protocol)') == 2
+    assert html.count('!["http:", "https:", "mailto:"].includes(parsed.protocol)') == 2
     assert 'referrerpolicy="no-referrer"' in html
     assert 'rel="noopener noreferrer"' in html
