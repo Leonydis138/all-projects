@@ -29,6 +29,7 @@ from .validation_protocol import (
 WORKER_CREDENTIAL_PURPOSE = "omnis-validation-worker-credential"
 WORKER_CREDENTIAL_AUDIENCE = "omnis-validation-dispatch-claim"
 _MAX_CREDENTIAL_LIFETIME_SECONDS = 300
+_MAX_CLAIM_BODY_BYTES = 4096
 _CLOCK_SKEW_SECONDS = 30
 _WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
@@ -175,8 +176,22 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             worker_id = verifier.verify(token.strip())
         except WorkerCredentialError as exc:
             raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="application_json_required")
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > _MAX_CLAIM_BODY_BYTES:
+                    raise HTTPException(status_code=413, detail="dispatch_envelope_too_large")
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="content_length_invalid") from exc
         try:
-            envelope = await request.json()
+            body = bytearray()
+            async for chunk in request.stream():
+                body.extend(chunk)
+                if len(body) > _MAX_CLAIM_BODY_BYTES:
+                    raise HTTPException(status_code=413, detail="dispatch_envelope_too_large")
+            envelope = json.loads(body)
             if not isinstance(envelope, dict):
                 raise ValueError("dispatch envelope must be an object")
             result = service.claim(queue_message=envelope, authenticated_worker_id=worker_id)
