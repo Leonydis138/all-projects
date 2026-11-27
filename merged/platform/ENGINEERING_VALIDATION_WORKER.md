@@ -299,3 +299,65 @@ The mount is an integration point, not evidence that a broker consumer,
 worker fleet, immutable repository intake, disposable VM isolation, or
 end-to-end result transport has been deployed.
 
+
+
+## Authenticated worker result submission
+
+The OMNIS API now has a separate opt-in result ingress at
+`POST /v1/internal/validation/results`. It uses the
+`omnis-validation-result-submit` bearer-credential audience, which is
+distinct from the dispatch-claim audience. A claim credential therefore
+cannot be replayed against the result endpoint. Credential keys are
+provisioned separately from worker result-signing keys.
+
+The endpoint authenticates the bearer credential before reading the body,
+requires HTTPS and `application/json`, rejects duplicate JSON keys, and
+caps the request at 512 KiB. The authenticated worker identity must match
+the signed result payload. The collector then verifies the scheduler manifest
+signature, worker result signature, worker-key identity, execution profile,
+audience, attempt, manifest digest, and signed execution time window. It
+also locks the durable dispatch row and requires the exact tenant, job,
+attempt, worker and manifest digest in `running` state.
+
+The collector commits the immutable signed evidence report, audit event and
+dispatch terminal transition in one PostgreSQL transaction. Identical
+re-submission is idempotent only when the stored report and terminal state
+match. The route does not accept a caller-selected validation status.
+
+### Fail-closed result ingress configuration
+
+Result ingress is disabled unless
+`OMNIS_VALIDATION_RESULT_SUBMIT_ENABLED=true`. Enabling it requires all
+of the following settings:
+
+- `OMNIS_VALIDATION_RESULT_SUBMIT_HTTPS_TERMINATION_CONFIRMED=true`
+- `OMNIS_VALIDATION_RESULT_DATABASE_URL`: dedicated PostgreSQL collector DSN
+- `OMNIS_VALIDATION_RESULT_COLLECTOR_PRINCIPAL_ID`: canonical provisioned UUID
+- `OMNIS_VALIDATION_RESULT_CREDENTIAL_PUBLIC_KEYS_JSON`: Ed25519 public
+  keys for short-lived result-submit bearer credentials
+- `OMNIS_VALIDATION_RESULT_CREDENTIAL_WORKER_IDS_JSON`: matching key-ID to
+  worker-ID map for those bearer credentials
+- `OMNIS_VALIDATION_RESULT_WORKER_PUBLIC_KEYS_JSON`: worker result-signing
+  public keys
+- `OMNIS_VALIDATION_RESULT_SCHEDULER_PUBLIC_KEYS_JSON`: scheduler manifest
+  public keys
+- `OMNIS_VALIDATION_RESULT_WORKER_IDS_JSON`: matching result-signing
+  key-ID to worker-ID map
+- `OMNIS_VALIDATION_RESULT_ALLOWED_PROFILES_JSON`: server-owned profile
+  registry containing exactly `profile_version`, `image_digest`, and
+  `command_sha256` for each profile
+
+The credential keyring and result-signing keyring are deliberately separate.
+Private keys must never be placed in API environment settings. The collector
+and audit adapter use the same dedicated database DSN so their writes share
+the caller-owned transaction. Provision the collector role with only the
+minimum SELECT/INSERT/UPDATE privileges required by migrations 019 and
+023–025, the audit append privileges, and the required RLS policies. It must
+not be a table owner or superuser; the worker receives no database credential.
+
+This is an implemented API integration point, not a deployed worker fleet.
+Credential issuance/distribution, key rotation/revocation, ingress TLS and
+network controls, production database grants, queue consumer delivery,
+immutable repository intake, disposable VM execution, and an end-to-end
+remote worker acceptance test remain deployment gates. The HTTPS environment
+flag is an operator assertion, not proof of the ingress topology.
