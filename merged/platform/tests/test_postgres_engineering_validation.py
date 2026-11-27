@@ -90,7 +90,7 @@ def validation_dsn():
             f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
         )
         db.execute("""
-            DO $
+            DO $$
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_scheduler') THEN
                     CREATE ROLE omnis_validation_scheduler NOLOGIN NOSUPERUSER NOBYPASSRLS;
@@ -99,13 +99,15 @@ def validation_dsn():
                     CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
             END
-            $;
+            $$;
         """)
         db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector")
         db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job TO omnis_validation_scheduler, omnis_validation_collector")
         db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
+        db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
+        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
     return DSN
@@ -672,6 +674,92 @@ def test_database_role_boundary_blocks_scheduler_result_and_allows_collector(val
             (job["tenant_id"], str(attempt_id)),
         ).fetchone()[0]
         assert state == "passed"
+
+
+def _queue_adapter(dsn: str, job: dict):
+    import psycopg
+    from psycopg.rows import dict_row
+    from omnis.postgres_validation_queue import PostgresValidationQueue
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_scheduler")
+        return db
+
+    return PostgresValidationQueue(
+        dsn, tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        connect_factory=connect,
+    )
+
+
+def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(validation_dsn):
+    import psycopg
+    from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
+
+    job = _seed_job(validation_dsn, "queue-expired-claim")
+    attempt_id = uuid4()
+    worker_id = "worker-ledger-test"
+    ledger = _dispatch_ledger(validation_dsn)
+    prepared = ledger.prepare(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id=worker_id,
+        signed_manifest=_signed_test_manifest(job, attempt_id),
+    )
+    queue = _queue_adapter(validation_dsn, job)
+    message = {
+        "schema": MESSAGE_SCHEMA,
+        "tenant_id": job["tenant_id"],
+        "job_id": job["job_id"],
+        "attempt_id": str(attempt_id),
+        "worker_id": worker_id,
+        "manifest_sha256": prepared["manifest_sha256"],
+    }
+
+    ledger.begin_publish(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id),
+    )
+    queue_id = queue.publish(message, idempotency_key=str(attempt_id))
+    ledger.mark_published(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        attempt_id=str(attempt_id), broker_message_id=queue_id,
+    )
+    deliveries = queue.receive(worker_id=worker_id, consumer_id="ci-consumer", lease_seconds=5)
+    assert len(deliveries) == 1
+    assert deliveries[0]["queue_id"] == queue_id
+
+    claimed = ledger.claim_for_worker(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        worker_id=worker_id, job_id=job["job_id"], attempt_id=str(attempt_id),
+        manifest_sha256=prepared["manifest_sha256"],
+    )
+    assert claimed["state"] == "running"
+
+    with psycopg.connect(validation_dsn) as db:
+        db.execute(
+            """UPDATE omnis.tenant_validation_dispatch_queue
+               SET lease_expires_at=now() - interval '1 second'
+               WHERE tenant_id=%s AND queue_id=%s""",
+            (job["tenant_id"], queue_id),
+        )
+
+    reaped = queue.reap_expired_leases(limit=10)
+    assert reaped == [{"queue_id": queue_id, "attempt_id": str(attempt_id)}]
+    with psycopg.connect(validation_dsn) as db:
+        dispatch_state = db.execute(
+            """SELECT state, failure_code FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], str(attempt_id)),
+        ).fetchone()
+        queue_state = db.execute(
+            """SELECT acked_at, lease_token FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND queue_id=%s""",
+            (job["tenant_id"], queue_id),
+        ).fetchone()
+    assert dispatch_state == ("infrastructure_error", "worker_lease_expired")
+    assert queue_state[0] is not None
+    assert queue_state[1] is None
+    assert queue.receive(worker_id=worker_id, consumer_id="ci-consumer") == []
 
 
 def _queue_adapter(dsn: str, job: dict):
