@@ -1,0 +1,94 @@
+"""Tests for fail-closed production wiring of the worker claim endpoint."""
+from __future__ import annotations
+
+import base64
+import json
+from uuid import uuid4
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+from omnis.validation_worker_runtime import (
+    WorkerClaimRuntimeConfigurationError,
+    build_worker_claim_router_from_env,
+)
+from omnis.validation_worker_credentials import issue_worker_credential
+
+
+def configured_env():
+    key = Ed25519PrivateKey.generate()
+    public = public_key_bytes(key)
+    key_id = key_id_for_public_key(public)
+    worker_id = "worker-vm-runtime-test"
+    env = {
+        "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED": "true",
+        "OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED": "true",
+        "OMNIS_VALIDATION_DISPATCH_DATABASE_URL": "postgresql://dispatch:secret@db.example/omnis",
+        "OMNIS_VALIDATION_DISPATCH_PRINCIPAL_ID": str(uuid4()),
+        "OMNIS_VALIDATION_WORKER_PUBLIC_KEYS_JSON": json.dumps({
+            key_id: base64.urlsafe_b64encode(public).decode("ascii").rstrip("=")
+        }),
+        "OMNIS_VALIDATION_WORKER_IDS_JSON": json.dumps({key_id: worker_id}),
+    }
+    return env, key, worker_id
+
+
+def test_worker_claim_endpoint_is_not_mounted_by_default():
+    assert build_worker_claim_router_from_env({}) is None
+
+
+def test_explicitly_disabled_endpoint_rejects_leftover_configuration():
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="disabled"):
+        build_worker_claim_router_from_env({
+            "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED": "false",
+            "OMNIS_VALIDATION_DISPATCH_DATABASE_URL": "postgresql://unused",
+        })
+
+
+def test_enabled_endpoint_fails_closed_when_configuration_is_incomplete():
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="missing"):
+        build_worker_claim_router_from_env({
+            "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED": "true",
+        })
+
+
+def test_enabled_endpoint_requires_explicit_https_termination_confirmation():
+    env, _, _ = configured_env()
+    env["OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED"] = "false"
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="HTTPS"):
+        build_worker_claim_router_from_env(env)
+
+
+def test_worker_claim_endpoint_rejects_plain_http_before_authentication():
+    env, key, worker_id = configured_env()
+    router = build_worker_claim_router_from_env(env)
+    app = FastAPI()
+    app.include_router(router, prefix="/v1")
+    client = TestClient(app)
+    token = issue_worker_credential(worker_id=worker_id, private_key=key)
+
+    response = client.post(
+        "/v1/internal/validation/dispatch/claim",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "https_required"
+
+
+def test_worker_keyring_and_worker_identity_mapping_must_match():
+    env, _, _ = configured_env()
+    env["OMNIS_VALIDATION_WORKER_IDS_JSON"] = "{}"
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="identical key IDs"):
+        build_worker_claim_router_from_env(env)
+
+
+def test_worker_dispatch_database_must_be_separate_postgres_dsn():
+    env, _, _ = configured_env()
+    env["OMNIS_VALIDATION_DISPATCH_DATABASE_URL"] = "sqlite:///tmp/dispatch.db"
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="PostgreSQL DSN"):
+        build_worker_claim_router_from_env(env)
