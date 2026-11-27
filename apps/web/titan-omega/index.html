@@ -3663,19 +3663,43 @@
                 return data;
             }
             importWorkspace(data) {
-                if (!data || typeof data !== "object") return false;
-                for (const k in data) {
-                    if (k in this._state && !k.startsWith("_") && k !== "openWindows" && k !== "focusedWindow" && k !== "bootedAt") {
-                        if (!this._isCompatible(k, data[k])) {
-                            Logger.warn("State", `Skipped invalid imported value for "${k}".`);
-                            continue;
-                        }
-                        this._state[k] = data[k];
-                        this._subs.get(k)?.forEach((fn) => { try { fn(data[k], null); } catch (e) { console.error(e); } });
+                // Imports are untrusted input: validate the complete snapshot before
+                // mutating state, and never assign inherited/prototype property names.
+                if (!data || typeof data !== "object" || Array.isArray(data)) return false;
+                const prototype = Object.getPrototypeOf(data);
+                if (prototype !== Object.prototype && prototype !== null) return false;
+
+                let serialized;
+                try { serialized = JSON.stringify(data); } catch (e) { return false; }
+                if (typeof serialized !== "string" || serialized.length > 1500000) return false;
+
+                const excluded = new Set(["openWindows", "focusedWindow", "bootedAt"]);
+                const updates = new Map();
+                for (const k of Object.keys(data)) {
+                    if (!Object.prototype.hasOwnProperty.call(this._state, k) ||
+                        k.startsWith("_") || excluded.has(k)) continue;
+                    if (!this._isCompatible(k, data[k])) {
+                        Logger.warn("State", `Rejected workspace import: invalid value for "${k}".`);
+                        return false;
                     }
+                    updates.set(k, data[k]);
                 }
-                this._saveNow();
-                EventBus.emit("workspace:import", { data });
+                if (updates.size === 0) return false;
+
+                const previous = new Map();
+                for (const [k, value] of updates) {
+                    previous.set(k, this._state[k]);
+                    this._state[k] = value;
+                }
+                if (!this._saveNow()) {
+                    for (const [k, value] of previous) this._state[k] = value;
+                    EventBus.emit("workspace:import-error", { reason: "persistence" });
+                    return false;
+                }
+                for (const [k, value] of updates) {
+                    this._subs.get(k)?.forEach((fn) => { try { fn(value, previous.get(k)); } catch (e) { console.error(e); } });
+                }
+                EventBus.emit("workspace:import", { keys: [...updates.keys()] });
                 return true;
             }
         }
@@ -5269,7 +5293,9 @@ const WindowGeometry = (() => {
                                 const file = e.target.files?.[0];
                                 if (!file) return;
                                 Utils.readJSONFile(file).then((data) => {
-                                    StateManager.importWorkspace(data);
+                                    if (!StateManager.importWorkspace(data)) {
+                                        throw new Error("Workspace file is invalid, unsupported, too large, or could not be saved.");
+                                    }
                                     NotificationCenter.push({ type: "success",
                                         title: "Workspace imported" });
                                     setTimeout(() => location.reload(), 500);
