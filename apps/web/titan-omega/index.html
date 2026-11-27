@@ -11258,6 +11258,22 @@ const WindowGeometry = (() => {
         const NotesApp = (() => {
             const TAGS = ["📌 Pinned", "💡 Ideas", "📖 Research", "✅ Tasks", "🔗 Links", "🧪 Experiments"];
 
+            function safeMarkdownUrl(raw, image = false) {
+                try {
+                    const parsed = new URL(String(raw).trim(), window.location.href);
+                    if (parsed.username || parsed.password) return null;
+                    if (image) {
+                        if (!["http:", "https:"].includes(parsed.protocol)) return null;
+                        if (parsed.protocol !== "https:" && parsed.origin !== window.location.origin) return null;
+                    } else if (!["http:", "https:", "mailto:"].includes(parsed.protocol)) {
+                        return null;
+                    }
+                    return Utils.escapeHtml(parsed.href);
+                } catch {
+                    return null;
+                }
+            }
+
             function simpleMarkdown(md) {
                 return md
                     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -11269,7 +11285,10 @@ const WindowGeometry = (() => {
                     .replace(/`(.+?)`/g, "<code>$1</code>")
                     .replace(/^> (.+)$/gm, "<blockquote>$1</blockquote>")
                     .replace(/^---+$/gm, "<hr>")
-                    .replace(/\[(.+?)\]\((.+?)\)/g, "<a href='$2'>$1</a>")
+                    .replace(/\[(.+?)\]\((.+?)\)/g, (match, label, rawUrl) => {
+                        const safeUrl = safeMarkdownUrl(rawUrl);
+                        return safeUrl ? '<a href="' + safeUrl + '" rel="noopener noreferrer">' + label + '</a>' : label;
+                    })
                     .replace(/^- (.+)$/gm, "<li>$1</li>")
                     .replace(/(<li>.*<\/li>\n?)+/g, "<ul>$&</ul>")
                     .replace(/\n{2,}/g, "</p><p>")
@@ -12091,8 +12110,16 @@ const WindowGeometry = (() => {
                     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\*(.+?)\*/g, "<em>$1</em>")
                     .replace(/~~(.+?)~~/g, "<del>$1</del>").replace(/`{3}[\s\S]*?`{3}/g, m => `<pre><code>${m.slice(3, -3).trim()}</code></pre>`)
                     .replace(/`(.+?)`/g, "<code>$1</code>").replace(/^> (.+)$/gm, "<blockquote>$1</blockquote>")
-                    .replace(/^---+$/gm, "<hr>").replace(/\[(.+?)\]\((.+?)\)/g, "<a href='$2' target='_blank'>$1</a>")
-                    .replace(/!\[(.+?)\]\((.+?)\)/g, "<img alt='$1' src='$2' style='max-width:100%'>")
+                    .replace(/^---+$/gm, "<hr>")
+                    .replace(/!\[(.+?)\]\((.+?)\)/g, (match, alt, rawUrl) => {
+                        const safeUrl = safeMarkdownUrl(rawUrl, true);
+                        return safeUrl ? '<img alt="' + Utils.escapeHtml(alt) + '" src="' + safeUrl + '" loading="lazy" referrerpolicy="no-referrer" style="max-width:100%">' : alt;
+                    })
+                    .replace(/\[(.+?)\]\((.+?)\)/g, (match, label, rawUrl) => {
+                        const safeUrl = safeMarkdownUrl(rawUrl);
+                        return safeUrl ? '<a href="' + safeUrl + '" target="_blank" rel="noopener noreferrer">' + label + '</a>' : label;
+                    })
+
                     .replace(/^\* (.+)$/gm, "<li>$1</li>").replace(/^- (.+)$/gm, "<li>$1</li>")
                     .replace(/^\d+\. (.+)$/gm, "<li>$1</li>").replace(/(<li>[\s\S]*?<\/li>)+/g, "<ul>$&</ul>")
                     .replace(/\n{2,}/g, "</p><p>").replace(/\n/g, "<br>")
