@@ -96,3 +96,15 @@ def test_scheduler_rejects_duplicate_worker_identity_mapping():
     env["OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON"] = __import__("json").dumps(worker_ids)
     with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="unique"):
         build_validation_scheduler_from_env(env)
+
+
+def test_scheduler_rejects_duplicate_json_object_keys():
+    env = configuration()
+    env["OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON"] = (
+        '{"python-ci":{"profile_version":"1.0.0","image_digest":"sha256:' + "a" * 64
+        + '","command_sha256":"' + "b" * 64 + '"},'
+        '"python-ci":{"profile_version":"2.0.0","image_digest":"sha256:' + "c" * 64
+        + '","command_sha256":"' + "d" * 64 + '"}}'
+    )
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="duplicate keys"):
+        build_validation_scheduler_from_env(env)
