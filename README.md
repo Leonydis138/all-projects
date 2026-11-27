@@ -1,7 +1,7 @@
 # all-projects
 
 Unified monorepo of all projects by **Juan-Louw Greyling** (juanlouw.greyling@gmail.com).
-Full history of every original repo is preserved.
+Full history of the previously imported original repos is preserved. TITAN Ω is imported as a maintained static snapshot; its upstream source history remains at [Leonydis138/Titan](https://github.com/Leonydis138/Titan).
 
 **New: [`merged/`](./merged)** holds a verbatim copy of everything (`merged/sources`) plus **OMNIS** (`merged/platform`), one platform that combines the projects' features behind a single API and console.
 
