@@ -13,6 +13,7 @@ Every original commit is preserved in this repo's history (each import merge com
 | neural_sovereign | apps/web/neural-sovereign |
 | Project-Genesis | apps/web/project-genesis |
 | CodeEvolveAI | apps/web/codeevolve-ai |
+| Titan | apps/web/titan-omega (standalone static TITAN Ω workspace; original repo remains the source history) |
 | SA-Threads---Premier-Online-Fashion | apps/web/sa-threads |
 | hybrid-sat-solver-portal | apps/web/hybrid-sat-solver-portal |
 | Site-Mirror-Studio | apps/web/site-mirror-studio |
