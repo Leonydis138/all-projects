@@ -11,8 +11,10 @@ from typing import Any, Mapping
 
 from .validation_protocol import (
     ValidationProtocolError,
+    canonical_json,
     key_id_for_public_key,
     public_key_bytes,
+    sha256_hex,
     sign_document,
     validate_manifest,
     verify_manifest,
@@ -103,6 +105,7 @@ class ValidationDispatchScheduler:
             purpose="omnis-validation-manifest",
         )
         expiry = self._expiry(payload["expires_at"])
+        manifest_digest = sha256_hex(canonical_json(signed_manifest))
         try:
             self.nonce_registry.register(
                 tenant_id=tenant_id,
@@ -147,6 +150,7 @@ class ValidationDispatchScheduler:
                 "job_id": payload["job_id"],
                 "attempt_id": payload["attempt_id"],
                 "worker_id": payload["audience"],
+                "manifest_sha256": manifest_digest,
                 "state": "prepared",
             }
             if not isinstance(prepared, Mapping) or any(
