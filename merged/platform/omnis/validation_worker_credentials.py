@@ -14,6 +14,7 @@ from typing import Any, Mapping
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from .validation_dispatch_claim import (
     ValidationDispatchClaimError,
@@ -107,6 +108,9 @@ class WorkerCredentialVerifier:
             raise WorkerCredentialError("bearer credential is malformed")
         try:
             raw = base64.b64decode(token + "=" * (-len(token) % 4), altchars=b"-_", validate=True)
+            canonical_token = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+            if canonical_token != token:
+                raise WorkerCredentialError("bearer credential encoding is not canonical")
             import json
             document = json.loads(raw.decode("utf-8"))
             if canonical_json(document) != raw:
@@ -194,7 +198,14 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             envelope = json.loads(body)
             if not isinstance(envelope, dict):
                 raise ValueError("dispatch envelope must be an object")
-            result = service.claim(queue_message=envelope, authenticated_worker_id=worker_id)
+            # The claim service performs synchronous PostgreSQL I/O. Keep it
+            # off the ASGI event loop so one slow database call cannot stall
+            # unrelated worker claims or health requests.
+            result = await run_in_threadpool(
+                service.claim,
+                queue_message=envelope,
+                authenticated_worker_id=worker_id,
+            )
             return result
         except ValidationDispatchClaimError as exc:
             if "does not match" in str(exc):
