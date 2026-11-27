@@ -219,10 +219,6 @@ class PostgresValidationQueue:
         """
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 500:
             raise ValidationQueueError("reap limit must be between 1 and 500")
-        terminal = (
-            "passed", "failed", "blocked", "cancelled", "timed_out",
-            "infrastructure_error", "abandoned",
-        )
         with self._connect() as db:
             with db.cursor() as cur:
                 self._scope(cur)
@@ -247,7 +243,7 @@ class PostgresValidationQueue:
                     return []
 
                 running_attempts = [
-                    str(row["attempt_id"]) for row in candidates if row["state"] == "running"
+                    UUID(str(row["attempt_id"])) for row in candidates if row["state"] == "running"
                 ]
                 if running_attempts:
                     cur.execute(
@@ -259,7 +255,7 @@ class PostgresValidationQueue:
                         (self.tenant_id, running_attempts),
                     )
 
-                queue_ids = [str(row["queue_id"]) for row in candidates]
+                queue_ids = [UUID(str(row["queue_id"])) for row in candidates]
                 cur.execute(
                     """UPDATE omnis.tenant_validation_dispatch_queue q
                        SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
