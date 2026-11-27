@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from .validation_protocol import (
+    ValidationProtocolError,
     key_id_for_public_key,
     public_key_bytes,
     sign_document,
