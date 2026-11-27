@@ -252,12 +252,18 @@ fun OmnisApp() {
                 // A failed replacement login must not leave an older tenant credential
                 // or tenant-specific screen data available for the next app launch.
                 store.clear()
+                prefs.edit().remove("base_url").apply()
+                credential = ""
                 api = null
                 identity = null
                 conversationId = null
                 messages.clear()
-                usageResult = ""
+                draft = ""
+                sourceUrl = ""
+                sourceLicence = "unspecified"
                 sourceResult = ""
+                usageResult = ""
+                tab = "Home"
                 notice = error.message ?: "Connection failed."
             } finally {
                 busy = false
