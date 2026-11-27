@@ -213,6 +213,14 @@ class EngineeringJobStore:
                 if current["status"] != "proposed":
                     raise EngineeringJobError("only proposed jobs can receive a decision")
                 if decision == "approved":
+                    cur.execute(
+                        "SELECT omnis.has_active_validation_dispatch(%s, %s) AS active",
+                        (tenant, job),
+                    )
+                    if cur.fetchone()["active"]:
+                        raise EngineeringJobError(
+                            "approval is blocked while a validation dispatch is active"
+                        )
                     patch_digest = hashlib.sha256(normalized_proposal["patch"].encode("utf-8")).hexdigest()
                     cur.execute(
                         """SELECT validation_id
