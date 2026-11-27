@@ -76,6 +76,15 @@ jobs:
             python -m unittest discover -s scripts/tests -p 'test_*.py' -v
             bash scripts/projects.sh list
 
+  omnis-command-security:
+    docker:
+      - image: cimg/node:22.16
+    steps:
+      - checkout
+      - run:
+          name: Run OMNIS Command security contract tests
+          command: node --test apps/web/omnis-command/tests/security-contract.test.mjs
+
   platform-tests:
     docker:
       - image: cimg/python:3.12
@@ -137,5 +146,6 @@ workflows:
   omnIs-platform:
     jobs:
       - catalog-validation
+      - omnis-command-security
       - platform-tests
       - android-app
