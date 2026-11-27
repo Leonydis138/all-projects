@@ -75,6 +75,10 @@ class FakeLedger:
         self.calls.append(("get", kwargs))
         return {"state": self.state}
 
+    def reap_stale_prepared(self, **kwargs):
+        self.calls.append(("reap_stale_prepared", kwargs))
+        return []
+
     def complete(self, **kwargs):
         self.calls.append(("complete", kwargs))
         self.state = kwargs["status"]
@@ -238,3 +242,14 @@ def test_consumer_rejects_invalid_lease_renewal_configuration():
     transport = FakeTransport(ledger)
     with pytest.raises(ValueError, match="renew interval"):
         consumer(queue, ledger, artifacts, transport, lease_seconds=30, renew_interval_seconds=30)
+
+
+def test_process_once_reaps_stale_unpublished_artifacts_before_polling():
+    queue = FakeQueue()
+    ledger = FakeLedger()
+    ledger.reap_stale_prepared = lambda **kwargs: [{"attempt_id": ATTEMPT, "state": "abandoned"}]
+    artifacts = FakeArtifacts()
+    transport = FakeTransport(ledger)
+    consumer(queue, ledger, artifacts, transport).process_once()
+    assert artifacts.deleted == [ATTEMPT]
+    assert queue.calls[0] == ("reap", 50)
