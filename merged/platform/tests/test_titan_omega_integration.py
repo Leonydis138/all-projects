@@ -36,5 +36,5 @@ def test_integrated_code_editor_does_not_execute_source_in_page_origin():
     )
     assert "new Function(codeToRun)" not in html
     assert "Execution disabled" in html
-    assert "function safeMarkdownUrl(raw, image = false)" in html
+    assert html.count("function safeMarkdownUrl(raw, image = false)") == 2
     assert "href=\'$2\'" not in html
