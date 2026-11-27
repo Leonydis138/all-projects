@@ -320,11 +320,11 @@ required and the database rejects evidence insertion once the job is no longer
 in proposed state.
 
 
-Migration 023 runtime access is intentionally not granted by the migration. Provision separate non-owner roles for the scheduler and result collector. Grant the scheduler only `SELECT, INSERT, UPDATE` on `omnis.tenant_validation_dispatch`; grant the collector `SELECT` plus column-level `UPDATE (state, completed_at)` on that table in addition to its existing validation-evidence and audit permissions. Both roles must set transaction-local `omnis.tenant_id` and `omnis.principal_id` so forced RLS can verify active membership. Do not grant dispatch-table access to the worker VM or tenant-facing API role, and do not grant either role ownership, BYPASSRLS, or superuser privileges.
+Migration 023 runtime access is intentionally not granted by the migration. Provision separate non-owner roles for the scheduler, queue consumer, and result collector. Grant the scheduler `SELECT, INSERT` plus column-level `UPDATE (state, publishing_at, published_at, started_at, completed_at, broker_message_id, failure_code)` on `omnis.tenant_validation_dispatch`; grant the consumer `SELECT` plus column-level `UPDATE (state, completed_at, failure_code)`; grant the collector `SELECT` plus column-level `UPDATE (state, completed_at)` in addition to its existing validation-evidence and audit permissions. Both roles must set transaction-local `omnis.tenant_id` and `omnis.principal_id` so forced RLS can verify active membership. Do not grant dispatch-table access to the worker VM or tenant-facing API role, and do not grant either role ownership, BYPASSRLS, or superuser privileges.
 
 Migration 024 takes a parent-row `FOR SHARE` lock while creating a dispatch, requires the engineering job to remain `proposed`, and checks that the signed manifest tenant/job/attempt/worker audience and proposal/patch digests match the persisted job. This serializes dispatch creation against the one-way human decision transition; decided jobs cannot start new validation attempts.
 
-For least privilege, use `GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler` and `GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector; GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector`. Migration 025 moves the result-state authority check into the PostgreSQL transition trigger. When connected as `omnis_validation_scheduler`, direct updates to `passed`, `failed`, or `blocked` are rejected even if the scheduler has table-level UPDATE. Only `omnis_validation_scheduler` may move `published` to `running`; only `omnis_validation_collector` may move `running` to `passed`, `failed`, or `blocked`; and `omnis_validation_consumer` may record only `infrastructure_error` or `abandoned`. Migration 028 enforces these role boundaries. Deployments must connect the respective adapters using these exact database role names; role membership, table grants, and RLS remain independently required. The trigger is defense in depth and does not replace non-owner roles or least-privilege grants.
+For least privilege, use `GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler` plus the scheduler column-level UPDATE grant above; do not use table-level UPDATE. The collector receives `GRANT SELECT ON omnis.tenant_validation_dispatch` and `GRANT UPDATE (state, completed_at)`. The consumer receives `GRANT SELECT ON omnis.tenant_validation_dispatch` and `GRANT UPDATE (state, completed_at, failure_code)`. Migration 028 enforces the allowed transitions even when a role has column-level UPDATE. Migration 025 moves the result-state authority check into the PostgreSQL transition trigger. When connected as `omnis_validation_scheduler`, direct updates to `passed`, `failed`, or `blocked` are rejected even if the scheduler has table-level UPDATE. Only `omnis_validation_scheduler` may move `published` to `running`; only `omnis_validation_collector` may move `running` to `passed`, `failed`, or `blocked`; and `omnis_validation_consumer` may record only `infrastructure_error` or `abandoned`. Migration 028 enforces these role boundaries. Deployments must connect the respective adapters using these exact database role names; role membership, table grants, and RLS remain independently required. The trigger is defense in depth and does not replace non-owner roles or least-privilege grants.
 
 
 ## Durable validation dispatch queue
@@ -376,22 +376,30 @@ its own active tenant service principal to lease messages, forward the opaque
 envelope over the authenticated worker transport, maintain the lease during
 execution, and acknowledge only after terminal result collection.
 
-Provision non-owner roles separately. The scheduler/publisher requires `USAGE`
-on schema `omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, and
-its existing `SELECT, INSERT, UPDATE` dispatch-ledger grants. The scheduler also
-needs column-level queue `UPDATE (available_at, lease_owner, lease_token,
-lease_expires_at, delivery_count, acked_at)` to run the fail-closed expired-lease
-reaper. Keep this capability on the scheduler role: it must be able to mark a
-stale `running` dispatch `infrastructure_error` before acknowledging its lease.
-A separate queue consumer requires `USAGE` on schema `omnis`, `SELECT` on
-`tenant`, `principal`, `tenant_membership`, `tenant_validation_dispatch`,
-and `tenant_validation_dispatch_queue`; column-level queue
-`UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at)`;
-and column-level dispatch `UPDATE (state, completed_at, failure_code)` for
-operational failure handling. Migration 028 restricts that role to
-`infrastructure_error` and `abandoned` transitions only. It cannot publish,
-claim, cancel, time out, or commit signed results. The scheduler retains
-publish/claim authority, and the collector retains signed-result authority.
-Both service principals need active tenant membership and transaction-local
-tenant/principal context for forced RLS. Do not grant table ownership, DELETE,
-TRUNCATE, schema CREATE, BYPASSRLS, or superuser privileges.
+Provision non-owner roles separately. The scheduler/publisher requires `USAGE` on schema `omnis`, `SELECT, INSERT`
+on `tenant_validation_dispatch_queue`, and its scheduler dispatch-ledger grants.
+It does not need queue UPDATE privileges. The queue consumer requires `USAGE`
+on schema `omnis`, `SELECT` on `tenant`, `principal`, `tenant_membership`,
+`tenant_validation_dispatch`, and `tenant_validation_dispatch_queue`;
+column-level queue `UPDATE (available_at, lease_owner, lease_token,
+lease_expires_at, delivery_count, acked_at)`; and column-level dispatch
+`UPDATE (state, completed_at, failure_code)` for operational failure handling.
+Migration 028 restricts that role to `infrastructure_error` and `abandoned`
+transitions only. It cannot publish, claim, cancel, time out, or commit signed
+results. The scheduler retains publish/claim authority, and the collector
+retains signed-result authority. Both service principals need active tenant
+membership and transaction-local tenant/principal context for forced RLS. Do
+not grant table ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or
+superuser privileges.
+
+```sql
+GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer;
+GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership,
+  omnis.tenant_validation_dispatch, omnis.tenant_validation_dispatch_queue
+  TO omnis_validation_consumer;
+GRANT UPDATE (state, completed_at, failure_code)
+  ON omnis.tenant_validation_dispatch TO omnis_validation_consumer;
+GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at,
+  delivery_count, acked_at)
+  ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer;
+```
