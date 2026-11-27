@@ -41,11 +41,20 @@ class ValidationSchedulerRuntimeConfigurationError(ValueError):
     """The isolated scheduler was enabled with incomplete or unsafe settings."""
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 def _json_object(raw: str, name: str) -> dict[str, object]:
     try:
-        value = json.loads(raw)
+        value = json.loads(raw, object_pairs_hook=_unique_object)
     except (TypeError, ValueError) as exc:
-        raise ValidationSchedulerRuntimeConfigurationError(f"{name} must be valid JSON") from exc
+        raise ValidationSchedulerRuntimeConfigurationError(f"{name} must be valid JSON without duplicate keys") from exc
     if not isinstance(value, dict) or not value:
         raise ValidationSchedulerRuntimeConfigurationError(f"{name} must be a non-empty JSON object")
     if any(not isinstance(key, str) or not key for key in value):
@@ -102,9 +111,9 @@ def _profiles(raw: str) -> dict[str, dict[str, str]]:
 
 def _repositories(raw: str) -> set[str]:
     try:
-        values = json.loads(raw)
+        values = json.loads(raw, object_pairs_hook=_unique_object)
     except (TypeError, ValueError) as exc:
-        raise ValidationSchedulerRuntimeConfigurationError(f"{_REPOSITORIES} must be valid JSON") from exc
+        raise ValidationSchedulerRuntimeConfigurationError(f"{_REPOSITORIES} must be valid JSON without duplicate keys") from exc
     if not isinstance(values, list) or not values:
         raise ValidationSchedulerRuntimeConfigurationError(f"{_REPOSITORIES} must be a non-empty JSON array")
     if any(not isinstance(value, str) or not _REPOSITORY.fullmatch(value) for value in values):
