@@ -46,6 +46,10 @@ def test_omnis_command_uses_live_api_and_tenant_permission_boundaries():
         assert endpoint in html
     assert "governance:execute" in html
     assert "engineering:approve" in html
+    assert "governance:execute" in html
+    assert "body.plan.length>40" in html
+    assert "maxlength=\"100000\"" in html
+    assert "maxlength=\"1000\"" in html
     assert "credentials:'omit'" in html
     assert "redirect:'error'" in html
 
