@@ -103,12 +103,16 @@ def validation_dsn():
         """)
         db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler, omnis_validation_collector")
         db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job TO omnis_validation_scheduler, omnis_validation_collector")
-        db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
+        db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
+        db.execute("GRANT UPDATE (state, publishing_at, published_at, started_at, completed_at, broker_message_id, failure_code) ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_validation_evidence_test")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
-        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
+        db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer")
+        db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_validation_dispatch, omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
+        db.execute("GRANT UPDATE (state, completed_at, failure_code) ON omnis.tenant_validation_dispatch TO omnis_validation_consumer")
+        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
         db.execute("GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO omnis_validation_scheduler")
@@ -690,6 +694,24 @@ def test_database_role_boundary_blocks_scheduler_result_and_allows_collector(val
 
 
 def _queue_adapter(dsn: str, job: dict):
+    """Least-privilege queue consumer adapter."""
+    import psycopg
+    from psycopg.rows import dict_row
+    from omnis.postgres_validation_queue import PostgresValidationQueue
+
+    def connect():
+        db = psycopg.connect(dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_consumer")
+        return db
+
+    return PostgresValidationQueue(
+        dsn, tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        connect_factory=connect,
+    )
+
+
+def _publisher_queue_adapter(dsn: str, job: dict):
+    """Scheduler adapter used only for durable queue publication."""
     import psycopg
     from psycopg.rows import dict_row
     from omnis.postgres_validation_queue import PostgresValidationQueue
@@ -718,6 +740,8 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
         job_id=job["job_id"], worker_id=worker_id,
         signed_manifest=_signed_test_manifest(job, attempt_id),
     )
+    publisher_queue = _publisher_queue_adapter(validation_dsn, job)
+    publisher_queue = _publisher_queue_adapter(validation_dsn, job)
     queue = _queue_adapter(validation_dsn, job)
     message = {
         "schema": MESSAGE_SCHEMA,
@@ -732,7 +756,7 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
         attempt_id=str(attempt_id),
     )
-    queue_id = queue.publish(message, idempotency_key=str(attempt_id))
+    queue_id = publisher_queue.publish(message, idempotency_key=str(attempt_id))
     ledger.mark_published(
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
         attempt_id=str(attempt_id), broker_message_id=queue_id,
@@ -814,7 +838,7 @@ def test_postgres_queue_reaper_preserves_already_committed_terminal_state(valida
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
         attempt_id=str(attempt_id),
     )
-    queue_id = queue.publish(message, idempotency_key=str(attempt_id))
+    queue_id = publisher_queue.publish(message, idempotency_key=str(attempt_id))
     ledger.mark_published(
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
         attempt_id=str(attempt_id), broker_message_id=queue_id,
