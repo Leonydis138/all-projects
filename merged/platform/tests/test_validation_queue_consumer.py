@@ -246,6 +246,7 @@ def test_consumer_rejects_invalid_lease_renewal_configuration():
 
 def test_process_once_reaps_stale_unpublished_artifacts_before_polling():
     queue = FakeQueue()
+    queue.deliveries = []
     ledger = FakeLedger()
     ledger.reap_stale_prepared = lambda **kwargs: [{"attempt_id": ATTEMPT, "state": "abandoned"}]
     artifacts = FakeArtifacts()
