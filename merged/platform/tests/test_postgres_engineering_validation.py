@@ -248,18 +248,30 @@ def test_validation_evidence_is_hidden_from_another_tenant(validation_dsn):
             _insert_evidence(db, job_a)
 
 
-def test_validation_evidence_cannot_be_inserted_after_job_decision(validation_dsn):
+def test_job_approval_requires_passed_evidence_and_freezes_validation(validation_dsn):
     import psycopg
 
     job = _seed_job(validation_dsn)
+    with psycopg.connect(validation_dsn, autocommit=True) as db:
+        with pytest.raises(psycopg.Error, match="approval requires the latest validation attempt"):
+            db.execute(
+                "UPDATE omnis.tenant_engineering_job "
+                "SET status = 'approved', decided_by = %s, decided_at = now(), "
+                "decision_note = 'Reviewed and approved' WHERE job_id = %s",
+                (job["actor_id"], job["job_id"]),
+            )
+
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
     with psycopg.connect(validation_dsn) as db:
-        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         db.execute(
             "UPDATE omnis.tenant_engineering_job "
             "SET status = 'approved', decided_by = %s, decided_at = now(), "
             "decision_note = 'Reviewed and approved' WHERE job_id = %s",
             (job["actor_id"], job["job_id"]),
         )
+
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         with pytest.raises(psycopg.Error, match="current proposed job digest"):
             _insert_evidence(db, job)
