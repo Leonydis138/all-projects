@@ -138,13 +138,18 @@ def _worker_ids(raw: str) -> dict[str, str]:
 class TenantScopedValidationDispatchPublisher:
     """Create a tenant-scoped PostgreSQL queue adapter for each dispatch."""
 
-    def __init__(self, *, ledger: PostgresValidationDispatchLedger, dsn: str) -> None:
+    def __init__(
+        self, *, ledger: PostgresValidationDispatchLedger, dsn: str,
+        connect_factory=None,
+    ) -> None:
         self.ledger = ledger
         self.dsn = dsn
+        self.connect_factory = connect_factory
 
     def publish_prepared(self, *, tenant_id: str, principal_id: str, dispatch):
         queue = PostgresValidationQueue(
-            self.dsn, tenant_id=tenant_id, principal_id=principal_id
+            self.dsn, tenant_id=tenant_id, principal_id=principal_id,
+            connect_factory=self.connect_factory,
         )
         publisher = ValidationDispatchPublisher(ledger=self.ledger, queue=queue)
         return publisher.publish_prepared(
@@ -153,7 +158,8 @@ class TenantScopedValidationDispatchPublisher:
 
     def reap_expired_leases(self, *, tenant_id: str, principal_id: str, limit: int = 50):
         queue = PostgresValidationQueue(
-            self.dsn, tenant_id=tenant_id, principal_id=principal_id
+            self.dsn, tenant_id=tenant_id, principal_id=principal_id,
+            connect_factory=self.connect_factory,
         )
         return queue.reap_expired_leases(limit=limit)
 
