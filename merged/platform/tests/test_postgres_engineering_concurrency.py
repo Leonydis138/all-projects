@@ -248,7 +248,7 @@ def test_approval_without_passed_validation_evidence_is_rejected(postgres_dsn):
     import psycopg
 
     seeded = _seed_proposal(postgres_dsn)
-    with pytest.raises(psycopg.Error, match="approval requires the latest validation attempt"):
+    with pytest.raises(psycopg.Error, match="approval requires passed validation evidence"):
         with _runtime_connection(postgres_dsn, seeded["tenant_id"], seeded["principal_id"]) as db:
             db.execute(
                 """
