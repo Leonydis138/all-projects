@@ -696,7 +696,7 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
     import psycopg
     from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
 
-    job = _seed_job(validation_dsn, "queue-expired-claim")
+    job = _seed_job(validation_dsn, "queue-expired-claim-" + uuid4().hex)
     attempt_id = uuid4()
     worker_id = "worker-ledger-test"
     ledger = _dispatch_ledger(validation_dsn)
@@ -760,6 +760,14 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
     assert queue_state[0] is not None
     assert queue_state[1] is None
     assert queue.receive(worker_id=worker_id, consumer_id="ci-consumer") == []
+
+    from omnis.postgres_validation_dispatch import ValidationDispatchLedgerError
+    with pytest.raises(ValidationDispatchLedgerError, match="unavailable"):
+        ledger.claim_for_worker(
+            tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+            worker_id=worker_id, job_id=job["job_id"], attempt_id=str(attempt_id),
+            manifest_sha256=prepared["manifest_sha256"],
+        )
 
 
 def _queue_adapter(dsn: str, job: dict):
