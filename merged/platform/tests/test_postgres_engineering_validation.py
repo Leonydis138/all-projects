@@ -973,3 +973,112 @@ def test_postgres_scheduler_consumes_nonce_before_publishing_and_claiming(valida
         lease_token=deliveries[0]["lease_token"],
         consumer_id="scheduler-ci",
     )
+
+
+def test_postgres_scheduler_service_stages_persisted_proposal_and_artifact(validation_dsn, tmp_path):
+    import io
+    import psycopg
+    import tarfile
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from omnis.engineering_jobs import EngineeringJobStore
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+    from omnis.postgres_validation_nonce import PostgresValidationNonceRegistry
+    from omnis.repository_intake import ValidationRepositorySnapshotIntake
+    from omnis.signed_validation_scheduler import ValidationDispatchIssuer
+    from omnis.validation_artifacts import FilesystemValidationArtifactStore
+    from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrator
+    from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+    from omnis.validation_scheduler_runtime import TenantScopedValidationDispatchPublisher
+    from omnis.validation_scheduler_service import ValidationSchedulerService
+
+    job = _seed_job(validation_dsn, "scheduler-service-" + uuid4().hex)
+    worker_id = "worker-ledger-test"
+    scheduler_key = Ed25519PrivateKey.generate()
+    worker_key = Ed25519PrivateKey.generate()
+    worker_key_id = key_id_for_public_key(public_key_bytes(worker_key))
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": "sha256:" + "a" * 64,
+        "command_sha256": hashlib.sha256(b"fixed-command").hexdigest(),
+    }
+
+    archive_buffer = io.BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        root = tarfile.TarInfo("example-project-root/")
+        root.type = tarfile.DIRTYPE
+        archive.addfile(root)
+        source = b"print('base')\\n"
+        file_info = tarfile.TarInfo("example-project-root/example.py")
+        file_info.size = len(source)
+        archive.addfile(file_info, io.BytesIO(source))
+    archive_bytes = archive_buffer.getvalue()
+
+    class ArchiveProvider:
+        def resolve_commit(self, repository, base_ref):
+            assert repository == "example/project"
+            assert base_ref == "main"
+            return "b" * 40
+
+        def download_archive(self, repository, commit_sha):
+            assert repository == "example/project"
+            assert commit_sha == "b" * 40
+            return archive_bytes
+
+    connect = _scheduler_connection_factory(validation_dsn)
+    ledger = PostgresValidationDispatchLedger(validation_dsn, connect_factory=connect)
+    issuer = ValidationDispatchIssuer(
+        scheduler_private_key=scheduler_key,
+        nonce_registry=PostgresValidationNonceRegistry(validation_dsn, connect_factory=connect),
+        allowed_profiles={"python-ci": profile},
+        allowed_repositories={"example/project"},
+        trusted_worker_ids={worker_key_id: worker_id},
+        nonce_principal_id=job["actor_id"],
+    )
+    publisher = TenantScopedValidationDispatchPublisher(
+        ledger=ledger, dsn=validation_dsn, connect_factory=connect,
+    )
+    orchestrator = ValidationDispatchOrchestrator(
+        issuer=issuer, ledger=ledger, publisher=publisher,
+    )
+    artifacts = FilesystemValidationArtifactStore(tmp_path / "private-artifacts")
+    scheduler = ValidationSchedulerService(
+        job_store=EngineeringJobStore(validation_dsn, connect_factory=connect),
+        repository_intake=ValidationRepositorySnapshotIntake(
+            provider=ArchiveProvider(), allowed_repositories={"example/project"},
+        ),
+        artifact_store=artifacts,
+        orchestrator=orchestrator,
+    )
+
+    result = scheduler.dispatch_job(
+        tenant_id=job["tenant_id"], principal_id=job["actor_id"],
+        job_id=job["job_id"], worker_id=worker_id, profile_id="python-ci",
+    )
+    assert result["state"] == "published"
+    assert result["base_commit_sha"] == "b" * 40
+    assert result["artifact_id"] == result["attempt_id"]
+    artifact = scheduler.get_artifact(result["attempt_id"])
+    assert artifact.patch_sha256 == job["patch_sha256"]
+    assert artifact.source_tree_sha256 == result["source_tree_sha256"]
+    assert artifact.patch.startswith("diff --git a/example.py")
+
+    with psycopg.connect(validation_dsn) as db:
+        dispatch = db.execute(
+            """SELECT state, manifest_sha256 FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+        nonce = db.execute(
+            """SELECT consumed_at FROM omnis.tenant_validation_nonce
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+        queue_row = db.execute(
+            """SELECT message_json FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], result["attempt_id"]),
+        ).fetchone()
+    assert dispatch == ("published", result["manifest_sha256"])
+    assert nonce[0] is not None
+    assert queue_row[0]["manifest_sha256"] == result["manifest_sha256"]
+    scheduler.delete_artifact(result["attempt_id"])
