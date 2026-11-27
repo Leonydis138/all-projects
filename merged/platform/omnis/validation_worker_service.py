@@ -203,6 +203,16 @@ class ValidationWorkerExecutionService:
         with self._execution_lock:
             try:
                 claim = self.claim_client.claim(message)
+                if (
+                    not isinstance(claim, Mapping)
+                    or claim.get("tenant_id") != message["tenant_id"]
+                    or claim.get("job_id") != message["job_id"]
+                    or claim.get("attempt_id") != message["attempt_id"]
+                    or claim.get("worker_id") != message["worker_id"]
+                    or str(claim.get("manifest_sha256", "")).strip() != message["manifest_sha256"]
+                    or claim.get("state") != "running"
+                ):
+                    raise ValidationWorkerExecutionError("claim response identity mismatch")
                 manifest_document = claim["signed_manifest"]
                 if not isinstance(manifest_document, Mapping):
                     raise ValidationWorkerExecutionError("claim did not return a signed manifest")
@@ -278,6 +288,9 @@ class ValidationWorkerExecutionService:
             if (
                 result_payload.get("attempt_id") != message["attempt_id"]
                 or result_payload.get("worker_id") != self.worker.worker_id
+                or collector_receipt.get("tenant_id") != message["tenant_id"]
+                or collector_receipt.get("job_id") != message["job_id"]
+                or collector_receipt.get("attempt_id") != message["attempt_id"]
                 or status != result_payload.get("status")
                 or status not in {"passed", "failed", "blocked"}
             ):
