@@ -48,7 +48,7 @@ def _validate_filename(filename: str) -> str:
         raise CodeAnalysisError("filename must contain 1-255 characters")
     name = filename.strip()
     path = PurePosixPath(name)
-    if path.is_absolute() or ".." in path.parts or "\x00" in name or any(ord(c) < 32 for c in name):
+    if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name or "\x00" in name or any(ord(c) < 32 for c in name):
         raise CodeAnalysisError("filename must be a safe relative path")
     return name
 
