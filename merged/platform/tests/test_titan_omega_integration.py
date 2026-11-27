@@ -38,3 +38,29 @@ def test_integrated_code_editor_does_not_execute_source_in_page_origin():
     assert "Execution disabled" in html
     assert html.count("function safeMarkdownUrl(raw, image = false)") == 2
     assert "href=\'$2\'" not in html
+
+
+
+def test_titan_workspace_import_is_atomic_and_rejects_untrusted_keys():
+    html = (config.REPOSITORY_ROOT / "apps" / "web" / "titan-omega" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    start = html.index("            importWorkspace(data) {")
+    end = html.index("\n            }", start) + len("\n            }")
+    importer = html[start:end]
+    assert "Array.isArray(data)" in importer
+    assert "Object.getPrototypeOf(data)" in importer
+    assert "Object.prototype.hasOwnProperty.call(this._state, k)" in importer
+    assert "serialized.length > 1500000" in importer
+    assert "const updates = new Map()" in importer
+    assert "if (!this._saveNow())" in importer
+    assert 'EventBus.emit("workspace:import", { keys: [...updates.keys()] })' in importer
+    assert 'EventBus.emit("workspace:import", { data })' not in importer
+
+
+def test_titan_workspace_import_ui_does_not_report_rejected_data_as_success():
+    html = (config.REPOSITORY_ROOT / "apps" / "web" / "titan-omega" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'if (!StateManager.importWorkspace(data))' in html
+    assert "Workspace file is invalid, unsupported, too large, or could not be saved." in html
