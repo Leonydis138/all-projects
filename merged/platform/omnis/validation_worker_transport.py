@@ -9,7 +9,7 @@ import stat
 import tarfile
 import tempfile
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Mapping
 from urllib.parse import urlsplit
 
 import httpx
@@ -87,6 +87,7 @@ class HTTPSValidationWorkerTransport:
             self._client = httpx.Client(
                 verify=context,
                 follow_redirects=False,
+                trust_env=False,
                 timeout=httpx.Timeout(
                     connect=10.0, read=float(timeout_seconds),
                     write=float(timeout_seconds), pool=10.0,
@@ -128,7 +129,7 @@ class HTTPSValidationWorkerTransport:
                     parts = relative.parts
                     if not parts or any(part in {"", ".", ".."} for part in parts):
                         raise ValidationWorkerTransportError("attempt snapshot contains an unsafe path")
-                    if stat.S_ISLNK(info.st_mode) or info.st_nlink != 1:
+                    if stat.S_ISLNK(info.st_mode):
                         raise ValidationWorkerTransportError("attempt snapshot contains a link")
                     arcname = "snapshot/" + relative.as_posix()
                     if stat.S_ISDIR(info.st_mode):
@@ -140,6 +141,8 @@ class HTTPSValidationWorkerTransport:
                         directory.mtime = 0
                         archive.addfile(directory)
                     elif stat.S_ISREG(info.st_mode):
+                        if info.st_nlink != 1:
+                            raise ValidationWorkerTransportError("attempt snapshot contains a hard link")
                         total_bytes += info.st_size
                         if total_bytes > self.max_workspace_bytes:
                             raise ValidationWorkerTransportError("attempt snapshot exceeds the workspace limit")
@@ -193,18 +196,25 @@ class HTTPSValidationWorkerTransport:
                 "snapshot_archive": ("snapshot.tar.gz", archive, "application/gzip")
             }
             try:
-                response = self._client.post(self.endpoint, data=data, files=files)
+                with self._client.stream(
+                    "POST", self.endpoint, data=data, files=files
+                ) as response:
+                    if response.status_code != 200:
+                        raise ValidationWorkerTransportError(
+                            f"worker endpoint returned HTTP {response.status_code}"
+                        )
+                    body = bytearray()
+                    for chunk in response.iter_bytes():
+                        body.extend(chunk)
+                        if len(body) > _MAX_RESPONSE_BYTES:
+                            raise ValidationWorkerTransportError(
+                                "worker receipt exceeds the response limit"
+                            )
             except httpx.HTTPError as exc:
                 raise ValidationWorkerTransportError("authenticated worker request failed") from exc
-            if response.status_code != 200:
-                raise ValidationWorkerTransportError(
-                    f"worker endpoint returned HTTP {response.status_code}"
-                )
-            if len(response.content) > _MAX_RESPONSE_BYTES:
-                raise ValidationWorkerTransportError("worker receipt exceeds the response limit")
             try:
                 receipt = json.loads(
-                    response.content,
+                    bytes(body),
                     object_pairs_hook=self._unique_object,
                 )
             except (ValueError, UnicodeError, TypeError) as exc:
