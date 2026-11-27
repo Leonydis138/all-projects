@@ -9,6 +9,7 @@ import base64
 import binascii
 import json
 import os
+import hashlib
 import re
 from typing import Mapping
 from uuid import UUID
@@ -67,6 +68,8 @@ def _public_keyring(raw: str) -> dict[str, bytes]:
             raise WorkerClaimRuntimeConfigurationError("worker public key encoding is not canonical")
         if len(key) != 32:
             raise WorkerClaimRuntimeConfigurationError("Ed25519 worker public keys must be 32 bytes")
+        if hashlib.sha256(key).hexdigest() != key_id:
+            raise WorkerClaimRuntimeConfigurationError("worker public key does not match its key ID")
         result[key_id] = key
     return result
 
