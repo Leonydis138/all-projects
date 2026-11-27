@@ -730,6 +730,11 @@ def test_postgres_queue_publishes_claims_and_reaps_expired_running_attempt(valid
     deliveries = queue.receive(worker_id=worker_id, consumer_id="ci-consumer", lease_seconds=5)
     assert len(deliveries) == 1
     assert deliveries[0]["queue_id"] == queue_id
+    renewed_expiry = queue.renew(
+        queue_id=queue_id, lease_token=deliveries[0]["lease_token"],
+        consumer_id="ci-consumer", lease_seconds=30,
+    )
+    assert renewed_expiry > deliveries[0]["lease_expires_at"]
 
     claimed = ledger.claim_for_worker(
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
