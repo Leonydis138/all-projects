@@ -24,6 +24,9 @@ CREATE INDEX IF NOT EXISTS tenant_code_analysis_recent_idx
 ALTER TABLE omnis.tenant_code_analysis ENABLE ROW LEVEL SECURITY;
 ALTER TABLE omnis.tenant_code_analysis FORCE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS tenant_code_analysis_read ON omnis.tenant_code_analysis;
+DROP POLICY IF EXISTS tenant_code_analysis_insert ON omnis.tenant_code_analysis;
+
 CREATE POLICY tenant_code_analysis_read ON omnis.tenant_code_analysis
  FOR SELECT USING (
     tenant_id = nullif(current_setting('omnis.tenant_id', true), '')::uuid
