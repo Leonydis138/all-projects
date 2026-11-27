@@ -21,9 +21,10 @@ class ValidationNonceRegistryError(ValueError):
 class PostgresValidationNonceRegistry:
     """Tenant-scoped nonce registry using migration 021's atomic consume function.
 
-    The supplied connection role must be a dedicated non-owner scheduler or
-    collector role with the narrowly scoped grants documented in migrations.
-    The caller must never pass an API-owner or sandbox connection.
+    The supplied connection role must be the dedicated non-owner scheduler
+    role: it registers and consumes a nonce before dispatch publication. The
+    result collector verifies signed envelopes independently and does not use
+    this adapter. Never pass an API-owner or sandbox connection.
     """
 
     def __init__(self, dsn: str, connect_factory: Callable[[], Any] | None = None):
