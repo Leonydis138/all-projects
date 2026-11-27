@@ -215,22 +215,16 @@ class EngineeringJobStore:
                 if decision == "approved":
                     patch_digest = hashlib.sha256(normalized_proposal["patch"].encode("utf-8")).hexdigest()
                     cur.execute(
-                        """SELECT status, proposal_sha256, patch_sha256
+                        """SELECT validation_id
                            FROM omnis.tenant_engineering_validation
-                           WHERE tenant_id=%s AND job_id=%s
-                           ORDER BY created_at DESC, validation_id DESC
+                           WHERE tenant_id=%s AND job_id=%s AND status='passed'
+                             AND proposal_sha256=%s AND patch_sha256=%s
                            LIMIT 1""",
-                        (tenant, job),
+                        (tenant, job, actual_digest, patch_digest),
                     )
-                    latest_validation = cur.fetchone()
-                    if (
-                        latest_validation is None
-                        or latest_validation["status"] != "passed"
-                        or str(latest_validation["proposal_sha256"]).strip() != actual_digest
-                        or str(latest_validation["patch_sha256"]).strip() != patch_digest
-                    ):
+                    if cur.fetchone() is None:
                         raise EngineeringJobError(
-                            "approval requires the latest validation attempt to pass for the exact proposal and patch"
+                            "approval requires passed validation evidence for the exact proposal and patch"
                         )
                 cur.execute(
                     """UPDATE omnis.tenant_engineering_job
