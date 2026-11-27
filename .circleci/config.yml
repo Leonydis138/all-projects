@@ -78,7 +78,7 @@ jobs:
 
   omnis-command-security:
     docker:
-      - image: cimg/node:22.16
+      - image: cimg/node:22
     steps:
       - checkout
       - run:
