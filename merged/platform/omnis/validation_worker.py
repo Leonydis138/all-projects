@@ -286,6 +286,12 @@ class DockerValidationRunner:
             self._copy_snapshot(Path(repository_snapshot), workspace, self.limits.workspace_bytes)
             patch_file = patch_dir / "patch"
             patch_file.write_text(patch, encoding="utf-8", newline="\n")
+            snapshot_digest = self._snapshot_digest(workspace)
+            if (
+                expected_source_tree_sha256 is not None
+                and snapshot_digest != expected_source_tree_sha256
+            ):
+                raise ValidationWorkerError("source snapshot digest differs from signed manifest")
 
             try:
                 inspect = subprocess.run(
@@ -301,12 +307,6 @@ class DockerValidationRunner:
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
                 raise ValidationWorkerError("Docker did not return a valid immutable image ID")
 
-            snapshot_digest = self._snapshot_digest(workspace)
-            if (
-                expected_source_tree_sha256 is not None
-                and snapshot_digest != expected_source_tree_sha256
-            ):
-                raise ValidationWorkerError("source snapshot digest differs from signed manifest")
             try:
                 create = subprocess.run(
                     self._docker_create_args(container_name, workspace, patch_file, policy),
