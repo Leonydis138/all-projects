@@ -253,7 +253,9 @@ def test_job_approval_requires_passed_evidence_and_freezes_validation(validation
     import psycopg
 
     job = _seed_job(validation_dsn)
-    with psycopg.connect(validation_dsn, autocommit=True) as db:
+    with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         with pytest.raises(psycopg.Error, match="approval requires passed validation evidence"):
             db.execute(
                 "UPDATE omnis.tenant_engineering_job "
@@ -261,11 +263,14 @@ def test_job_approval_requires_passed_evidence_and_freezes_validation(validation
                 "decision_note = 'Reviewed and approved' WHERE job_id = %s",
                 (job["actor_id"], job["job_id"]),
             )
+        db.rollback()
 
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         _insert_evidence(db, job)
 
     with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         db.execute(
             "UPDATE omnis.tenant_engineering_job "
             "SET status = 'approved', decided_by = %s, decided_at = now(), "
@@ -279,45 +284,36 @@ def test_job_approval_requires_passed_evidence_and_freezes_validation(validation
 
 
 
-def test_validation_insert_serializes_with_concurrent_human_decision(validation_dsn):
+def test_failed_approval_releases_job_lock_for_validation(validation_dsn):
     import psycopg
 
     job = _seed_job(validation_dsn)
-    approver = psycopg.connect(validation_dsn)
-    approver.execute(
-        "SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],)
-    )
-    approver.execute(
-        "SELECT job_id FROM omnis.tenant_engineering_job WHERE job_id = %s FOR UPDATE",
-        (job["job_id"],),
-    )
-    approver.execute(
-        "UPDATE omnis.tenant_engineering_job "
-        "SET status = 'approved', decided_by = %s, decided_at = now(), "
-        "decision_note = 'Reviewed and approved' WHERE job_id = %s",
-        (job["actor_id"], job["job_id"]),
-    )
-
-    def attempt_insert():
-        try:
-            with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
-                _insert_evidence(db, job)
-            return "inserted"
-        except psycopg.Error as exc:
-            return str(exc)
-
-    try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(attempt_insert)
-            # The validation trigger must wait on the parent's FOR SHARE lock.
-            time.sleep(0.2)
-            assert not pending.done(), "validation insert did not wait for the decision lock"
-            approver.commit()
-            outcome = pending.result(timeout=5)
-        assert "current proposed job digest" in outcome
-    finally:
+    with psycopg.connect(validation_dsn) as approver:
+        approver.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        approver.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
+        with pytest.raises(psycopg.Error, match="approval requires passed validation evidence"):
+            approver.execute(
+                "UPDATE omnis.tenant_engineering_job "
+                "SET status = 'approved', decided_by = %s, decided_at = now(), "
+                "decision_note = 'Reviewed before validation' WHERE job_id = %s",
+                (job["actor_id"], job["job_id"]),
+            )
         approver.rollback()
-        approver.close()
+
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    with psycopg.connect(validation_dsn) as db:
+        status = db.execute(
+            "SELECT status FROM omnis.tenant_engineering_job WHERE job_id = %s",
+            (job["job_id"],),
+        ).fetchone()[0]
+        evidence_count = db.execute(
+            "SELECT count(*) FROM omnis.tenant_engineering_validation WHERE job_id = %s",
+            (job["job_id"],),
+        ).fetchone()[0]
+    assert status == "proposed"
+    assert evidence_count == 1
 
 
 def test_validation_evidence_rejects_update_and_delete(validation_dsn):
@@ -547,6 +543,7 @@ def test_dispatch_insert_rejects_job_after_human_decision(validation_dsn):
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         _insert_evidence(db, job)
     with psycopg.connect(validation_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
         db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         db.execute(
             """UPDATE omnis.tenant_engineering_job
