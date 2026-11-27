@@ -11,7 +11,7 @@ web apps relative to the monorepo root.
 
 - Git repository: `Leonydis138/all-projects`
 - Production branch: `main`
-- Root directory: repository root (`.`)
+- Root directory: repository root (`.`). The existing `all-projects-merged2` Vercel project is currently configured with `merged/platform`; change that setting to `.` so the root entrypoint, dependency manifest, and included monorepo assets are visible to the build.
 - Framework: Python / FastAPI (auto-detect)
 - Build command: leave automatic
 - Output directory: leave automatic
@@ -101,14 +101,14 @@ After Vercel project creation and the first deployment:
 - Test tenant isolation with two separate tenant credentials and UUID headers.
 - Confirm that invalid, expired, revoked, and cross-tenant credentials fail closed.
 
-Vercel's GitHub integration reported an existing `all-projects-merged2` project
-with root directory `merged/platform` and an earlier preview marked Ready. The
-connected Vercel management API did not expose that project, and a separate
-project-creation attempt returned HTTP 403 (permission denied); do not create a
-duplicate project. The integration subsequently blocked new preview builds with
-its Hobby-plan daily deployment limit (more than 100 deployments; retry after
-24 hours). The current branch's deployment has therefore not been built or
-runtime-verified. The `includeFiles` value in the root Vercel configuration is a
-single schema-compliant glob (under the 256-character limit); the next permitted
-build must confirm that the glob expands as intended and that the monorepo-root
-entrypoint resolves all source paths.
+Vercel's GitHub integration reports an existing `all-projects-merged2` project
+with root directory `merged/platform` and an earlier preview marked Ready. Use
+that project rather than creating a duplicate. Change its Root Directory to
+`.` (repository root) so the new root-level entrypoint, dependency manifest,
+and monorepo assets are used. The connected Vercel management API did not expose
+that project, and a separate project-creation attempt returned HTTP 403. The
+integration blocked subsequent preview builds with its Hobby-plan daily
+ deployment limit (more than 100 deployments; retry after 24 hours). The current
+branch has therefore not been runtime-verified. The `includeFiles` value is a
+single schema-compliant glob under the 256-character limit; the next permitted
+build must confirm glob expansion and import resolution.
