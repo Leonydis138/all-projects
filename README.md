@@ -9,7 +9,7 @@ Full history of the previously imported original repos is preserved. TITAN Ω is
 
 | Area | What lives here |
 |---|---|
-| `apps/web` | React/TS web apps: Vantage-ARS, OmniGPT, Quantum Flow OS, Neural Sovereign, Project Genesis, CodeEvolveAI, TITAN Ω, Site Mirror Studio, SA Threads, SAT portal |
+| `apps/web` | Web apps: OMNIS Command, Vantage-ARS, OmniGPT, Quantum Flow OS, Neural Sovereign, Project Genesis, CodeEvolveAI, TITAN Ω, Site Mirror Studio, SA Threads, SAT portal |
 | `apps/sites` | Static sites: portfolio, Jacobs Bay |
 | `apps/mobile` | Android (Kotlin) and React Native/Expo apps |
 | `services` | Python services: COVENANT (3 repos merged into one tested package), AEON engine, autonomous agent, Codegenie, Streamlit apps |
