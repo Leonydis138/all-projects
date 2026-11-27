@@ -9,6 +9,7 @@ import base64
 import binascii
 import json
 import os
+import re
 from typing import Mapping
 from uuid import UUID
 
@@ -50,11 +51,16 @@ def _public_keyring(raw: str) -> dict[str, bytes]:
     for key_id, encoded in values.items():
         if not isinstance(encoded, str) or not encoded or len(encoded) > 128:
             raise WorkerClaimRuntimeConfigurationError("worker public key encoding is invalid")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", encoded):
+            raise WorkerClaimRuntimeConfigurationError("worker public key encoding is invalid")
         try:
             padded = encoded + "=" * (-len(encoded) % 4)
-            key = base64.urlsafe_b64decode(padded.encode("ascii"))
+            key = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
         except (ValueError, UnicodeError, binascii.Error) as exc:
             raise WorkerClaimRuntimeConfigurationError("worker public key encoding is invalid") from exc
+        canonical = base64.urlsafe_b64encode(key).decode("ascii").rstrip("=")
+        if canonical != encoded:
+            raise WorkerClaimRuntimeConfigurationError("worker public key encoding is not canonical")
         if len(key) != 32:
             raise WorkerClaimRuntimeConfigurationError("Ed25519 worker public keys must be 32 bytes")
         result[key_id] = key
