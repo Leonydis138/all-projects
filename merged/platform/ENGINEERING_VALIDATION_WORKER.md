@@ -410,8 +410,8 @@ not be a table owner or superuser; the worker receives no database credential.
 This is an implemented API integration point, not a deployed worker fleet.
 Credential issuance/distribution, key rotation/revocation, ingress TLS and
 network controls, production database grants, queue consumer delivery,
-immutable repository intake, disposable VM execution, and an end-to-end
-remote worker acceptance test remain deployment gates. The HTTPS environment
+disposable VM execution, and an end-to-end remote worker acceptance test
+remain deployment gates. The HTTPS environment
 flag is an operator assertion, not proof of the ingress topology.
 
 
@@ -443,3 +443,17 @@ the queue row. This closes the ambiguous-claim recovery gap at the state-machine
 level, but does not substitute for an end-to-end worker/queue acceptance test or
 a deployed consumer. Workers receive neither the queue DSN nor direct database
 access.
+
+
+## Human approval gate (migration 027)
+
+The latest validation attempt must be `passed` and must bind to the exact current
+proposal and patch digests before a proposed job can transition to `approved`.
+The application decision path checks this before updating the job, and the
+database trigger independently enforces it for direct SQL updates. Migration
+020's parent-row lock serializes evidence insertion with the approval update:
+if evidence commits first, approval can proceed; if approval starts first without
+passed evidence, it fails and the evidence transaction can proceed afterward.
+Rejection remains available without validation evidence. The application role
+therefore needs tenant-scoped `SELECT` on
+`omnis.tenant_engineering_validation`, but no evidence INSERT privilege.
