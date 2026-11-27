@@ -207,11 +207,31 @@ class EngineeringJobStore:
                 if row is None:
                     raise EngineeringJobError("engineering job not found in this tenant")
                 current = self._decode(row)
-                _, actual_digest = self.validate_proposal(current["proposal"])
+                normalized_proposal, actual_digest = self.validate_proposal(current["proposal"])
                 if actual_digest != current["proposal_sha256"]:
                     raise EngineeringJobUnavailable("engineering proposal integrity check failed")
                 if current["status"] != "proposed":
                     raise EngineeringJobError("only proposed jobs can receive a decision")
+                if decision == "approved":
+                    patch_digest = sha256_hex(normalized_proposal["patch"].encode("utf-8"))
+                    cur.execute(
+                        """SELECT status, proposal_sha256, patch_sha256
+                           FROM omnis.tenant_engineering_validation
+                           WHERE tenant_id=%s AND job_id=%s
+                           ORDER BY created_at DESC, validation_id DESC
+                           LIMIT 1""",
+                        (tenant, job),
+                    )
+                    latest_validation = cur.fetchone()
+                    if (
+                        latest_validation is None
+                        or latest_validation["status"] != "passed"
+                        or str(latest_validation["proposal_sha256"]).strip() != actual_digest
+                        or str(latest_validation["patch_sha256"]).strip() != patch_digest
+                    ):
+                        raise EngineeringJobError(
+                            "approval requires the latest validation attempt to pass for the exact proposal and patch"
+                        )
                 cur.execute(
                     """UPDATE omnis.tenant_engineering_job
                        SET status = %s, decided_by = %s, decided_at = now(), decision_note = %s
