@@ -139,7 +139,7 @@ class ValidationDispatchIssuer:
                 consume_nonce=self.nonce_registry.consumer(
                     tenant_id=tenant_id,
                     principal_id=self.nonce_principal_id,
-                    attempt_id=attempt_id,
+                    attempt_id=attempt,
                     audience=audience,
                 ),
             )
