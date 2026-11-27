@@ -148,10 +148,37 @@ class ValidationSchedulerService:
         finally:
             staged.close()
 
-    def get_artifact(self, attempt_id: str):
-        """Read and re-verify a staged artifact for the trusted queue consumer."""
-        return self.artifact_store.get(attempt_id)
+    def get_artifact(
+        self, *, tenant_id: str, principal_id: str, attempt_id: str
+    ):
+        """Read an artifact only while its dispatch is published or running."""
+        tenant = self._uuid(tenant_id, "tenant_id")
+        principal = self._uuid(principal_id, "principal_id")
+        attempt = self._uuid(attempt_id, "attempt_id")
+        ledger = getattr(self.orchestrator, "ledger", None)
+        getter = getattr(ledger, "get", None)
+        if not callable(getter):
+            raise ValidationSchedulerServiceError("tenant-scoped dispatch reader is unavailable")
+        dispatch = getter(tenant_id=tenant, principal_id=principal, attempt_id=attempt)
+        if dispatch.get("state") not in {"published", "running"}:
+            raise ValidationSchedulerServiceError("artifact is not available for a live dispatch")
+        return self.artifact_store.get(attempt)
 
-    def delete_artifact(self, attempt_id: str) -> None:
-        """Delete an artifact only after the consumer confirms terminal collection."""
-        self.artifact_store.delete(attempt_id)
+    def delete_artifact(
+        self, *, tenant_id: str, principal_id: str, attempt_id: str
+    ) -> None:
+        """Delete an artifact only after its dispatch is terminal or abandoned."""
+        tenant = self._uuid(tenant_id, "tenant_id")
+        principal = self._uuid(principal_id, "principal_id")
+        attempt = self._uuid(attempt_id, "attempt_id")
+        ledger = getattr(self.orchestrator, "ledger", None)
+        getter = getattr(ledger, "get", None)
+        if not callable(getter):
+            raise ValidationSchedulerServiceError("tenant-scoped dispatch reader is unavailable")
+        dispatch = getter(tenant_id=tenant, principal_id=principal, attempt_id=attempt)
+        if dispatch.get("state") not in {
+            "passed", "failed", "blocked", "cancelled", "timed_out",
+            "infrastructure_error", "abandoned",
+        }:
+            raise ValidationSchedulerServiceError("artifact cannot be deleted before terminal dispatch")
+        self.artifact_store.delete(attempt)
