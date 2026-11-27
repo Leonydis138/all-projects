@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from .validation_protocol import (
-    ValidationProtocolError,
     key_id_for_public_key,
     public_key_bytes,
     sign_document,
@@ -126,7 +125,7 @@ class ValidationDispatchScheduler:
                     expires_at=expires_at,
                 ),
             )
-        except (ValidationProtocolError, Exception) as exc:
+        except Exception as exc:
             raise ValidationSchedulerError(
                 "signed manifest could not be durably authorized; do not reuse this attempt"
             ) from exc
