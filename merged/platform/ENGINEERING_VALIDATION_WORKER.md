@@ -248,12 +248,16 @@ a private shared volume mounted by the scheduler and queue consumer, never by
 the worker. The consumer retrieves artifacts by attempt ID and transfers them
 over the authenticated worker channel.
 
-The runtime is a trusted orchestration boundary, not a repository-intake
-implementation. Its caller must obtain the immutable base commit, staged
-source-tree digest, and exact proposal/patch digests from a separately trusted
-repository intake service. Do not populate these fields from request data,
-mutable branch names, or an LLM-generated claim. That intake service and the
-deployed queue consumer remain outstanding integration work.
+The low-level signed issuer remains independent of repository access. The
+complete scheduler service composes it with the immutable intake implementation:
+it loads the current proposed job from PostgreSQL, resolves the persisted base
+ref to a full GitHub commit SHA, downloads the exact commit archive without
+forwarding credentials across redirects, rejects unsafe tar entries, computes
+the worker-identical normalized source-tree digest, and stores the snapshot and
+patch under the reserved attempt UUID. The manifest is issued only after the
+private artifact copy is verified. Never populate repository, patch, or digest
+fields from request data, mutable branch names, or an LLM-generated claim. The
+deployed queue consumer and authenticated worker transport remain outstanding.
 
 
 ## Durable dispatch ledger (migration 023)
