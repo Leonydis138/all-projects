@@ -1,7 +1,7 @@
 """Tests for the PostgreSQL-backed at-least-once validation queue."""
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -180,17 +180,37 @@ def test_release_requires_current_lease_and_uses_bounded_delay():
 
 
 def test_reaper_terminalizes_expired_running_attempt_and_acks_atomically():
-    factory = DBFactory([[{"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}]])
+    candidate = {"queue_id": QUEUE_ID, "attempt_id": ATTEMPT, "state": "running"}
+    returned = {"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}
+    factory = DBFactory([ [candidate], [returned] ])
     result = queue(factory).reap_expired_leases(limit=10)
     assert result == [{"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}]
-    sql, params = factory.connections[0].cur.statements[-1]
-    assert "FOR UPDATE OF q, d SKIP LOCKED" in sql
-    assert "d.state='running'" in sql
-    assert "state='infrastructure_error'" in sql
-    assert "failure_code='worker_lease_expired'" in sql
-    assert "acked_at=now()" in sql
-    assert "expired_running" in sql
-    assert params == (TENANT, 10, TENANT)
+    statements = factory.connections[0].cur.statements
+    select_sql, select_params = statements[0]
+    terminalize_sql, terminalize_params = statements[1]
+    acknowledge_sql, acknowledge_params = statements[2]
+    assert "FOR UPDATE OF q, d SKIP LOCKED" in select_sql
+    assert "d.state='running'" in select_sql
+    assert "state='infrastructure_error'" in terminalize_sql
+    assert "failure_code='worker_lease_expired'" in terminalize_sql
+    assert "acked_at=now()" in acknowledge_sql
+    assert "d.state IN" in acknowledge_sql
+    assert select_params == (TENANT, 10)
+    assert terminalize_params == (TENANT, [UUID(ATTEMPT)])
+    assert acknowledge_params == (TENANT, [UUID(QUEUE_ID)])
+
+
+def test_reaper_acknowledges_already_terminal_dispatch_without_rewriting_result():
+    candidate = {"queue_id": QUEUE_ID, "attempt_id": ATTEMPT, "state": "passed"}
+    returned = {"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}
+    factory = DBFactory([[candidate], [returned]])
+    assert queue(factory).reap_expired_leases(limit=10) == [
+        {"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}
+    ]
+    statements = factory.connections[0].cur.statements
+    assert len(statements) == 2
+    assert "UPDATE omnis.tenant_validation_dispatch_queue" in statements[1][0]
+    assert "UPDATE omnis.tenant_validation_dispatch" not in statements[1][0]
 
 
 def test_reaper_only_acknowledges_expired_leases_and_has_bounded_batch():
@@ -199,7 +219,7 @@ def test_reaper_only_acknowledges_expired_leases_and_has_bounded_batch():
     sql, params = factory.connections[0].cur.statements[-1]
     assert "q.lease_expires_at <= now()" in sql
     assert "q.acked_at IS NULL" in sql
-    assert params == (TENANT, 500, TENANT)
+    assert params == (TENANT, 500)
     with pytest.raises(ValidationQueueError, match="reap limit"):
         queue(factory).reap_expired_leases(limit=501)
 
