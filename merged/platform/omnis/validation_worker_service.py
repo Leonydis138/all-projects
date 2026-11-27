@@ -1,13 +1,15 @@
 """mTLS-gated remote worker execution service for signed OMNIS dispatches."""
 from __future__ import annotations
 
-import hashlib
 import json
-import re
+import ssl
 import tempfile
 from pathlib import Path
 from threading import Lock
 from typing import Any, Mapping, Protocol
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes
 
 from .repository_intake import ValidationRepositorySnapshotIntake
 from .signed_validation_worker import SignedValidationWorker
@@ -18,7 +20,7 @@ from .validation_protocol import (
     sha256_hex,
     verify_manifest_signature,
 )
-from .validation_worker import ValidationPolicy, ValidationWorkerError
+from .validation_worker import ValidationPolicy
 
 
 _MAX_PATCH_BYTES = 100 * 1024
@@ -30,6 +32,57 @@ class WorkerTransportIdentityError(RuntimeError):
 
 class ValidationWorkerExecutionError(RuntimeError):
     """A remote worker execution did not complete signed evidence collection."""
+
+
+class ASGIMTLSClientCertificateVerifier:
+    """Pin verified mTLS client leaf certificates exposed by the ASGI TLS extension.
+
+    The ASGI server must require client certificates and validate their chain
+    against the configured CA before populating the TLS extension. No forwarded
+    HTTP header is trusted for transport identity.
+    """
+
+    def __init__(self, trusted_fingerprints: Mapping[str, str]) -> None:
+        if not isinstance(trusted_fingerprints, Mapping) or not trusted_fingerprints:
+            raise ValueError("trusted mTLS certificate fingerprints are required")
+        normalized = {}
+        for fingerprint, identity in trusted_fingerprints.items():
+            if not isinstance(fingerprint, str) or not re.fullmatch(
+                r"(?:[0-9a-fA-F]{2}:?){32}", fingerprint
+            ):
+                raise ValueError("mTLS certificate fingerprint must be SHA-256 hex")
+            if not isinstance(identity, str) or not identity.strip():
+                raise ValueError("mTLS certificate identity is required")
+            normalized[fingerprint.replace(":", "").lower()] = identity
+        self.trusted_fingerprints = normalized
+
+    def verify(self, request: Any) -> str:
+        scope = getattr(request, "scope", None)
+        extensions = scope.get("extensions") if isinstance(scope, Mapping) else None
+        tls = extensions.get("tls") if isinstance(extensions, Mapping) else None
+        if not isinstance(tls, Mapping) or tls.get("client_cert_error"):
+            raise WorkerTransportIdentityError("verified ASGI TLS client certificate is unavailable")
+        certificate = tls.get("client_cert")
+        if certificate is None:
+            chain = tls.get("client_cert_chain")
+            if isinstance(chain, (list, tuple)) and chain:
+                certificate = chain[0]
+        if isinstance(certificate, str):
+            certificate = certificate.encode("ascii", errors="strict")
+        if not isinstance(certificate, bytes) or not certificate:
+            raise WorkerTransportIdentityError("ASGI TLS extension did not provide a client certificate")
+        try:
+            if b"-----BEGIN CERTIFICATE-----" in certificate:
+                parsed = x509.load_pem_x509_certificate(certificate)
+            else:
+                parsed = x509.load_der_x509_certificate(certificate)
+            fingerprint = parsed.fingerprint(hashes.SHA256()).hex()
+        except Exception as exc:
+            raise WorkerTransportIdentityError("mTLS client certificate is malformed") from exc
+        identity = self.trusted_fingerprints.get(fingerprint)
+        if identity is None:
+            raise WorkerTransportIdentityError("mTLS client certificate is not pinned")
+        return identity
 
 
 class WorkerControlPlaneIdentityVerifier(Protocol):
@@ -261,7 +314,7 @@ def create_validation_worker_execution_router(
             raise HTTPException(status_code=415, detail="multipart_required")
 
         try:
-            form = await request.form(max_files=1, max_fields=2, max_part_size=service.max_patch_bytes + 8192)
+            form = await request.form()
             expected = {"queue_message", "patch", "snapshot_archive"}
             if set(form.keys()) != expected or any(len(form.getlist(key)) != 1 for key in expected):
                 raise ValueError("multipart fields are invalid")
