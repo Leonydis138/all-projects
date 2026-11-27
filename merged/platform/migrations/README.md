@@ -339,25 +339,31 @@ and the worker, attempt, and manifest digest still match.
 The queue is not the worker authorization boundary. A delivery must be submitted
 to the authenticated `POST /v1/internal/validation/dispatch/claim` endpoint.
 That endpoint verifies the independent short-lived worker credential and uses
-the dispatch ledger's atomic `published -> running` transition. A consumer should
-acknowledge the queue lease only after the claim succeeds. If the worker crashes
-before claiming, the lease expires and the queue redelivers. If it crashes after claiming but before acknowledgement, the attempt must not
-be reset to published or executed again. The scheduler-only
-reap_expired_leases operation takes queue and dispatch row locks, atomically
-moves an expired running attempt to infrastructure_error, and acknowledges
-the expired queue delivery. A late worker result is rejected because the dispatch
-is no longer running. A retry requires a fresh attempt UUID, nonce, signed
-manifest, and queue message. If the result collector already committed a terminal
-state before the lease expired, the reaper acknowledges the queue row without
-changing the signed result.
+the dispatch ledger's atomic `published -> running` transition. The queue lease
+must remain active throughout execution: the consumer renews it with the exact
+lease token while the worker is running, and acknowledges only after the signed
+result collector has committed a terminal dispatch/evidence state. Acknowledge
+after claim alone would hide a later worker crash from recovery.
+
+If the worker or consumer crashes before claim, the lease expires and the still
+published message can be redelivered. If the dispatch is already running when
+the lease expires, the scheduler-only reap_expired_leases operation takes queue
+and dispatch row locks, atomically moves the attempt to infrastructure_error,
+and acknowledges the expired delivery. A late worker result is rejected because
+the dispatch is no longer running. A retry requires a fresh attempt UUID, nonce,
+signed manifest, and queue message. If the result collector already committed a
+terminal state before the lease expired, the reaper acknowledges the queue row
+without changing the signed result.
 
 The `omnis.postgres_validation_queue.PostgresValidationQueue` adapter implements
-the publisher's `ValidationQueue.publish` contract and adds `receive`,
-`acknowledge`, and `release` operations. Construct one instance per trusted
-tenant/principal scope. The worker must not receive the queue DSN. A separate
-queue-consumer service uses its own active tenant service principal to lease
-messages, then forwards the opaque envelope to the worker over the authenticated
-worker transport.
+the publisher's `ValidationQueue.publish` contract and adds `receive`, `renew`,
+`acknowledge`, `release`, and `reap_expired_leases` operations. Renewals are
+bounded to 5-300 seconds and fail after the lease expires or its token changes.
+Construct one instance per trusted tenant/principal scope. The worker must not
+receive the queue DSN. A separate queue-consumer service uses its own active
+tenant service principal to lease messages, forward the opaque envelope over the
+authenticated worker transport, maintain the lease during execution, and
+acknowledge only after terminal result collection.
 
 Provision non-owner roles separately. The scheduler/publisher requires `USAGE`
 on schema `omnis`, `SELECT, INSERT` on `tenant_validation_dispatch_queue`, and
