@@ -415,15 +415,19 @@ def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
                RETURNING dispatch_id""",
             (job["tenant_id"], job["job_id"], str(attempt_id), digest, manifest_json),
         ).fetchone()[0]
+    with psycopg.connect(validation_dsn) as scheduler_db:
+        scheduler_db.execute("SET ROLE omnis_validation_scheduler")
+        scheduler_db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (job["tenant_id"],))
+        scheduler_db.execute("SELECT set_config('omnis.principal_id', %s, true)", (job["actor_id"],))
         with pytest.raises(psycopg.Error, match="invalid validation dispatch transition"):
-            with db.transaction():
-                db.execute(
+            with scheduler_db.transaction():
+                scheduler_db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET state='published' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
         with pytest.raises(psycopg.Error, match="immutable-field mutation"):
-            with db.transaction():
-                db.execute(
+            with scheduler_db.transaction():
+                scheduler_db.execute(
                     "UPDATE omnis.tenant_validation_dispatch SET worker_id='worker-other' WHERE dispatch_id=%s",
                     (dispatch_id,),
                 )
