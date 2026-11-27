@@ -954,6 +954,15 @@ def test_postgres_scheduler_consumes_nonce_before_publishing_and_claiming(valida
             lease_token=deliveries[0]["lease_token"],
             consumer_id="scheduler-ci",
         )
+    with psycopg.connect(validation_dsn) as db:
+        with pytest.raises(psycopg.errors.RaiseException, match="terminal dispatch state"):
+            db.execute(
+                """UPDATE omnis.tenant_validation_dispatch_queue
+                   SET acked_at=now(), lease_owner=NULL, lease_token=NULL,
+                       lease_expires_at=NULL
+                   WHERE tenant_id=%s AND queue_id=%s""",
+                (job["tenant_id"], deliveries[0]["queue_id"]),
+            )
     ledger.complete(
         tenant_id=job["tenant_id"], principal_id=job["actor_id"],
         attempt_id=result["attempt_id"], status="infrastructure_error",
