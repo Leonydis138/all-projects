@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "merged/platform/omnis/api.py": {
+      "includeFiles": [
+        "merged/platform/omnis/static/**",
+        "merged/platform/catalog.json",
+        "merged/sources/services/covenant/backend/src/**",
+        "merged/sources/tools/self-improving-code-analyzer/**",
+        "merged/sources/research/circuit-lower-bounds/**",
+        "merged/sources/apps/sites/portfolio/**",
+        "merged/sources/apps/sites/jacobsbay-site/**",
+        "merged/sources/apps/web/hybrid-sat-solver-portal/**",
+        "apps/web/titan-omega/**",
+        "apps/web/omnis-command/**",
+        "projects.json"
+      ]
+    }
+  }
+}
