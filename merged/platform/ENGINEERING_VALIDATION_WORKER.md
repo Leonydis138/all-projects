@@ -224,6 +224,15 @@ an exact server-owned profile registry, an explicit repository allowlist, and
 a key-ID-to-worker identity map. The runtime exposes no HTTP route and does not
 start code execution. Its queue reaper uses the same tenant-scoped scheduler
 role to fail closed on expired claimed-worker leases.
+Required settings are `OMNIS_VALIDATION_SCHEDULER_ENABLED`,
+`OMNIS_VALIDATION_SCHEDULER_DATABASE_URL`,
+`OMNIS_VALIDATION_SCHEDULER_PRINCIPAL_ID`,
+`OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64`,
+`OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON`,
+`OMNIS_VALIDATION_SCHEDULER_ALLOWED_REPOSITORIES_JSON`, and
+`OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON`. Construct the service with
+`build_validation_scheduler_from_env()` in a separate trusted process; a missing
+flag or partial configuration fails closed.
 
 The runtime is a trusted orchestration boundary, not a repository-intake
 implementation. Its caller must obtain the immutable base commit, staged
