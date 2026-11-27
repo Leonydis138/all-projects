@@ -150,3 +150,39 @@ def test_run_refuses_root_host_user(monkeypatch, tmp_path):
     monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 0)
     with pytest.raises(ValidationWorkerError, match="non-root"):
         DockerValidationRunner().run(source, "diff --git a/a b/a", policy())
+
+
+def test_run_rejects_signed_patch_digest_mismatch_before_docker(monkeypatch, tmp_path):
+    import hashlib
+
+    source = tmp_path / "source"
+    source.mkdir()
+    patch = "diff --git a/app.py b/app.py\\n+trusted\\n"
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 1000)
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Docker must not be invoked")),
+    )
+    with pytest.raises(ValidationWorkerError, match="patch digest differs"):
+        DockerValidationRunner().run(
+            source, patch, policy(),
+            expected_patch_sha256="0" * 64,
+        )
+
+
+def test_run_rejects_signed_snapshot_digest_mismatch_before_docker(monkeypatch, tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "app.py").write_text("print('trusted')", encoding="utf-8")
+    patch = "diff --git a/app.py b/app.py\\n+trusted\\n"
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 1000)
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("Docker must not be invoked")),
+    )
+    with pytest.raises(ValidationWorkerError, match="source snapshot digest differs"):
+        DockerValidationRunner().run(
+            source, patch, policy(),
+            expected_patch_sha256=__import__("hashlib").sha256(patch.encode()).hexdigest(),
+            expected_source_tree_sha256="0" * 64,
+        )
