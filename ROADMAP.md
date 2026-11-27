@@ -113,6 +113,8 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Add a standalone, non-API Docker validation runner with digest-pinned images, no network, read-only rootfs, bounded tmpfs workspace, CPU/memory/PID/time/output limits, and fixed operator-owned commands.
 - [x] Add a tenant-isolated PostgreSQL dispatch queue, signed scheduler orchestration runtime, authenticated worker claim, and dedicated signed-result evidence collector; keep these services opt-in and outside the API execution path.
 - [x] Add fail-closed expired-lease recovery: a claimed worker crash becomes an auditable infrastructure error and cannot replay the same attempt.
+- [x] Enforce bounded queue lease renewal and terminal-only acknowledgement in both the PostgreSQL adapter and database trigger.
+- [x] Verify the signed patch and normalized source-tree digest before Docker container creation; reject mismatched inputs before untrusted code executes.
 - [ ] Deploy the queue consumer and connect it end-to-end to immutable repository intake, the disposable worker VM, and the least-privilege evidence collector; verify the runner on an isolated host before production use.
 - [ ] Capture patch diffs, test output, dependency/security findings, and evidence references per job.
 - [ ] Require explicit approval of the exact validated patch digest before any repository write.
