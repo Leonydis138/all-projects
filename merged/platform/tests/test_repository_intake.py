@@ -157,7 +157,8 @@ def test_rejects_workspace_and_archive_size_overruns():
             repository="owner/repo", base_ref="main", patch="patch"
         )
 
-    large_archive = make_tar([("random.bin", "file", bytes(range(256)) * 8)])
+    large_payload = b"".join(hashlib.sha256(str(i).encode()).digest() for i in range(64))
+    large_archive = make_tar([("random.bin", "file", large_payload)])
     with pytest.raises(RepositoryIntakeError, match="archive is empty or exceeds"):
         intake(FakeArchiveProvider(large_archive), max_archive_bytes=1024).stage(
             repository="owner/repo", base_ref="main", patch="patch"
