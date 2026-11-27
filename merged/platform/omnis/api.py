@@ -38,6 +38,8 @@ from .source_fetch import (
     acquire_and_attest,
     public_key_document,
 )
+from .validation_worker_runtime import build_worker_claim_router_from_env
+
 
 sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
@@ -54,6 +56,12 @@ tenant_decision_rules = TenantDecisionRuleStore(config.DATABASE_URL) if config.D
 tenant_assistant = TenantAssistantStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_usage = TenantUsageStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_engineering_jobs = EngineeringJobStore(config.DATABASE_URL) if config.DATABASE_URL else None
+# The remote worker claim endpoint is opt-in and requires a dedicated control-plane
+# DSN, provisioned worker keys, a fixed principal, and confirmed HTTPS termination.
+_worker_claim_router = build_worker_claim_router_from_env()
+if _worker_claim_router is not None:
+    app.include_router(_worker_claim_router, prefix="/v1")
+
 STATIC = Path(__file__).parent / "static"
 _HEALTH_CACHE_TTL_SECONDS = 2.0
 _health_lock = threading.Lock()
