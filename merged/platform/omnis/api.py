@@ -1271,8 +1271,7 @@ def get_audit(limit: int = 50) -> dict:
                                                       "reason": "audit_integrity_error"})
 
 
-for _name, _rel in config.STATIC_SITES.items():
-    _dir = config.SOURCES / _rel
+for _name, _dir in config.STATIC_SITES.items():
     if _dir.is_dir():
         app.mount(f"/sites/{_name}", StaticFiles(directory=_dir, html=True), name=_name)
 
