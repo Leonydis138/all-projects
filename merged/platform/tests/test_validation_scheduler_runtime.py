@@ -12,6 +12,7 @@ from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrato
 from omnis.validation_scheduler_runtime import (
     ValidationSchedulerRuntimeConfigurationError,
     build_validation_scheduler_from_env,
+    build_validation_scheduler_service_from_env,
 )
 from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
 
@@ -108,3 +109,15 @@ def test_scheduler_rejects_duplicate_json_object_keys():
     )
     with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="duplicate keys"):
         build_validation_scheduler_from_env(env)
+
+
+def test_complete_scheduler_service_requires_private_artifact_root(tmp_path):
+    env = configuration()
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="ARTIFACT_ROOT"):
+        build_validation_scheduler_service_from_env(env)
+    env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
+    service = build_validation_scheduler_service_from_env(env)
+    assert service.job_store.dsn == env["OMNIS_VALIDATION_SCHEDULER_DATABASE_URL"]
+    assert service.repository_intake.allowed_repositories == frozenset({"owner/repository"})
+    assert service.artifact_store.root == (tmp_path / "private-artifacts").resolve()
+    assert service.orchestrator.publisher.ledger is service.orchestrator.ledger
