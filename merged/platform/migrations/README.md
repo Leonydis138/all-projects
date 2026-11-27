@@ -104,6 +104,7 @@ GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_usage_event TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO omnis_app;
 GRANT SELECT ON omnis.tenant_engineering_validation TO omnis_app;
+GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_app;
 ```
 
 Do not grant DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. Migration
