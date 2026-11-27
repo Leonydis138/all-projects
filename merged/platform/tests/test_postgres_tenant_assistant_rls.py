@@ -58,6 +58,7 @@ MIGRATIONS = (
     "026_postgres_validation_queue.sql",
     "027_approval_requires_passed_validation.sql",
     "028_validation_consumer_role_authority.sql",
+    "029_ack_orphaned_terminal_queue_rows.sql",
 )
 
 
