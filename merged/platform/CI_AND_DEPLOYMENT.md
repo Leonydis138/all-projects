@@ -65,11 +65,13 @@ The migration intentionally grants no table privileges to PUBLIC and does not ad
 Migration 021 adds the durable one-time manifest nonce registry. It is not part
 of the ordinary API role: provision separate non-owner
 `omnis_validation_scheduler` and `omnis_validation_collector` roles. The
-scheduler receives INSERT only; the collector receives SELECT, UPDATE only on
-`consumed_at`, and EXECUTE on the SECURITY INVOKER consume function. Both roles
-must use transaction-local tenant and principal context for an active service
-principal. The PostgreSQL readiness probe now requires the nonce table to exist
-with forced RLS and tenant-scoped policies.
+scheduler registers and consumes each nonce before publishing a dispatch, so it
+requires SELECT and INSERT on the nonce table, column-level UPDATE on
+`consumed_at`, and EXECUTE on the SECURITY INVOKER consume function. The
+collector verifies signed results independently and receives no nonce-table
+privileges. Both roles use transaction-local tenant and principal context for
+active service principals. The PostgreSQL readiness probe requires the nonce
+table to exist with forced RLS and tenant-scoped policies.
 
 Evidence is immutable after insertion. The database rejects evidence for a proposal whose stored digest no longer matches or whose job is no longer in the proposed state. This is a storage boundary, not proof that a runner is trustworthy: a production worker still needs authenticated execution, network/filesystem/resource isolation, patch-digest verification, and independently verifiable report hashing before this ledger can be treated as validation proof.
 
