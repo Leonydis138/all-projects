@@ -1,6 +1,6 @@
 # OMNIS isolated engineering validation worker
 
-**Status:** protocol primitives, a constrained Docker runner, pre-execution signed-input verification, signed worker handoff, PostgreSQL dispatch ledger and durable queue, opt-in isolated scheduler runtime, immutable GitHub commit/archive intake, private attempt-scoped snapshot/patch artifact staging, scheduler/collector database authority controls, fail-closed queue lease recovery, and authenticated dispatch-claim service are implemented in code. A deployed queue consumer and remote worker transport, disposable VM provisioning, worker-key provisioning/rotation, and end-to-end production acceptance remain outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
+**Status:** protocol primitives, a constrained Docker runner, pre-execution signed-input verification, signed worker handoff, PostgreSQL dispatch ledger and durable queue, opt-in isolated scheduler runtime, immutable GitHub commit/archive intake, private attempt-scoped snapshot/patch artifact staging, scheduler/collector database authority controls, fail-closed queue lease recovery, and authenticated dispatch-claim service are implemented in code. A deployed queue consumer runtime and authenticated remote worker transport, disposable VM provisioning, worker-key provisioning/rotation, and end-to-end production acceptance remain outstanding. The existing Docker runner is not, by itself, a production-grade VM boundary.
 
 ## Purpose and non-goals
 
