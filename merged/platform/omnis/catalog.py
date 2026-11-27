@@ -3,7 +3,7 @@
 import json
 from functools import lru_cache
 
-from .config import CATALOG
+from .config import CATALOG, PROJECTS_CATALOG
 
 # project path -> how the platform exposes its features
 FEATURES = {
@@ -19,6 +19,7 @@ FEATURES = {
     "apps/web/omnigpt-web": ["POST /v1/assistant (governed Claude chat)"],
     "apps/web/neural-sovereign": ["POST /v1/assistant (governed Claude chat)"],
     "apps/web/titan-omega": ["served at /sites/titan-omega", "local-first browser workspace; no account sync or remote code execution"],
+    "apps/web/titan-omega": ["served at /sites/titan-omega", "local-first browser workspace; no account sync or remote code execution"],
 }
 
 
@@ -28,6 +29,25 @@ def load() -> dict:
         data = json.loads(CATALOG.read_text())
     else:
         data = {"projects": [], "totals": {}}
+
+    # The generated inventory describes the immutable source archive. Merge in
+    # maintained root projects that were added after that snapshot, without
+    # inventing file/language metrics for projects not scanned by inventory.py.
+    root_paths: set[str] = set()
+    if PROJECTS_CATALOG.exists():
+        registry = json.loads(PROJECTS_CATALOG.read_text())
+        for project in registry.get("projects", []):
+            path = project.get("path")
+            if not isinstance(path, str) or not path:
+                continue
+            root_paths.add(path)
+            if not any(existing.get("path") == path for existing in data["projects"]):
+                data["projects"].append(dict(project))
+
     for p in data["projects"]:
-        p["platform_features"] = FEATURES.get(p["path"], ["standalone (run from merged/sources/" + p["path"] + ")"])
+        path = p["path"]
+        fallback = [f"maintained at {path}"] if path in root_paths else [
+            "standalone (run from merged/sources/" + path + ")"
+        ]
+        p["platform_features"] = FEATURES.get(path, fallback)
     return data
