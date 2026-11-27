@@ -18,6 +18,7 @@ FEATURES = {
     "apps/web/hybrid-sat-solver-portal": ["served at /sites/sat-portal"],
     "apps/web/omnigpt-web": ["POST /v1/assistant (governed Claude chat)"],
     "apps/web/neural-sovereign": ["POST /v1/assistant (governed Claude chat)"],
+    "apps/web/titan-omega": ["served at /sites/titan-omega", "local-first browser workspace; no account sync or remote code execution"],
 }
 
 
