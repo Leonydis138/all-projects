@@ -6,7 +6,7 @@ intake must be validated by the host control plane before invoking dispatch.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import Any
 from uuid import UUID
 
 
