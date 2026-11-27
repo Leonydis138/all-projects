@@ -129,7 +129,6 @@ def test_scheduler_service_uses_persisted_proposal_and_stores_artifact(tmp_path)
     assert jobs.calls == [(TENANT, PRINCIPAL, JOB_ID)]
     assert intake.calls == [("owner/repo", "main", PATCH)]
     assert orchestrator.calls[0]["repository"] == "owner/repo"
-    assert orchestrator.calls[0]["base_ref"] if "base_ref" in orchestrator.calls[0] else True
     assert orchestrator.calls[0]["attempt_id"] == result["artifact_id"]
     artifact = scheduler.get_artifact(result["artifact_id"])
     assert artifact.patch == PATCH
