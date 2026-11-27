@@ -26,6 +26,8 @@ class RotatingFileCredentialProvider:
         self.path = Path(path)
         if self.path.is_symlink() or not self.path.is_file():
             raise ValueError("worker credential file must be a regular non-symlink file")
+        if self.path.stat().st_mode & 0o077:
+            raise ValueError("worker credential file must not be readable by group or others")
 
     def __call__(self) -> str:
         try:
