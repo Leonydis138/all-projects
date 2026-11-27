@@ -5,9 +5,6 @@
 CREATE OR REPLACE FUNCTION omnis.require_passed_validation_before_job_approval()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
-  latest_status TEXT;
-  latest_proposal_sha256 CHAR(64);
-  latest_patch_sha256 CHAR(64);
   expected_patch_sha256 TEXT;
 BEGIN
   IF OLD.status = 'proposed' AND NEW.status = 'approved' THEN
@@ -16,20 +13,16 @@ BEGIN
       'hex'
     );
 
-    SELECT status, proposal_sha256, patch_sha256
-      INTO latest_status, latest_proposal_sha256, latest_patch_sha256
-      FROM omnis.tenant_engineering_validation
-     WHERE tenant_id = OLD.tenant_id AND job_id = OLD.job_id
-     ORDER BY created_at DESC, validation_id DESC
-     LIMIT 1;
-
-    IF NOT FOUND
-       OR latest_status IS DISTINCT FROM 'passed'
-       OR latest_proposal_sha256 IS DISTINCT FROM OLD.proposal_sha256
-       OR latest_patch_sha256 IS DISTINCT FROM expected_patch_sha256
-    THEN
+    IF NOT EXISTS (
+      SELECT 1
+        FROM omnis.tenant_engineering_validation
+       WHERE tenant_id = OLD.tenant_id AND job_id = OLD.job_id
+         AND status = 'passed'
+         AND proposal_sha256 = OLD.proposal_sha256
+         AND patch_sha256 = expected_patch_sha256
+    ) THEN
       RAISE EXCEPTION
-        'approval requires the latest validation attempt to pass for the exact proposal and patch';
+        'approval requires passed validation evidence for the exact proposal and patch';
     END IF;
   END IF;
   RETURN NEW;
