@@ -38,7 +38,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Identify duplicate originals under `merged/sources` versus maintained root paths; document the canonical location for each project.
 - [ ] Remove stale generated artifacts, copied dependency trees, and accidental build outputs after owner review.
 - [ ] Standardize environment examples, secret handling, contribution instructions, and license metadata.
-- [ ] Add repository-wide checks for oversized files, committed databases, secrets, and generated artifacts.
+- [x] Add repository-wide checks for oversized files, committed databases, secrets, and generated artifacts (ratchet in `scripts/check_repo_hygiene.py`; existing findings are allowlisted in `scripts/hygiene-allowlist.txt` pending owner review, and removing them is still open).
 
 **Exit criteria:** every active project has a canonical path, an owner, a reproducible setup path, and an explicit test/build status.
 

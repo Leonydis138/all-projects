@@ -1,0 +1,21 @@
+# Reviewed existing hygiene findings. Owner review required before removal.
+# Format: <rule> <path>
+oversized apps/web/quantum-flow-os/cloudflared
+oversized apps/web/quantum-flow-os/data/chat-real-data-ledger.json
+secret:private-key apps/web/quantum-flow-os/prototypes/vite-ui/QuantumFlowOS.jsx
+secret:private-key apps/web/quantum-flow-os/prototypes/vite-ui/src/QuantumFlowOSS.jsx
+oversized apps/web/site-mirror-studio/Create-Attachments/attached_assets/site-mirror-main_1788178286194.zip
+oversized apps/web/site-mirror-studio/Site-Mirror-completed.zip
+oversized apps/web/site-mirror-studio/attached_assets/Create-Attachments_1789694176247.zip
+oversized apps/web/site-mirror-studio/attached_assets/site-mirror-main_1788178286194.zip
+oversized apps/web/site-mirror-studio/site-mirror-main/Site-Mirror-Puppeteer-Fix-2026-08-25.zip
+forbidden-file merged/sources/apps/web/project-genesis/agent_experience.db
+oversized merged/sources/apps/web/quantum-flow-os/cloudflared
+oversized merged/sources/apps/web/quantum-flow-os/data/chat-real-data-ledger.json
+secret:private-key merged/sources/apps/web/quantum-flow-os/prototypes/vite-ui/QuantumFlowOS.jsx
+secret:private-key merged/sources/apps/web/quantum-flow-os/prototypes/vite-ui/src/QuantumFlowOSS.jsx
+oversized merged/sources/apps/web/site-mirror-studio/Create-Attachments/attached_assets/site-mirror-main_1788178286194.zip
+oversized merged/sources/apps/web/site-mirror-studio/Site-Mirror-completed.zip
+oversized merged/sources/apps/web/site-mirror-studio/attached_assets/Create-Attachments_1789694176247.zip
+oversized merged/sources/apps/web/site-mirror-studio/attached_assets/site-mirror-main_1788178286194.zip
+oversized merged/sources/apps/web/site-mirror-studio/site-mirror-main/Site-Mirror-Puppeteer-Fix-2026-08-25.zip

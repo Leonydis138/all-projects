@@ -23,6 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/validate_catalog.py
+          python scripts/check_repo_hygiene.py
       - id: matrix
         name: Build supported project test matrix
         run: |
