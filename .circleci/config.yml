@@ -17,6 +17,38 @@ jobs:
             npx --no-install turbo run build:ci test lint typecheck --dry=json > /tmp/turbo-dry-run.json
             node -e "const r=require('/tmp/turbo-dry-run.json'); if (!r.tasks || r.tasks.length === 0) process.exit(1); console.log('Validated Turbo task graph:', r.tasks.length, 'tasks')"
 
+  postgres-migrations:
+    docker:
+      - image: cimg/python:3.12
+      - image: postgres:16
+        environment:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: omnis_migrations
+    environment:
+      OMNIS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/omnis_migrations
+    steps:
+      - checkout
+      - run:
+          name: Install PostgreSQL client
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+      - run:
+          name: Wait for clean PostgreSQL 16 database
+          command: |
+            for attempt in $(seq 1 40); do
+              if pg_isready -h localhost -U postgres -d omnis_migrations; then
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "PostgreSQL did not become ready" >&2
+            exit 1
+      - run:
+          name: Apply complete migration chain and verify critical invariants
+          command: bash scripts/ci/validate_postgres_migrations.sh
+
   catalog-validation:
     docker:
       - image: cimg/python:3.12
@@ -162,6 +194,7 @@ workflows:
   omnIs-platform:
     jobs:
       - turborepo-toolchain
+      - postgres-migrations
       - catalog-validation
       - omnis-command-security
       - platform-tests
