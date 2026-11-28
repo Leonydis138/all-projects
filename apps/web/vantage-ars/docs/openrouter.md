@@ -40,11 +40,12 @@ successful live agent call is the end-to-end verification.
 
 ## Cost controls
 
-OpenRouter model pricing varies. The office's budget gate uses
-`AI_INPUT_CENTS_PER_MILLION` and `AI_OUTPUT_CENTS_PER_MILLION`; set these to
-conservative rates for the selected model before allowing paid production
-calls. These settings are platform-wide estimates, not live OpenRouter price
-discovery. Verify the selected model's current price and your OpenRouter
+OpenRouter model pricing varies. Before an OpenRouter call can be made, the
+office requires both `AI_INPUT_CENTS_PER_MILLION` and
+`AI_OUTPUT_CENTS_PER_MILLION` to be configured as positive values. Missing,
+zero, or invalid rates fail closed before database admission or provider
+network access. Set conservative rates for the selected model. These settings
+are platform-wide estimates, not live OpenRouter price discovery. Verify the selected model's current price and your OpenRouter
 spending limits in its dashboard. The existing usage telemetry records token
 counts and estimated cost; it does not replace provider-side billing limits.
 
