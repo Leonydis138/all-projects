@@ -1,6 +1,6 @@
 # Turborepo
 
-The repository root pins Turbotorepo **2.11.13** as a development dependency
+The repository root pins Turborepo **2.11.13** as a development dependency
 (the supported baseline for Vercel CI is 2.11.7 or newer).
 
 The initial npm workspace intentionally includes only `apps/web/vantage-ars`.
