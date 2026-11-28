@@ -1,6 +1,22 @@
 version: 2.1
 
 jobs:
+  turborepo-toolchain:
+    docker:
+      - image: cimg/node:22
+    steps:
+      - checkout
+      - run:
+          name: Install root npm workspace and pinned Turborepo
+          command: npm install --ignore-scripts --no-audit --no-fund
+      - run:
+          name: Verify Turborepo version and task graph
+          command: |
+            set -euo pipefail
+            test "$(npm run --silent turbo:version)" = "2.11.13"
+            npx --no-install turbo run build:ci test lint typecheck --dry=json > /tmp/turbo-dry-run.json
+            node -e "const r=require('/tmp/turbo-dry-run.json'); if (!r.tasks || r.tasks.length === 0) process.exit(1); console.log('Validated Turbo task graph:', r.tasks.length, 'tasks')"
+
   catalog-validation:
     docker:
       - image: cimg/python:3.12
@@ -145,6 +161,7 @@ jobs:
 workflows:
   omnIs-platform:
     jobs:
+      - turborepo-toolchain
       - catalog-validation
       - omnis-command-security
       - platform-tests

@@ -1,0 +1,19 @@
+{
+  "name": "all-projects",
+  "private": true,
+  "packageManager": "npm@11.6.2",
+  "workspaces": [
+    "apps/web/vantage-ars"
+  ],
+  "scripts": {
+    "build": "turbo run build:ci",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "check": "turbo run typecheck lint test",
+    "turbo:version": "turbo --version"
+  },
+  "devDependencies": {
+    "turbo": "2.11.13"
+  }
+}
