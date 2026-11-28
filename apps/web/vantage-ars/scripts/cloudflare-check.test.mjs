@@ -30,7 +30,7 @@ describe("cloudflare account id", () => {
   });
 });
 
-describe("cloudflare provider resolution", () => {
+describe("AI provider resolution", () => {
   it("picks workers-ai when account and token are set", () => {
     const r = resolveProvider({ CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_API_TOKEN: "tok" });
     assert.equal(r.provider, "workers-ai");
@@ -46,6 +46,32 @@ describe("cloudflare provider resolution", () => {
       model: "grok-custom",
     });
   });
+  it("selects OpenRouter only when explicitly requested", () => {
+    assert.deepEqual(
+      resolveProvider({ AI_PROVIDER: "openrouter", OPENROUTER_API_KEY: "or-secret" }),
+      { provider: "openrouter", model: "openai/gpt-4o-mini" },
+    );
+  });
+  it("honours an OpenRouter model override", () => {
+    assert.deepEqual(
+      resolveProvider({
+        AI_PROVIDER: "openrouter",
+        OPENROUTER_API_KEY: "or-secret",
+        OPENROUTER_MODEL: "anthropic/claude-3.5-haiku",
+      }),
+      { provider: "openrouter", model: "anthropic/claude-3.5-haiku" },
+    );
+  });
+  it("does not fall back when OpenRouter is explicitly selected without a key", () => {
+    assert.deepEqual(
+      resolveProvider({
+        AI_PROVIDER: "openrouter",
+        CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+        CLOUDFLARE_API_TOKEN: "tok",
+      }),
+      { provider: "none", model: null },
+    );
+  });
 });
 
 describe("wrangler.jsonc secret guard", () => {
@@ -53,13 +79,13 @@ describe("wrangler.jsonc secret guard", () => {
     const root = new URL("..", import.meta.url).pathname;
     assert.equal(wranglerSecretsCheck(root).state, "ok");
   });
-  it("would have flagged the previously committed token", async () => {
+  it("flags API keys embedded in wrangler.jsonc", async () => {
     const { mkdtempSync, writeFileSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const dir = mkdtempSync(join(tmpdir(), "wrangler-guard-"));
     writeFileSync(
       join(dir, "wrangler.jsonc"),
-      '{"vars": {"FOUNDER_SETUP_TOKEN": "J9vR4mX7qL2sW8cN5hT1pK6zB3fD0yG"}}',
+      '{"vars": {"OPENROUTER_API_KEY": "do-not-commit"}}',
     );
     assert.equal(wranglerSecretsCheck(dir).state, "leak");
   });
