@@ -66,3 +66,17 @@ def test_titan_workspace_import_ui_does_not_report_rejected_data_as_success():
     )
     assert 'if (!StateManager.importWorkspace(data))' in html
     assert "Workspace file is invalid, unsupported, too large, or could not be saved." in html
+
+
+def test_titan_markdown_renderers_enforce_protocol_and_origin_boundaries():
+    html = (config.REPOSITORY_ROOT / "apps" / "web" / "titan-omega" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    # Both Markdown entry points must reject credential-bearing URLs and keep
+    # image loads on HTTPS or the workspace's own origin.
+    assert html.count("if (parsed.username || parsed.password) return null;") == 2
+    assert html.count('if (parsed.protocol !== "https:" && parsed.origin !== window.location.origin) return null;') == 2
+    assert html.count('parsed.origin !== window.location.origin') == 2
+    assert html.count('!["http:", "https:", "mailto:"].includes(parsed.protocol)') == 2
+    assert 'referrerpolicy="no-referrer"' in html
+    assert 'rel="noopener noreferrer"' in html
