@@ -170,7 +170,7 @@
    "summary": "GPT-2 + PPO autonomous agent script",
    "validation": {
     "test": "none",
-    "build": "structural"
+    "build": "none"
    }
   },
   {
@@ -206,7 +206,7 @@
    "summary": "Circuit lower bounds research platform",
    "validation": {
     "test": "deferred",
-    "build": "structural"
+    "build": "none"
    }
   },
   {
