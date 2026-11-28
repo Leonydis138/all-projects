@@ -70,6 +70,14 @@ export const MONTHLY_BUDGET_CENTS = 250000;
 /** Token prices are quoted per million tokens. */
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 
+/** Paid inference must have explicit, positive rates before it can be admitted. */
+export function hasConfiguredModelRates(env: Record<string, string | undefined>): boolean {
+  return [env.AI_INPUT_CENTS_PER_MILLION, env.AI_OUTPUT_CENTS_PER_MILLION].every((raw) => {
+    const value = Number(raw?.trim() ?? "");
+    return Number.isFinite(value) && Math.floor(value) > 0;
+  });
+}
+
 // ── The envelope ──────────────────────────────────────────────────────────────
 
 /**
