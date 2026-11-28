@@ -121,7 +121,11 @@ jobs:
             python -m pip check
       - run:
           name: Run OMNIS platform and PostgreSQL contract tests
-          command: python -m pytest -vv --tb=short merged/platform/tests
+          command: |
+            mkdir -p test-results
+            python -m pytest -vv --tb=short --junitxml=test-results/platform-junit.xml merged/platform/tests
+      - store_test_results:
+          path: test-results
 
   android-app:
     docker:
