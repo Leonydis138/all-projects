@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Apply every OMNIS PostgreSQL migration to a clean CI database.
+# Each file runs in its own psql process: migration 004 uses CREATE INDEX
+# CONCURRENTLY and must never execute inside a transaction block.
+set -euo pipefail
+
+: "${OMNIS_TEST_DATABASE_URL:?OMNIS_TEST_DATABASE_URL must point to a disposable clean PostgreSQL database}"
+command -v psql >/dev/null 2>&1 || {
+  echo "psql is required to validate PostgreSQL migrations" >&2
+  exit 127
+}
+
+migration_dir="merged/platform/migrations"
+mapfile -t migrations < <(find "$migration_dir" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -print | sort)
+if (("${#migrations[@]}" == 0)); then
+  echo "No numbered PostgreSQL migrations found in $migration_dir" >&2
+  exit 1
+fi
+
+expected=1
+for migration in "${migrations[@]}"; do
+  filename="${migration##*/}"
+  prefix="${filename%%_*}"
+  if [[ ! "$prefix" =~ ^[0-9]{3}$ ]] || ((10#$prefix != expected)); then
+    printf 'Migration sequence gap: expected %03d, found %s\n' "$expected" "$filename" >&2
+    exit 1
+  fi
+  printf 'Applying migration %s\n' "$filename"
+  psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f "$migration"
+  ((expected += 1))
+done
+
+# Check high-risk objects added by the latest queue and CodeEvolve migrations.
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+DECLARE
+  protected_tables INTEGER;
+  idempotency_index_valid BOOLEAN;
+BEGIN
+  IF to_regclass('omnis.tenant_validation_dispatch_queue') IS NULL THEN
+    RAISE EXCEPTION 'validation dispatch queue table is missing';
+  END IF;
+  IF to_regclass('omnis.tenant_code_analysis') IS NULL THEN
+    RAISE EXCEPTION 'tenant code-analysis table is missing';
+  END IF;
+
+  SELECT count(*)
+    INTO protected_tables
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'omnis'
+     AND c.relname IN ('tenant_validation_dispatch_queue', 'tenant_code_analysis')
+     AND c.relrowsecurity
+     AND c.relforcerowsecurity;
+  IF protected_tables <> 2 THEN
+    RAISE EXCEPTION 'expected forced row-level security on both new tenant tables';
+  END IF;
+
+  SELECT i.indisvalid
+    INTO idempotency_index_valid
+    FROM pg_index i
+    JOIN pg_class idx ON idx.oid = i.indexrelid
+    JOIN pg_namespace n ON n.oid = idx.relnamespace
+   WHERE n.nspname = 'omnis'
+     AND idx.relname = 'evidence_idempotency_key_uq';
+  IF idempotency_index_valid IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'concurrent evidence idempotency index is missing or invalid';
+  END IF;
+END
+$$;
+SQL
+
+printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"
