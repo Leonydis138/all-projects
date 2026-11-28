@@ -17,6 +17,61 @@ jobs:
             npx --no-install turbo run build:ci test lint typecheck --dry=json > /tmp/turbo-dry-run.json
             node -e "const r=require('/tmp/turbo-dry-run.json'); if (!r.tasks || r.tasks.length === 0) process.exit(1); console.log('Validated Turbo task graph:', r.tasks.length, 'tasks')"
 
+  vantage-ars-migration-integration:
+    docker:
+      - image: cimg/node:22
+      - image: postgres:16
+        environment:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: vantage_migrations
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/vantage_migrations
+    steps:
+      - checkout
+      - run:
+          name: Wait for PostgreSQL
+          command: |
+            for attempt in $(seq 1 40); do
+              if node -e "require('node:net').connect(5432, 'localhost').on('connect', function(){process.exit(0)}).on('error', function(){process.exit(1)})"; then
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "PostgreSQL did not become ready" >&2
+            exit 1
+      - run:
+          name: Install Vantage-ARS production dependencies without stale lockfile
+          command: |
+            cd apps/web/vantage-ars
+            npm install --omit=dev --package-lock=false --ignore-scripts --no-audit --no-fund
+      - run:
+          name: Exercise concurrent and idempotent deployment migrations
+          command: |
+            set -euo pipefail
+            cd apps/web/vantage-ars
+            DATABASE_URL="$DATABASE_URL" npm run db:migrate &
+            first=$!
+            DATABASE_URL="$DATABASE_URL" npm run db:migrate &
+            second=$!
+            wait "$first"
+            wait "$second"
+            DATABASE_URL="$DATABASE_URL" npm run db:migrate
+            node --input-type=module <<'NODE'
+            import pg from 'pg';
+            const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+            try {
+              const result = await pool.query('SELECT name FROM _migrations ORDER BY name');
+              const names = result.rows.map(row => row.name);
+              if (names.length !== 17) throw new Error('Expected 17 top-level migrations, got ' + names.length);
+              if (names.includes('auth')) throw new Error('Nested auth directory must not be recorded as a migration');
+              if (new Set(names).size !== names.length) throw new Error('Duplicate migration ledger entries found');
+              console.log('Validated ' + names.length + ' top-level migrations; concurrent execution and rerun are idempotent.');
+            } finally {
+              await pool.end();
+            }
+            NODE
+
   postgres-migrations:
     docker:
       - image: cimg/python:3.12
@@ -195,6 +250,7 @@ workflows:
     jobs:
       - turborepo-toolchain
       - postgres-migrations
+      - vantage-ars-migration-integration
       - catalog-validation
       - omnis-command-security
       - platform-tests
