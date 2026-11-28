@@ -21,3 +21,6 @@ coverage/
 *.apk
 .gradle/
 local.properties
+*.keystore
+*.keystore.base64
+*.jks
