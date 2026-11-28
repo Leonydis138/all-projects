@@ -53,6 +53,13 @@ test("disconnect and new authentication attempts invalidate older in-flight requ
   assert.match(script, /async function connectTenant\(\)\{state\.tenantEpoch\+=1/);
 });
 
+test("tenant epoch is re-checked after the response body has been read", () => {
+  assert.match(
+    script,
+    /const raw=await response\.text\(\);if\(tenant&&tenantEpoch!==state\.tenantEpoch\)throw Error\('Tenant session changed while request was in flight/
+  );
+});
+
 test("credentials are not persisted in browser storage", () => {
   assert.doesNotMatch(script, /(?:localStorage|sessionStorage)\s*\./);
 });
