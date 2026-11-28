@@ -5,19 +5,31 @@
     "build:ci": {
       "dependsOn": ["^build:ci"],
       "outputs": [".output/**", "dist/**", "build/**"],
-      "cache": false
+      "cache": false,
+      "tags": [
+        "ci"
+      ]
     },
     "test": {
       "dependsOn": ["^test"],
-      "outputs": []
+      "outputs": [],
+      "tags": [
+        "ci"
+      ]
     },
     "lint": {
       "dependsOn": ["^lint"],
-      "outputs": []
+      "outputs": [],
+      "tags": [
+        "ci"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],
-      "outputs": []
+      "outputs": [],
+      "tags": [
+        "ci"
+      ]
     }
   }
 }
