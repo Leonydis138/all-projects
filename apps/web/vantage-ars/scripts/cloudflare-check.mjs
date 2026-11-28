@@ -1,17 +1,11 @@
 #!/usr/bin/env node
 /**
- * Offline Cloudflare Workers AI setup check for Vantage-ARS.
+ * Offline AI provider setup check for Vantage-ARS.
  *
  * Validates environment wiring WITHOUT network access and WITHOUT printing
- * secrets: account-id shape, token presence (never its value), model default,
- * and which provider `resolveModelTarget()` would pick. Also guards
- * `wrangler.jsonc` against committed secrets (regression test for the leaked
- * FOUNDER_SETUP_TOKEN removed in 4.2.0).
- *
- * Usage:
- *   node scripts/cloudflare-check.mjs            # report, exit 0 always
- *   node scripts/cloudflare-check.mjs --strict   # exit 1 when AI is unusable
- *   npm run cf:check
+ * secrets: credential presence, account-id shape, model default, and which
+ * provider resolveModelTarget() would pick. Also guards wrangler.jsonc
+ * against committed secrets.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,10 +13,9 @@ import { fileURLToPath } from "node:url";
 
 export const ACCOUNT_RE = /^[a-f0-9]{32}$/i;
 export const DEFAULT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-// Quoted key names only (not prose): catches `"CLOUDFLARE_API_TOKEN": ...`
-// while ignoring words like "secrets" in comments.
+export const OPENROUTER_DEFAULT_MODEL = "openai/gpt-4o-mini";
 const SECRET_KEY_RE =
-  /"[^"]*(API_TOKEN|SETUP_TOKEN|APP_PASSWORD|PRIVATE_KEY|BETTER_AUTH_SECRET)[^"]*"\s*:/gi;
+  /"[^"]*(API_TOKEN|API_KEY|SETUP_TOKEN|APP_PASSWORD|PRIVATE_KEY|BETTER_AUTH_SECRET)[^"]*"\s*:/gi;
 
 export function accountStatus(value) {
   const v = (value ?? "").trim();
@@ -37,31 +30,38 @@ export function accountStatus(value) {
 
 export function tokenStatus(value) {
   const v = (value ?? "").trim();
-  if (!v) return { state: "missing", detail: "CLOUDFLARE_API_TOKEN is not set." };
-  return { state: "ok", detail: `Token present (${v.length} chars, value hidden).` };
+  if (!v) return { state: "missing", detail: "Credential is not set." };
+  return { state: "ok", detail: `Credential present (${v.length} chars, value hidden).` };
 }
 
 export function resolveProvider(env) {
   const account = (env.CLOUDFLARE_ACCOUNT_ID ?? "").trim();
   const token = (env.CLOUDFLARE_API_TOKEN ?? "").trim();
   const xai = (env.XAI_API_KEY ?? "").trim();
+  const openrouter = (env.OPENROUTER_API_KEY ?? "").trim();
   const hfModel = (env.HUGGINGFACE_MODEL ?? "").trim();
+  const hfToken = (env.HUGGINGFACE_API_KEY ?? env.HF_TOKEN ?? "").trim();
   const wanted = (env.AI_PROVIDER ?? "").trim().toLowerCase();
 
+  if (wanted === "openrouter") {
+    return openrouter
+      ? { provider: "openrouter", model: (env.OPENROUTER_MODEL ?? "").trim() || OPENROUTER_DEFAULT_MODEL }
+      : { provider: "none", model: null };
+  }
   if (wanted === "xai" && xai) {
     return { provider: "xai", model: (env.XAI_MODEL ?? "").trim() || "grok-4.5" };
   }
   if (wanted === "huggingface") {
     return { provider: "huggingface", model: hfModel || "google/gemma-2-2b-it" };
   }
-  if (wanted !== "xai" && account && token && ACCOUNT_RE.test(account))
+  if (wanted !== "xai" && wanted !== "huggingface" && account && token && ACCOUNT_RE.test(account))
     return { provider: "workers-ai", model: (env.WORKERS_AI_MODEL ?? "").trim() || DEFAULT_MODEL };
   if (xai) return { provider: "xai", model: (env.XAI_MODEL ?? "").trim() || "grok-4.5" };
-  if (hfModel) return { provider: "huggingface", model: hfModel };
+  if (hfModel || hfToken)
+    return { provider: "huggingface", model: hfModel || "google/gemma-2-2b-it" };
   return { provider: "none", model: null };
 }
 
-/** Fails if wrangler.jsonc embeds anything secret-like. Secrets live in host env, never in git. */
 export function wranglerSecretsCheck(rootDir) {
   const path = join(rootDir, "wrangler.jsonc");
   let text;
@@ -92,11 +92,11 @@ export function check(env, rootDir) {
 export function formatReport(result) {
   const line = (label, s) => `  [${s.state.toUpperCase()}] ${label}: ${s.detail}`;
   return [
-    "Cloudflare Workers AI setup check (offline, secrets hidden):",
-    line("account ", result.account),
-    line("token   ", result.token),
+    "AI provider setup check (offline, secrets hidden):",
+    line("Cloudflare account", result.account),
+    line("Cloudflare token  ", result.token),
     `  [${result.provider.provider.toUpperCase()}] provider: ${result.provider.provider}${result.provider.model ? ` (${result.provider.model})` : " — AI staff will report unavailable"}`,
-    line("wrangler", result.wrangler),
+    line("wrangler          ", result.wrangler),
   ].join("\n");
 }
 
