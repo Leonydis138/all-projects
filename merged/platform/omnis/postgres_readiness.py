@@ -143,3 +143,27 @@ def check_postgres_readiness(
         return evaluate_schema_rows(rows)
     except Exception:
         return {"ready": False, "mode": "postgresql", "reason": "database_unavailable"}
+
+
+_FAILURE_LIST_FIELDS = (
+    "missing_relations",
+    "rls_not_forced",
+    "rls_policy_missing",
+    "tenant_scope_missing",
+    "duplicate_catalog_rows",
+)
+
+
+def readiness_summary(result: dict[str, Any]) -> dict[str, Any]:
+    """Reduce a readiness result to operator-safe booleans and counts.
+
+    Table names, DSNs, and driver error text stay out of the summary so the
+    public health surface cannot reveal schema internals.
+    """
+    failed = sum(len(result.get(field) or ()) for field in _FAILURE_LIST_FIELDS)
+    reachable = result.get("reason") != "database_unavailable"
+    return {
+        "ready": bool(result.get("ready")) and reachable,
+        "database_reachable": reachable,
+        "failed_checks": failed,
+    }

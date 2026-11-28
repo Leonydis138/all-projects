@@ -20,6 +20,7 @@ from .decision import Rule, default_engine
 from .evidence import EvidenceLedger, EvidenceValidationError
 from .postgres_evidence import EvidenceIntegrityError, PostgresEvidenceLedger
 from .postgres_tenant_evidence import PostgresTenantEvidenceLedger
+from .postgres_readiness import check_postgres_readiness, readiness_summary
 from .postgres_tenant_audit import (
     PostgresTenantAuditLog, TenantAuditIntegrityError, TenantAuditValidationError,
 )
@@ -411,6 +412,38 @@ def health():
         if not healthy:
             return JSONResponse(status_code=503, content=payload)
         return payload
+
+
+_READINESS_CACHE: dict[str, Any] = {"checked_at": 0.0, "response": None}
+_readiness_lock = threading.Lock()
+
+
+@app.get("/health/readiness")
+def health_readiness():
+    """Operator-safe database readiness: schema, forced RLS, and reachability.
+
+    Returns booleans and counts only. Table names, DSNs, and SQL errors are never
+    included. Results are cached for the same TTL as /health.
+    """
+    with _readiness_lock:
+        now = time.monotonic()
+        cached = _READINESS_CACHE["response"]
+        if cached is not None and now - _READINESS_CACHE["checked_at"] < _HEALTH_CACHE_TTL_SECONDS:
+            status_code, payload = cached
+        else:
+            if not config.DATABASE_URL:
+                status_code, payload = 503, {"status": "not_configured", "database": {"ready": False}}
+            else:
+                try:
+                    summary = readiness_summary(check_postgres_readiness(config.DATABASE_URL))
+                except Exception:
+                    summary = {"ready": False, "database_reachable": False, "failed_checks": 0}
+                ready = summary["ready"]
+                status_code = 200 if ready else 503
+                payload = {"status": "ready" if ready else "not_ready", "database": summary}
+            _READINESS_CACHE["checked_at"] = time.monotonic()
+            _READINESS_CACHE["response"] = (status_code, payload)
+        return JSONResponse(status_code=status_code, content=payload)
 
 
 @app.get("/v1/identity/me")
