@@ -39,10 +39,20 @@ class WorkerClaimRuntimeConfigurationError(ValueError):
 
 
 def _json_object(raw: str, name: str) -> dict[str, object]:
+    def unique_object(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError(f"duplicate key: {key}")
+            value[key] = item
+        return value
+
     try:
-        value = json.loads(raw)
+        value = json.loads(raw, object_pairs_hook=unique_object)
     except (TypeError, ValueError) as exc:
-        raise WorkerClaimRuntimeConfigurationError(f"{name} must be valid JSON") from exc
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{name} must be valid JSON without duplicate keys"
+        ) from exc
     if not isinstance(value, dict) or not value:
         raise WorkerClaimRuntimeConfigurationError(f"{name} must be a non-empty JSON object")
     if any(not isinstance(key, str) or not key for key in value):

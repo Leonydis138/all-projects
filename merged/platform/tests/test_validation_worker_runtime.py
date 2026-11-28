@@ -93,6 +93,25 @@ def test_worker_keyring_and_worker_identity_mapping_must_match():
     with pytest.raises(WorkerClaimRuntimeConfigurationError, match="identical key IDs"):
         build_worker_claim_router_from_env(env)
 
+@pytest.mark.parametrize(
+    "setting,value",
+    [
+        (
+            "OMNIS_VALIDATION_WORKER_PUBLIC_KEYS_JSON",
+            '{"duplicate":"first","duplicate":"second"}',
+        ),
+        (
+            "OMNIS_VALIDATION_WORKER_IDS_JSON",
+            '{"duplicate":"worker-one","duplicate":"worker-two"}',
+        ),
+    ],
+)
+def test_duplicate_json_object_keys_are_rejected(setting, value):
+    env, _, _ = configured_env()
+    env[setting] = value
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="without duplicate keys"):
+        build_worker_claim_router_from_env(env)
+
 
 def test_worker_dispatch_database_must_be_separate_postgres_dsn():
     env, _, _ = configured_env()
