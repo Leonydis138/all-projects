@@ -143,6 +143,40 @@ def test_claim_route_authenticates_before_calling_ledger():
     assert ledger.calls[0]["worker_id"] == WORKER
 
 
+def test_claim_route_rejects_duplicate_json_fields_without_database_access():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    envelope_json = (
+        '{"schema":"' + MESSAGE_SCHEMA + '",'
+        '"tenant_id":"' + str(uuid4()) + '",'
+        '"job_id":"' + str(uuid4()) + '",'
+        '"attempt_id":"' + str(uuid4()) + '",'
+        '"worker_id":"' + WORKER + '",'
+        '"worker_id":"worker-vm-18",'
+        '"manifest_sha256":"' + ('a' * 64) + '"}'
+    )
+
+    response = client.post(
+        "/internal/validation/dispatch/claim",
+        content=envelope_json,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "dispatch_envelope_invalid"
+    assert ledger.calls == []
+
+
 def test_claim_route_rejects_missing_or_invalid_credentials_without_database_access():
     key, _, _, verifier = fixture()
     ledger = FakeLedger()

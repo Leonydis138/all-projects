@@ -38,6 +38,16 @@ _CLOCK_SKEW_SECONDS = 30
 _WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
 
+def _unique_json_object(pairs):
+    """Reject ambiguous JSON objects instead of silently keeping the last key."""
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate JSON object key")
+        value[key] = item
+    return value
+
+
 class WorkerCredentialError(ValueError):
     """A workload credential is invalid, expired, or not trusted."""
 
@@ -201,7 +211,7 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
                 body.extend(chunk)
                 if len(body) > _MAX_CLAIM_BODY_BYTES:
                     raise HTTPException(status_code=413, detail="dispatch_envelope_too_large")
-            envelope = json.loads(body)
+            envelope = json.loads(body, object_pairs_hook=_unique_json_object)
             if not isinstance(envelope, dict):
                 raise ValueError("dispatch envelope must be an object")
             # The claim service performs synchronous PostgreSQL I/O. Keep it
