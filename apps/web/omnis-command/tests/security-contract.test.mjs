@@ -42,6 +42,17 @@ test("disconnect clears tenant credentials, permissions, identity and endpoint b
   );
 });
 
+test("tenant responses are rejected when the session changes before or during body consumption", () => {
+  assert.match(script, /tenantEpoch:0/);
+  assert.match(script, /const tenantEpoch=tenant\?state\.tenantEpoch:null/);
+  assert.match(script, /const response=await fetch\([\s\S]*?if\(tenant&&tenantEpoch!==state\.tenantEpoch\)throw Error\('Tenant session changed while request was in flight\.?'\);const raw=await response\.text\(\);if\(tenant&&tenantEpoch!==state\.tenantEpoch\)throw Error/);
+});
+
+test("disconnect and replacement authentication invalidate previous in-flight requests", () => {
+  assert.match(script, /function clearTenant\(\)\{state\.tenantEpoch\+=1/);
+  assert.match(script, /async function connectTenant\(\)\{state\.tenantEpoch\+=1/);
+});
+
 test("credentials are not persisted in browser storage", () => {
   assert.doesNotMatch(script, /(?:localStorage|sessionStorage)\s*\./);
 });
