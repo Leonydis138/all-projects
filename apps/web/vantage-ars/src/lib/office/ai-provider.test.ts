@@ -97,4 +97,15 @@ describe("model provider", () => {
     });
     assert.equal(t?.provider, "workers-ai");
   });
+  it("fails closed for every explicit provider with missing credentials", () => {
+    assert.equal(resolveModelTarget({ AI_PROVIDER: "xai", CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_API_TOKEN: "tok" }), null);
+    assert.equal(resolveModelTarget({ AI_PROVIDER: "huggingface", XAI_API_KEY: "x" }), null);
+    assert.equal(resolveModelTarget({ AI_PROVIDER: "workers-ai", XAI_API_KEY: "x" }), null);
+  });
+  it("does not route an unknown explicit provider to a configured fallback", () => {
+    assert.equal(resolveModelTarget({ AI_PROVIDER: "worker-ai", XAI_API_KEY: "x" }), null);
+  });
+  it("requires a Hugging Face token for an explicit selection", () => {
+    assert.equal(resolveModelTarget({ AI_PROVIDER: "huggingface", HUGGINGFACE_MODEL: "google/gemma-2-2b-it" }), null);
+  });
 });
