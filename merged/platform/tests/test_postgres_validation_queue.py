@@ -1,6 +1,7 @@
 """Tests for the PostgreSQL-backed at-least-once validation queue."""
 from __future__ import annotations
 
+import re
 from uuid import UUID, uuid4
 
 import pytest
@@ -75,6 +76,11 @@ class DBFactory:
         return db
 
 
+def _business_statements(factory):
+    # _scope() issues set_config() session bindings before each business statement.
+    return [s for s in factory.connections[0].cur.statements if "set_config" not in s[0]]
+
+
 def queue(factory):
     return PostgresValidationQueue(
         "postgresql://queue.invalid/omnis",
@@ -92,7 +98,7 @@ def test_publish_inserts_only_allowlisted_opaque_envelope():
     insert = next(sql for sql, _ in statements if "INSERT INTO omnis.tenant_validation_dispatch_queue" in sql)
     assert "ON CONFLICT (tenant_id, attempt_id) DO NOTHING" in insert
     assert "signed_manifest" not in insert
-    assert "patch" not in insert
+    assert not re.search(r"\bpatch\b", insert)
     assert "command" not in insert
 
 
@@ -185,7 +191,7 @@ def test_reaper_terminalizes_expired_running_attempt_and_acks_atomically():
     factory = DBFactory([ [candidate], [returned] ])
     result = queue(factory).reap_expired_leases(limit=10)
     assert result == [{"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}]
-    statements = factory.connections[0].cur.statements
+    statements = _business_statements(factory)
     select_sql, select_params = statements[0]
     terminalize_sql, terminalize_params = statements[1]
     acknowledge_sql, acknowledge_params = statements[2]
@@ -207,10 +213,11 @@ def test_reaper_acknowledges_already_terminal_dispatch_without_rewriting_result(
     assert queue(factory).reap_expired_leases(limit=10) == [
         {"queue_id": QUEUE_ID, "attempt_id": ATTEMPT}
     ]
-    statements = factory.connections[0].cur.statements
+    statements = _business_statements(factory)
     assert len(statements) == 2
     assert "UPDATE omnis.tenant_validation_dispatch_queue" in statements[1][0]
-    assert "UPDATE omnis.tenant_validation_dispatch" not in statements[1][0]
+    # The queue row is acked; the dispatch row is only read (FROM), never rewritten.
+    assert "UPDATE omnis.tenant_validation_dispatch " not in statements[1][0]
 
 
 def test_reaper_only_acknowledges_expired_leases_and_has_bounded_batch():

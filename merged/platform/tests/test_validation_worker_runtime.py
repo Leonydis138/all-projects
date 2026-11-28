@@ -80,9 +80,16 @@ def test_worker_claim_endpoint_rejects_plain_http_before_authentication():
     assert response.json()["detail"] == "https_required"
 
 
-def test_worker_keyring_and_worker_identity_mapping_must_match():
+def test_empty_worker_identity_mapping_is_rejected():
     env, _, _ = configured_env()
     env["OMNIS_VALIDATION_WORKER_IDS_JSON"] = "{}"
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="non-empty JSON object"):
+        build_worker_claim_router_from_env(env)
+
+
+def test_worker_keyring_and_worker_identity_mapping_must_match():
+    env, _, _ = configured_env()
+    env["OMNIS_VALIDATION_WORKER_IDS_JSON"] = '{"key-id-with-no-public-key": "worker-unmapped-01"}'
     with pytest.raises(WorkerClaimRuntimeConfigurationError, match="identical key IDs"):
         build_worker_claim_router_from_env(env)
 

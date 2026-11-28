@@ -54,7 +54,8 @@ def fixture():
     app.include_router(create_worker_result_router(
         collector=collector, audit_log=audit, verifier=verifier
     ))
-    return TestClient(app), credential_key, verifier, collector
+    # require_https is on by default; the test client must present an https origin.
+    return TestClient(app, base_url="https://testserver"), credential_key, verifier, collector
 
 
 def body():

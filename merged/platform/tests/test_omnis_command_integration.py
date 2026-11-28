@@ -52,11 +52,13 @@ def test_omnis_command_uses_live_api_and_tenant_permission_boundaries():
     assert "maxlength=\"1000\"" in html
     assert "credentials:'omit'" in html
     assert "redirect:'error'" in html
-    for permission in ("engineering:read", "engineering:propose", "engineering:approve", "evidence:read", "audit:read", "tenant:manage", "usage:read", "governance:execute"):
+    for permission in ("engineering:read", "engineering:propose", "evidence:read", "audit:read", "tenant:manage", "usage:read", "governance:execute"):
         assert f'data-permission="{permission}"' in html
+    # Approve buttons are rendered per job only for principals holding engineering:approve.
+    assert "state.permissions.includes('engineering:approve')" in html
     assert 'data-permissions="engineering:propose,governance:execute"' in html
     assert "syncPermissionControls" in html
-    assert "state.permissions=[];state.identity=null;state.jobs=[];syncPermissionControls()" in html
+    assert "state.permissions=[];state.identity=null;state.jobs=[];clearAnalysisDraft();syncPermissionControls()" in html
     assert "clearTenant();setStatus('tenantIdentity','Tenant connection failed:" in html
     assert "new TextEncoder().encode(code).length" in html
     assert "source_executed!==false" in html
