@@ -11,6 +11,7 @@ import {
   budgetRules,
   estimateCost,
   formatRefusal,
+  hasConfiguredModelRates,
   type BudgetState,
   type CostEstimate,
 } from "./cost";
@@ -314,6 +315,12 @@ export async function proposeActions(input: {
   const target = resolveModelTarget(process.env);
   if (!target) {
     return { ok: false, error: "The reasoning model is unavailable in this environment." };
+  }
+  if (target.provider === "openrouter" && !hasConfiguredModelRates(process.env)) {
+    return {
+      ok: false,
+      error: "OpenRouter inference is disabled until positive input and output token rates are configured.",
+    };
   }
 
   const agent = AGENT_BY_ID[input.agentId];
