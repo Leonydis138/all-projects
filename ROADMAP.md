@@ -108,6 +108,8 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 **Objective:** make OMNIS a usable control plane rather than API-only infrastructure.
 
 - [x] Replace the legacy console with a responsive operator UI for live health, catalog discovery, local assistant inference, COVENANT decisions, controlled source acquisition, evidence verification, and audit inspection.
+- [x] Add OMNIS Command as a dedicated mobile-responsive engineering operator app with live catalog discovery, tenant identity, proposal review, governance, evidence, and audit views.
+- [x] Add permission-aware tenant controls and a static code-intelligence workspace with bounded UTF-8 input, append-only analysis history, source digests, and non-execution guarantees.
 - [x] Keep API credentials in page memory only; do not persist tokens in browser storage or expose provider credentials to the UI.
 - [ ] Add streaming assistant responses with cancellation and bounded context, preserving tenant isolation and server-side usage accounting.
 - [ ] Implement a governed engineering workspace with inspect → plan → diff → validate → human approval → apply; never execute model-generated code directly in the running service.

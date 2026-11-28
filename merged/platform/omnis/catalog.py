@@ -19,6 +19,7 @@ FEATURES = {
     "apps/web/omnigpt-web": ["POST /v1/assistant (governed Claude chat)"],
     "apps/web/neural-sovereign": ["POST /v1/assistant (governed Claude chat)"],
     "apps/web/titan-omega": ["served at /sites/titan-omega", "local-first browser workspace; no account sync or remote code execution"],
+    "apps/web/omnis-command": ["served at /sites/omnis-command", "responsive operator UI for live catalog, tenant engineering proposals, governance, and evidence inspection"],
 }
 
 

@@ -32,4 +32,5 @@ STATIC_SITES = {
     "jacobsbay": SOURCES / "apps/sites/jacobsbay-site",
     "sat-portal": SOURCES / "apps/web/hybrid-sat-solver-portal",
     "titan-omega": REPOSITORY_ROOT / "apps/web/titan-omega",
+    "omnis-command": REPOSITORY_ROOT / "apps/web/omnis-command",
 }

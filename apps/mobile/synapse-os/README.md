@@ -35,11 +35,15 @@ The app rejects plain HTTP and does not bundle credentials. The credential is en
 
 ## Network and trust boundaries
 
+- The mobile HTTP client refuses redirects (including HTTPS downgrade redirects) so tenant bearer credentials cannot be replayed to a redirect target.
+- A failed replacement login clears the previously stored encrypted credential and tenant-specific in-memory view state.
 - Never expose the Ollama API directly to the public internet.
 - Never enter `OMNIS_API_TOKEN` (the legacy shared service token) into the mobile app.
 - Use a tenant-scoped credential issued by an OMNIS tenant administrator.
 - Use a valid TLS certificate and keep the backend on a private network or behind a properly configured HTTPS reverse proxy.
 - Source acquisition remains subject to the server's exact-host allowlist and signing-key configuration.
+- Never commit Android signing keystores, exported keystore encodings, passwords, or signing credentials. Keep release signing material outside the repository and inject it through protected CI secrets.
+- The debug build uses Android's local debug-signing configuration; it is not a production release artifact.
 
 ## CI
 

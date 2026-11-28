@@ -102,6 +102,7 @@ def assistant_rls_dsn():
         db.execute(f"GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO {TEST_ROLE}")
         db.execute(f"GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO {TEST_ROLE}")
         db.execute(f"GRANT SELECT ON omnis.tenant_usage_policy TO {TEST_ROLE}")
+        db.execute(f"GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO {TEST_ROLE}")
     return DSN
 
 
@@ -601,11 +602,17 @@ def test_engineering_job_ledger_is_tenant_scoped_and_forces_rls(assistant_rls_ds
 
     created = store.create(str(tenant_a), str(actor_a), proposal, audit)
     assert created["status"] == "proposed"
+    # Approval is gated on passed validation evidence (migration 027); no evidence exists here.
+    with pytest.raises(EngineeringJobError, match="approval requires passed validation evidence"):
+        store.decide(str(tenant_a), str(actor_a), created["job_id"],
+                     "approved", "Reviewed and accepted", audit)
     decided = store.decide(str(tenant_a), str(actor_a), created["job_id"],
-                           "approved", "Reviewed and accepted", audit)
+                           "rejected", "Reviewed and rejected", audit)
     assert decided["status"] == "rejected"
     assert decided["decided_by"] == str(actor_a)
-    with pytest.raises(EngineeringJobError, match="only proposed"):
+    # FOR UPDATE applies the decide UPDATE policy (status='proposed'), so a decided job is
+    # invisible to a second decision: blocked by RLS, reported as not found.
+    with pytest.raises(EngineeringJobError, match="not found"):
         store.decide(str(tenant_a), str(actor_a), created["job_id"],
                      "rejected", "Second decision blocked", audit)
 
@@ -694,7 +701,7 @@ def test_engineering_validation_evidence_is_append_only_and_tenant_scoped(assist
                        (tenant_id, job_id, proposal_sha256, patch_sha256, status, runner_id,
                         runner_version, actor_id, started_at, completed_at, report, report_sha256)
                        VALUES (%s, %s, %s, %s, 'passed', 'worker-test-01', 'test-runner/1',
-                               %s, now(), %s::jsonb, %s)""",
+                               %s, now(), now(), %s::jsonb, %s)""",
                     (tenant_a, job_a, proposal_digest, patch_digest, actor_a,
                      json.dumps(report), "e" * 64),
                 )
