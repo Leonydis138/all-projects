@@ -22,68 +22,7 @@ jobs:
       - name: Validate the root project catalog and runner
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
-          projects = catalog.get("projects")
-          if not isinstance(projects, list) or not projects:
-              raise SystemExit("projects.json must contain a non-empty projects array")
-          seen = set()
-          supported = {"node", "expo", "pnpm", "python", "static", "android"}
-          states = {"available", "none", "structural", "deferred"}
-          for item in projects:
-              if not isinstance(item, dict):
-                  raise SystemExit("every catalog entry must be an object")
-              path = item.get("path")
-              kind = item.get("kind")
-              directory = item.get("dir", path)
-              if not isinstance(path, str) or not path or path in seen:
-                  raise SystemExit(f"invalid or duplicate project path: {path!r}")
-              seen.add(path)
-              if kind not in supported:
-                  raise SystemExit(f"unsupported project kind for {path}: {kind!r}")
-              candidate = Path(directory)
-              if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
-                  raise SystemExit(f"project directory is missing or unsafe: {directory}")
-              validation = item.get("validation")
-              if not isinstance(validation, dict) or set(validation) != {"test", "build"}:
-                  raise SystemExit(f"{path}: validation.test and validation.build are required")
-              for operation, state in validation.items():
-                  if state not in states:
-                      raise SystemExit(f"{path}: invalid validation.{operation} state {state!r}")
-              if kind == "static" and (validation["test"] != "structural" or validation["build"] != "structural"):
-                  raise SystemExit(f"{path}: static projects must declare structural test/build validation")
-              if kind in {"node", "expo", "pnpm"} and validation["test"] == "structural":
-                  if not any(candidate.rglob("index.html")):
-                      raise SystemExit(f"{path}: structural validation requires an HTML entry point")
-              if kind in {"node", "expo", "pnpm"} and validation["build"] == "available":
-                  manifest = candidate / "package.json"
-                  if not manifest.is_file():
-                      raise SystemExit(f"{path}: build marked available but package.json is missing")
-                  scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {})
-                  if "build" not in scripts:
-                      raise SystemExit(f"{path}: build marked available but package.json has no build script")
-              if kind in {"node", "expo", "pnpm"} and validation["test"] == "available":
-                  manifest = candidate / "package.json"
-                  if not manifest.is_file():
-                      raise SystemExit(f"{path}: test marked available but package.json is missing")
-                  scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {})
-                  if not ("test" in scripts or "test:security" in scripts):
-                      raise SystemExit(f"{path}: test marked available but no supported test script exists")
-              if kind == "python" and validation["test"] == "available":
-                  test_files = list(candidate.rglob("test_*.py")) + list(candidate.rglob("*_test.py"))
-                  if not test_files:
-                      raise SystemExit(f"{path}: test marked available but no pytest files exist")
-              if kind == "android":
-                  gradle_files = list(candidate.glob("build.gradle")) + list(candidate.glob("build.gradle.kts")) + list(candidate.glob("app/build.gradle")) + list(candidate.glob("app/build.gradle.kts"))
-                  if not gradle_files:
-                      raise SystemExit(f"{path}: Android capability declared without Gradle build files")
-                  if validation["test"] == "available" and not (candidate / "app/src/test").is_dir():
-                      raise SystemExit(f"{path}: Android tests marked available but app/src/test is missing")
-          print(f"Validated {len(projects)} catalog entries and explicit test/build states.")
-          PY
+          python scripts/validate_catalog.py
       - id: matrix
         name: Build supported project test matrix
         run: |
@@ -238,42 +177,7 @@ jobs:
       - name: Run structural checks and validate Android build inputs
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import json
-          from pathlib import Path
-
-          catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
-          for item in catalog["projects"]:
-              kind = item["kind"]
-              directory = Path(item.get("dir", item["path"]))
-              if kind == "static" or (kind in {"node", "expo", "pnpm"} and item["validation"]["test"] == "structural"):
-                  if not any(directory.rglob("index.html")):
-                      raise SystemExit(f"structural HTML validation failed: {directory}")
-                  print(f"STRUCTURAL OK: {item['path']}")
-              elif kind == "android":
-                  gradle_files = list(directory.glob("build.gradle")) + list(directory.glob("build.gradle.kts")) + list(directory.glob("app/build.gradle")) + list(directory.glob("app/build.gradle.kts"))
-                  if not gradle_files:
-                      raise SystemExit(f"Android project has no Gradle build file: {directory}")
-                  wrapper = directory / "gradlew"
-                  if wrapper.is_file():
-                      print(f"ANDROID BUILD AVAILABLE: {item['path']}")
-                  elif item["validation"]["build"] == "available":
-                      print(f"ANDROID BUILD DELEGATED TO CIRCLECI: {item['path']}")
-                  else:
-                      print(f"ANDROID BUILD DEFERRED: {item['path']} (no checked-in Gradle wrapper)")
-          PY
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          import subprocess
-
-          catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
-          for item in catalog["projects"]:
-              if item["kind"] == "python" and item["validation"]["build"] == "structural":
-                  directory = item.get("dir", item["path"])
-                  subprocess.run(["python", "-m", "compileall", "-q", directory], check=True)
-                  print(f"PYTHON STRUCTURAL OK: {item['path']}")
-          PY
+          python scripts/ci_static_checks.py
           while IFS=$'\t' read -r path kind dir; do
             if [[ "$kind" == android && -x "$dir/gradlew" ]]; then
               (cd "$dir" && ./gradlew test)
