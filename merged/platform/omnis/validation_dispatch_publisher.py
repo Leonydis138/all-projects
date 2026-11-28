@@ -167,7 +167,7 @@ class ValidationDispatchPublisher:
             except Exception as abandon_exc:
                 raise ValidationDispatchPublishError(
                     "broker outcome is unknown and dispatch abandonment could not be persisted; "
-                    "do not retry this attempt",
+                    "do not retry this attempt; operator reconciliation required",
                     attempt_id=attempt_id,
                     outcome_uncertain=True,
                 ) from abandon_exc

@@ -683,16 +683,18 @@ def test_tenant_admin_store_rejects_owner_grants_from_non_owners():
         ("owner", {"identity:read", "tenant:manage", "members:manage", "credentials:manage",
                    "evidence:read", "evidence:write", "audit:read", "decision_rules:read",
                    "governance:execute", "decision_rules:manage", "assistant:use",
-                   "usage:read"}),
+                   "usage:read", "engineering:read", "engineering:propose", "engineering:approve"}),
         ("admin", {"identity:read", "members:manage", "credentials:manage", "evidence:read",
                    "evidence:write", "audit:read", "decision_rules:read", "governance:execute",
-                   "decision_rules:manage", "assistant:use", "usage:read"}),
+                   "decision_rules:manage", "assistant:use", "usage:read", "engineering:read",
+                   "engineering:propose", "engineering:approve"}),
         ("operator", {"identity:read", "evidence:read", "evidence:write", "governance:execute",
-                      "decision_rules:read", "assistant:use", "usage:read"}),
+                      "decision_rules:read", "assistant:use", "usage:read", "engineering:read",
+                      "engineering:propose"}),
         ("analyst", {"identity:read", "evidence:read", "audit:read", "governance:execute",
-                     "decision_rules:read", "assistant:use", "usage:read"}),
+                     "decision_rules:read", "assistant:use", "usage:read", "engineering:read"}),
         ("reader", {"identity:read", "evidence:read", "decision_rules:read", "assistant:use",
-                    "usage:read"}),
+                    "usage:read", "engineering:read"}),
     ],
 )
 def test_role_permission_matrix_is_explicit_and_least_privilege(role, expected):
@@ -704,6 +706,9 @@ def test_role_permission_matrix_is_explicit_and_least_privilege(role, expected):
     assert principal.permissions == expected
     assert principal.allows("identity:read")
     assert principal.allows("tenant:manage") is (role == "owner")
+    # Only owners and admins may approve engineering jobs; propose is operator and up.
+    assert principal.allows("engineering:approve") is (role in {"owner", "admin"})
+    assert principal.allows("engineering:propose") is (role in {"owner", "admin", "operator"})
     if role not in {"owner", "admin"}:
         assert not principal.allows("members:manage")
         assert not principal.allows("credentials:manage")

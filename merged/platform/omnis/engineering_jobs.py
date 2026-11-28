@@ -74,7 +74,8 @@ class EngineeringJobStore:
             raise EngineeringJobError("title must contain 1-160 characters")
         if not isinstance(objective, str) or not 1 <= len(objective.strip()) <= 4000:
             raise EngineeringJobError("objective must contain 1-4000 characters")
-        if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
+        if not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository) \
+                or any(segment in {".", ".."} for segment in repository.split("/")):
             raise EngineeringJobError("repository must use owner/name format")
         if not EngineeringJobStore._valid_git_ref(base_ref):
             raise EngineeringJobError("base_ref is invalid")

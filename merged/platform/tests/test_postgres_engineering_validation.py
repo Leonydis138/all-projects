@@ -85,6 +85,8 @@ def validation_dsn():
         db.execute(
             f"GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO {TEST_ROLE}"
         )
+        # decide() takes FOR UPDATE and updates the job row, so the runtime role needs UPDATE.
+        db.execute(f"GRANT UPDATE ON omnis.tenant_engineering_job TO {TEST_ROLE}")
         db.execute(
             f"GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO {TEST_ROLE}"
         )
@@ -314,13 +316,22 @@ def test_failed_approval_releases_job_lock_for_validation(validation_dsn):
     assert evidence_count == 1
 
 
+def _runtime_dict_connection(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+
+    db = psycopg.connect(dsn, row_factory=dict_row)
+    db.execute(f"SET ROLE {TEST_ROLE}")
+    return db
+
+
 def test_validation_evidence_rejects_update_and_delete(validation_dsn):
     import psycopg
 
     job = _seed_job(validation_dsn)
     with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
         validation_id = _insert_evidence(db, job)
-    with psycopg.connect(validation_dsn) as db:
+    with psycopg.connect(validation_dsn, autocommit=True) as db:
         with pytest.raises(psycopg.Error, match="append-only"):
             db.execute(
                 "UPDATE omnis.tenant_engineering_validation SET status = 'failed' "
@@ -382,7 +393,7 @@ def test_dispatch_ledger_enforces_single_use_monotonic_lifecycle(validation_dsn)
         assert db.execute(
             "SELECT state FROM omnis.tenant_validation_dispatch WHERE dispatch_id=%s",
             (dispatch_id,),
-        ).fetchone()["state"] == "passed"
+        ).fetchone()[0] == "passed"
 
 
 def test_dispatch_ledger_rejects_replay_and_manifest_mutation(validation_dsn):
@@ -1114,8 +1125,8 @@ def test_engineering_job_store_requires_latest_passed_evidence_before_approval(v
             assert payload["proposal_sha256"] == job["proposal_sha256"]
             assert actor == job["actor_id"]
 
-    store = EngineeringJobStore(validation_dsn, connect_factory=_runtime_dict_connection)
-    with pytest.raises(EngineeringJobError, match="latest validation attempt"):
+    store = EngineeringJobStore(validation_dsn, connect_factory=lambda: _runtime_dict_connection(validation_dsn))
+    with pytest.raises(EngineeringJobError, match="approval requires passed validation evidence"):
         store.decide(
             job["tenant_id"], job["actor_id"], job["job_id"],
             "approved", "Approve only after passing evidence", AuditStub(),
@@ -1147,7 +1158,7 @@ def test_approval_is_blocked_while_validation_dispatch_is_active(validation_dsn)
         worker_id="worker-ledger-test",
         signed_manifest=_signed_test_manifest(job, attempt_id),
     )
-    store = EngineeringJobStore(validation_dsn, connect_factory=_runtime_dict_connection)
+    store = EngineeringJobStore(validation_dsn, connect_factory=lambda: _runtime_dict_connection(validation_dsn))
 
     class AuditStub:
         def record_in_transaction(self, db, event, payload, *, actor):

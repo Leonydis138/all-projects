@@ -105,7 +105,7 @@ def test_sites_served():
     console = c.get("/")
     assert console.status_code == 200
     assert "evidence ledger" in console.text.lower()
-    assert "controlled internet source acquisition" in console.text.lower()
+    assert "acquire a real https source" in console.text.lower()
     assert "/v1/source/fetch" in console.text
 
 

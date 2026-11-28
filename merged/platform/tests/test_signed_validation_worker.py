@@ -118,7 +118,7 @@ def test_scheduler_consumes_durable_nonce_before_worker_dispatch():
     verified = verify_manifest(
         manifest,
         {scheduler_id: scheduler_public},
-        expected_audience={worker_key_id: "worker-vm-01"},
+        expected_audience="worker-vm-01",
         allowed_profiles=worker.allowed_profiles,
         consume_nonce=lambda nonce, expiry: consumed.append((nonce, expiry)) or True,
     )

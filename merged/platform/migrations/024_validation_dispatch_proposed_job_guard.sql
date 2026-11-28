@@ -1,6 +1,9 @@
 -- Prevent dispatch creation for decided jobs or manifests bound to other work.
+-- FOR SHARE on the parent job requires UPDATE privilege, which the dispatch
+-- writer does not hold. SECURITY DEFINER takes the lock; the tenant RLS read
+-- policy still applies (FORCE RLS) and reads the session GUCs.
 CREATE OR REPLACE FUNCTION omnis.enforce_tenant_validation_dispatch_insert()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, omnis AS $$
 DECLARE
   parent_status TEXT;
   parent_proposal_sha256 CHAR(64);

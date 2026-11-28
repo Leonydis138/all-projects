@@ -2,9 +2,14 @@
 -- FOR SHARE conflicts with the UPDATE lock used when a reviewer approves/rejects
 -- the parent job. The trigger therefore observes a stable proposed row through
 -- the evidence insert transaction's commit.
+-- FOR SHARE requires UPDATE privilege on the parent, which evidence writers must
+-- not hold. SECURITY DEFINER lets the trigger take that lock on their behalf;
+-- the tenant RLS read policy still applies (FORCE RLS) and reads session GUCs.
 CREATE OR REPLACE FUNCTION omnis.enforce_tenant_engineering_validation_insert()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, omnis
 AS $$
 DECLARE
     parent_digest CHAR(64);
