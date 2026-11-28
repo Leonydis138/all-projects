@@ -35,7 +35,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 **Objective:** turn the catalog into a reliable map of the maintained monorepo rather than a list of copied directories.
 
 - [ ] Assign each catalog entry an owner, lifecycle state, and supported commands.
-- [ ] Identify duplicate originals under `merged/sources` versus maintained root paths; document the canonical location for each project.
+- [x] Identify duplicate originals under `merged/sources` versus maintained root paths; document the canonical location for each project (see `docs/CANONICAL-LOCATIONS.md`; root is canonical, removal of duplicates is still open).
 - [ ] Remove stale generated artifacts, copied dependency trees, and accidental build outputs after owner review.
 - [ ] Standardize environment examples, secret handling, contribution instructions, and license metadata.
 - [x] Add repository-wide checks for oversized files, committed databases, secrets, and generated artifacts (ratchet in `scripts/check_repo_hygiene.py`; existing findings are allowlisted in `scripts/hygiene-allowlist.txt` pending owner review, and removing them is still open).
