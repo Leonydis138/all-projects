@@ -8,7 +8,13 @@ let conversationId = null;
  * environment variables, localStorage, sessionStorage, URLs, or logs.
  */
 export const configureOmnis = ({ baseUrl, tenantId, credential }) => {
-  const normalizedBaseUrl = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const suppliedBaseUrl = String(baseUrl || '').trim();
+  let parsedBaseUrl;
+  try { parsedBaseUrl = new URL(suppliedBaseUrl); } catch { throw new Error('Enter a valid OMNIS API URL.'); }
+  if (parsedBaseUrl.protocol !== 'https:' || parsedBaseUrl.username || parsedBaseUrl.password || parsedBaseUrl.search || parsedBaseUrl.hash) {
+    throw new Error('Use an HTTPS API URL without embedded credentials, query parameters, or fragments.');
+  }
+  const normalizedBaseUrl = parsedBaseUrl.href.replace(/\\/+$/, '');
   const normalizedTenantId = String(tenantId || '').trim();
   const normalizedCredential = String(credential || '').trim();
 
