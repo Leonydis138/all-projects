@@ -25,7 +25,7 @@
     "helmet": "^8.0.0",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",
-    "puppeteer": "^24.16.0",
+    "puppeteer": "^25.19.0",
     "unzipper": "^0.12.5"
   },
   "devDependencies": {

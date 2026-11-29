@@ -2,7 +2,7 @@ import { access } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import puppeteer from "puppeteer";
 
-const executablePath = puppeteer.executablePath();
+const executablePath = await puppeteer.executablePath();
 
 try {
   await access(executablePath);
