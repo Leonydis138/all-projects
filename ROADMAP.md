@@ -12,7 +12,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Cover Node, Expo, pnpm, Python, static-site, and Android catalog entries with the appropriate validation path.
 - [ ] Add deterministic lockfiles and pinned toolchains to projects that currently rely on floating dependency resolution.
 - [x] Add per-project test/build capability metadata so CI can distinguish executable tests, structural checks, absent suites, and deferred validation.
-- [ ] Establish a scheduled full validation run and retain machine-readable test artifacts.
+- [x] Establish a weekly scheduled full validation run and retain machine-readable Turbo task-graph and OMNIS platform JUnit test artifacts.
 
 **Exit criteria:** a deliberately failing project command fails the workflow; catalog drift fails before matrix execution; skipped checks are labelled and never reported as passed tests.
 
@@ -46,7 +46,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Objective:** make changes traceable and releases repeatable.
 
-- [ ] Adopt pull-request templates with scope, risk, migration, test evidence, and rollback sections.
+- [x] Adopt pull-request templates with scope, risk, migration, test evidence, and rollback sections.
 - [ ] Define versioning and release notes for OMNIS and independently deployable applications.
 - [ ] Add dependency update automation with lockfile review and CI gates.
 - [ ] Document incident response, security reporting, and release rollback ownership.
