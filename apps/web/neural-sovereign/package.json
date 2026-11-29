@@ -42,5 +42,9 @@
     "tsx": "^4.23.15",
     "typescript": "~7.0.2",
     "vite": "^6.2.3"
+  },
+  "overrides": {
+    "undici": "7.30.2",
+    "@grpc/grpc-js": "1.14.7"
   }
 }
