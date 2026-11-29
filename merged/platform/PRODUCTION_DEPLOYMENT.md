@@ -33,10 +33,10 @@ Use a secret manager to inject values where available. Do not commit `.env.produ
 ## Start
 
 ```bash
-docker compose -f docker-compose.production.yml config
-docker compose -f docker-compose.production.yml up -d --build
-docker compose -f docker-compose.production.yml ps
-docker compose -f docker-compose.production.yml logs --tail=100 omnis caddy ollama
+docker compose --env-file .env.production -f docker-compose.production.yml config
+docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
+docker compose --env-file .env.production -f docker-compose.production.yml ps
+docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy ollama
 ```
 
 The one-shot model-init service pulls `qwen2.5:3b` (or `OMNIS_OLLAMA_MODEL`) before the API starts. Ollama is not published to the host or internet. Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
@@ -62,9 +62,9 @@ Set `OMNIS_TENANT_ID` in the shell to the tenant UUID before the identity check.
 
 ## Operations
 
-- Update: `docker compose -f docker-compose.production.yml pull && docker compose -f docker-compose.production.yml up -d --build`.
-- Logs: `docker compose -f docker-compose.production.yml logs -f omnis`.
-- Restart: `docker compose -f docker-compose.production.yml restart omnis`.
+- Update: `docker compose --env-file .env.production -f docker-compose.production.yml pull && docker compose --env-file .env.production -f docker-compose.production.yml up -d --build`.
+- Logs: `docker compose --env-file .env.production -f docker-compose.production.yml logs -f omnis`.
+- Restart: `docker compose --env-file .env.production -f docker-compose.production.yml restart omnis`.
 - Back up the Neon database using Neon-supported backup/PITR procedures; back up the Docker named volumes for Ollama models and Caddy state as appropriate.
 - `docker compose down` stops services but preserves volumes. Do not use `down -v` unless intentionally deleting persistent data.
 - Keep the host patched, restrict SSH, enable a firewall, and monitor disk, memory, database availability, and TLS renewal.
