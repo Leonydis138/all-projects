@@ -46,6 +46,37 @@ from .validation_worker_runtime import build_worker_claim_router_from_env, build
 
 sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
+
+# Browser access is opt-in and origin-scoped. Bearer credentials are sent in
+# Authorization headers; cookie credentials are deliberately not supported.
+from fastapi.middleware.cors import CORSMiddleware
+
+def _configured_cors_origins(value: str | None) -> list[str]:
+    """Parse exact browser origins; reject wildcard and malformed origin entries."""
+    origins = []
+    for item in (value or "").split(","):
+        origin = item.strip().rstrip("/")
+        if not origin:
+            continue
+        if origin == "*" or not origin.startswith(("https://", "http://")):
+            raise ValueError("OMNIS_CORS_ORIGINS must contain exact HTTP(S) origins, not wildcards")
+        from urllib.parse import urlsplit
+        parsed = urlsplit(origin)
+        if not parsed.netloc or parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
+            raise ValueError("OMNIS_CORS_ORIGINS entries must be bare origins without paths or credentials")
+        origins.append(origin)
+    return list(dict.fromkeys(origins))
+
+
+_cors_origins = _configured_cors_origins(os.environ.get("OMNIS_CORS_ORIGINS"))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-OMNIS-Tenant"],
+    max_age=600,
+)
 engine = default_engine()
 aeon = AEON()
 audit = (PostgresAuditLog(config.DATABASE_URL, actor=os.environ.get("OMNIS_AUDIT_ACTOR", "omnis-api"))

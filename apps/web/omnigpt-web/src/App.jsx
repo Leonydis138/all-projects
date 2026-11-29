@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { askOmniGPT, configureOmnis, disconnectOmnis } from './services/api';
+import { askOmniGPT, configureOmnis, disconnectOmnis, verifyOmnisIdentity } from './services/api';
 
 export default function App() {
   const [baseUrl, setBaseUrl] = useState(import.meta.env.VITE_OMNIS_API_BASE_URL || '');
@@ -10,14 +10,22 @@ export default function App() {
   const [response, setResponse] = useState('Connect to your OMNIS tenant to begin.');
   const [loading, setLoading] = useState(false);
 
-  const connect = () => {
+  const connect = async () => {
+    if (loading) return;
+    setLoading(true);
     try {
       configureOmnis({ baseUrl, tenantId, credential });
+      const identity = await verifyOmnisIdentity();
       setConnected(true);
       setCredential('');
-      setResponse('Connected. Your tenant credential is held in memory for this page session only.');
+      setResponse(`Verified tenant session for ${identity.display_name || identity.email || 'your OMNIS account'}.`);
     } catch (error) {
+      disconnectOmnis();
+      setConnected(false);
+      setCredential('');
       setResponse(error.message);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -62,7 +70,7 @@ export default function App() {
           {connected ? (
             <button className="rounded bg-gray-600 px-4 py-2" onClick={disconnect}>Disconnect</button>
           ) : (
-            <button className="rounded bg-blue-600 px-4 py-2 disabled:opacity-50" onClick={connect} disabled={!baseUrl || !tenantId || !credential}>Connect</button>
+            <button className="rounded bg-blue-600 px-4 py-2 disabled:opacity-50" onClick={connect} disabled={loading || !baseUrl || !tenantId || !credential}>{loading ? 'Verifying...' : 'Connect'}</button>
           )}
         </div>
         <form onSubmit={handleSubmit} className="space-y-3">

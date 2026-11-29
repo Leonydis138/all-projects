@@ -33,6 +33,25 @@ export const configureOmnis = ({ baseUrl, tenantId, credential }) => {
   conversationId = null;
 };
 
+export const verifyOmnisIdentity = async () => {
+  const api = client();
+  try {
+    const response = await api.get('/v1/identity/me');
+    const identity = response.data;
+    if (!identity?.tenant_id || identity.tenant_id.toLowerCase() !== connection.tenantId.toLowerCase()) {
+      disconnectOmnis();
+      throw new Error('The authenticated identity does not belong to the selected tenant.');
+    }
+    return identity;
+  } catch (error) {
+    if (error?.response?.status === 401 || error?.response?.status === 403) {
+      disconnectOmnis();
+      throw new Error('OMNIS rejected this tenant credential. Check the credential and tenant UUID.');
+    }
+    throw new Error(error?.response?.data?.detail || error?.message || 'Could not verify the OMNIS tenant session.');
+  }
+};
+
 export const disconnectOmnis = () => {
   connection = null;
   conversationId = null;
