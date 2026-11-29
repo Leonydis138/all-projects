@@ -31,7 +31,6 @@ Apply migrations in numeric order using a database-owner or migration role befor
 27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.
 28. `028_tenant_code_analysis.sql` adds append-only, tenant-scoped CodeEvolve analysis records containing deterministic findings and a source digest, but never the submitted source text.
 29. `029_tenant_api_key_auth_lookup.sql` adds the scoped SECURITY DEFINER credential lookup required by the non-owner runtime role under forced RLS.
-29. `029_tenant_api_key_auth_lookup.sql` adds a tightly scoped SECURITY DEFINER credential lookup so the non-owner API role can authenticate under forced RLS without direct credential-table UPDATE or RLS bypass.
 
 Example:
 
@@ -64,8 +63,6 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_au
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
-psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
-psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 ```
 
@@ -110,7 +107,6 @@ GRANT SELECT ON omnis.tenant_usage_policy TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_usage_event TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO omnis_app;
-GRANT SELECT ON omnis.tenant_engineering_validation TO omnis_app;
 GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_app;
 ```
 
@@ -414,6 +410,7 @@ existing application-role provisioning step:
 
 ```sql
 GRANT SELECT, INSERT ON omnis.tenant_code_analysis TO omnis_app;
+GRANT EXECUTE ON FUNCTION omnis.authenticate_api_credential(TEXT, UUID, TEXT) TO omnis_app;
 ```
 
 The CodeEvolve bridge is available at `POST /v1/tenant/code-analysis`
