@@ -59,7 +59,7 @@ export const askOmniGPT = async (prompt) => {
       const created = await api.post('/v1/tenant/assistant/conversations', {
         title: message.slice(0, 80),
       });
-      conversationId = created.data?.conversation?.id || created.data?.id;
+      conversationId = created.data?.conversation?.conversation_id;
       if (!conversationId) {
         throw new Error('OMNIS did not return a conversation ID.');
       }
@@ -71,11 +71,7 @@ export const askOmniGPT = async (prompt) => {
     );
 
     const data = response.data;
-    const answer =
-      data?.assistant_message?.content ??
-      data?.message?.content ??
-      data?.response ??
-      data?.content;
+    const answer = data?.reply;
 
     if (typeof answer !== 'string' || !answer.trim()) {
       throw new Error('OMNIS returned an unexpected assistant response.');
