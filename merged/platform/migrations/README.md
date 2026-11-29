@@ -62,13 +62,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_au
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-eight migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-nine migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -86,7 +87,7 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-028, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-029, grant the non-owner runtime role only the operations required by the application:
 
 ```sql
 GRANT SELECT ON omnis.tenant TO omnis_app;
@@ -404,7 +405,7 @@ on this table and active tenant membership; no UPDATE, DELETE, TRUNCATE,
 ownership, BYPASSRLS, or schema CREATE privileges are required. The table uses
 forced RLS and a database trigger rejects updates and deletes.
 
-Apply migration 028 after 027. Add the following least-privilege grant to the
+Apply migration 028 after 027, then apply migration 029. Add the following least-privilege grant to the
 existing application-role provisioning step:
 
 ```sql
@@ -417,3 +418,22 @@ existing `engineering:propose` and `governance:execute`
 permissions; listing requires `engineering:read`. Analysis is
 non-executing and suggestion-only: it does not rewrite source, calculate
 unsupported quality scores, or substitute mock results when a model is absent.
+
+
+### Migration 029 — RLS-safe API credential authentication
+
+Migration `029_tenant_api_key_auth_lookup.sql` adds the narrowly scoped
+`omnis.authenticate_api_credential(text, uuid, text)` SECURITY DEFINER lookup.
+It is owned by the migration owner (which must have BYPASSRLS), uses a fixed
+`search_path`, sets `row_security=off` so policy conflicts fail closed,
+returns only the authenticated identity projection, and revokes execution from
+PUBLIC. Grant EXECUTE to the non-owner API role:
+
+```sql
+GRANT EXECUTE ON FUNCTION omnis.authenticate_api_credential(TEXT, UUID, TEXT) TO omnis_app;
+```
+
+Do not grant `BYPASSRLS`, table ownership, or broad credential-table UPDATE
+to the API role. The migration owner and runtime role must remain separate.
+The credential lookup checks the token digest, selected tenant, token prefix,
+expiry, revocation, and active principal/membership/tenant state.
