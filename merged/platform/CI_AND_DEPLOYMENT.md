@@ -108,3 +108,20 @@ digest-bound action.
 ## Tenant API-key authentication under forced RLS
 
 Migration 029 adds a narrowly scoped `SECURITY DEFINER` lookup for tenant API-key authentication. The `api_credential` and `tenant_membership` tables enforce `FORCE ROW LEVEL SECURITY`, but the principal identifier is not known until after the credential digest is checked. The lookup therefore runs under the migration owner, which must have `BYPASSRLS`, uses a fixed `search_path`, disables row security fail-closed, returns only the authenticated identity projection, and is not executable by `PUBLIC`. Grant execute only to the configured API runtime role (the migration grants it to `omnis_app` when that role exists). Never run the API using the migration owner or a role with `BYPASSRLS`.
+
+
+## Issuing the initial owner API credential
+
+For a tenant that has already been provisioned without a bearer credential, use the one-time issuer from the platform directory:
+
+```bash
+export OMNIS_PROVISIONING_DATABASE_URL='postgresql://...'
+export OMNIS_API_KEY_PEPPER='...'
+python -m omnis.issue_owner_credential \
+  --tenant-id '<tenant-uuid>' \
+  --email '<active-owner-email>' \
+  --label 'initial-owner' \
+  --expires-in-days 90
+```
+
+Run this only in a trusted deployment shell with secrets supplied by the secret manager. The provisioning DSN must use the database-owner/provisioning role and must never be set as `OMNIS_DATABASE_URL` for the running API. The command validates the active owner membership, writes the HMAC digest (not the plaintext token), records a tenant audit event, and prints the bearer token once after commit. Store that output in the approved secret manager immediately; do not paste it into chat, commit it, or put it in a browser `VITE_*` variable. The ordinary API process must use the non-BYPASSRLS `omnis_app` role.
