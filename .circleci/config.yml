@@ -16,6 +16,9 @@ jobs:
             test "$(npm run --silent turbo:version)" = "2.11.13"
             npx --no-install turbo run build:ci test lint typecheck --dry=json > /tmp/turbo-dry-run.json
             node -e "const r=require('/tmp/turbo-dry-run.json'); if (!r.tasks || r.tasks.length === 0) process.exit(1); console.log('Validated Turbo task graph:', r.tasks.length, 'tasks')"
+      - store_artifacts:
+          path: /tmp/turbo-dry-run.json
+          destination: turbo-task-graph.json
 
   vantage-ars-migration-integration:
     docker:
@@ -221,7 +224,11 @@ jobs:
             python -m pip check
       - run:
           name: Run OMNIS platform and PostgreSQL contract tests
-          command: python -m pytest -vv --tb=short merged/platform/tests
+          command: |
+            mkdir -p /tmp/test-results
+            python -m pytest -vv --tb=short --junitxml=/tmp/test-results/omnis-platform.xml merged/platform/tests
+      - store_test_results:
+          path: /tmp/test-results
 
   android-app:
     docker:
@@ -247,6 +254,22 @@ jobs:
 
 workflows:
   omnIs-platform:
+    jobs:
+      - turborepo-toolchain
+      - postgres-migrations
+      - vantage-ars-migration-integration
+      - catalog-validation
+      - omnis-command-security
+      - platform-tests
+      - android-app
+
+  nightly-full-validation:
+    triggers:
+      - schedule:
+          cron: "0 2 * * 1"
+          filters:
+            branches:
+              only: main
     jobs:
       - turborepo-toolchain
       - postgres-migrations
