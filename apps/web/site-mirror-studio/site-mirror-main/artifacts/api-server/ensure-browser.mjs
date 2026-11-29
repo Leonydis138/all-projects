@@ -13,7 +13,7 @@ console.log("");
 var chromePath = "";
 
 try {
-  chromePath = puppeteer.executablePath();
+  chromePath = await puppeteer.executablePath();
 } catch (error) {
   console.error("Unable to determine Puppeteer Chrome path.");
   console.error(String(error));
@@ -77,7 +77,7 @@ console.log("Checking Chrome installation...");
 console.log("");
 
 try {
-  chromePath = puppeteer.executablePath();
+  chromePath = await puppeteer.executablePath();
 } catch (error) {
   console.error("Unable to determine Chrome path after installation.");
   console.error(String(error));

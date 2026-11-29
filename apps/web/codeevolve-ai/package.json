@@ -102,5 +102,14 @@
   },
   "optionalDependencies": {
     "bufferutil": "^4.0.8"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "0.25.12"
+    },
+    "sucrase": {
+      "glob": "^14.0.2"
+    },
+    "postcss-selector-parser": "^6.1.6"
   }
 }
