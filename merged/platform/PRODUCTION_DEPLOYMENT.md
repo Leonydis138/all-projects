@@ -58,6 +58,22 @@ docker compose --env-file .env.production -f docker-compose.production.yml logs 
 
 The one-shot model-init service pulls `qwen2.5:3b` (or `OMNIS_OLLAMA_MODEL`) before the API starts. Ollama is not published to the host or internet. Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
 
+## Browser client CORS
+
+If the web client is hosted on a different origin from the API, set
+`OMNIS_CORS_ORIGINS` in `.env.production` to a comma-separated list of exact
+origins, including scheme and port where applicable, for example:
+
+```env
+OMNIS_CORS_ORIGINS=https://chat.example.com
+```
+
+Do not use a wildcard. The API permits only the required methods and headers,
+and does not enable cookie credentials. An origin is not an authentication
+mechanism: every tenant API request still requires a valid tenant bearer
+credential and matching `X-OMNIS-Tenant` header. Restart the API after changing
+the allowlist.
+
 ## Verify
 
 ```bash
