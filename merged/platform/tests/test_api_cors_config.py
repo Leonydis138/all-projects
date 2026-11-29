@@ -71,7 +71,7 @@ def test_cors_middleware_allows_configured_preflight_headers():
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://chat.example.com"
     assert "POST" in response.headers["access-control-allow-methods"]
-    assert response.headers["access-control-allow-credentials"] == "false"
+    assert "access-control-allow-credentials" not in response.headers
 
 
 def test_cors_middleware_does_not_reflect_unconfigured_origins():
