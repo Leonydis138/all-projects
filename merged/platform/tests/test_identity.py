@@ -85,6 +85,7 @@ def test_database_authentication_requires_matching_active_membership():
             return False
 
         def execute(self, query, params):
+            self.query = " ".join(query.split())
             self.params = params
 
         def fetchone(self):
@@ -111,7 +112,8 @@ def test_database_authentication_requires_matching_active_membership():
     assert result.principal_id == principal
     assert result.tenant_id == tenant
     assert result.role == "operator"
-    assert connection.cur.params == (digest_api_key(TOKEN, PEPPER), tenant, tenant, TOKEN[:32])
+    assert connection.cur.params == (digest_api_key(TOKEN, PEPPER), tenant, TOKEN[:32])
+    assert "omnis.authenticate_api_credential" in connection.cur.query
 
 
 def test_database_authentication_rejects_missing_membership():
