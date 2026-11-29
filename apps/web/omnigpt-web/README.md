@@ -1,95 +1,45 @@
-OmniGPT-Web
-OmniGPT-Web is a versatile AI-powered assistant that can function across multiple roles, such as a personal assistant, coach, advisor, customer support agent, therapist, mentor, and much more. It leverages the power of OpenAI's models to provide users with real-time interaction across various domains.
+# OmniGPT Web
 
-This web app is powered by **React** and **Vite**, providing a fast, responsive, and modern user interface.
+OmniGPT Web is a React/Vite client for the OMNIS tenant assistant API.
 
-Live Demo
+## Runtime architecture
 
-Check out the live demo of the app:
-[OmniGPT Web](https://omnigpt-web-y8qd.vercel.app/)
+The browser communicates only with the OMNIS API. It must not call OpenAI or another model provider directly, and no provider API key belongs in a `VITE_*` variable. OMNIS authenticates the tenant credential, loads tenant-scoped conversation history from PostgreSQL, and forwards the message to the operator-configured inference provider.
 
-
-Features
-
-* **Versatile AI Assistant**: OmniGPT can function as a radio host, news presenter, telemarketer, GPS navigator, financial advisor, mentor, teacher, and much more.
-* **Real-time Interaction**: Get quick and responsive answers across a variety of topics.
-* **Tailored Assistance**: Each interaction adapts based on user input, helping to find solutions to a wide array of queries.
-* **User-friendly UI**: Clean and simple user interface built with React, TailwindCSS, and Vite for optimal performance.
-* **Deployable**: Easily deploy your version with Vercel, or run locally for development.
-
-
-Tech Stack
-
-* **React**: A JavaScript library for building user interfaces.
-* **Vite**: A fast build tool for modern web development.
-* **TailwindCSS**: A utility-first CSS framework for creating custom designs.
-* **OpenAI API**: Backend AI model to provide the main intelligence behind OmniGPT.
-
-
-Installation
-
-To get started with the project, clone the repository:
-
-```bash
-git clone https://github.com/Leonydis138/omnigpt-web.git
-cd omnigpt-web
-```
-
-Dependencies
-
-Install the required dependencies using **npm**:
+## Setup
 
 ```bash
 npm install
-```
-
-Development
-
-To start the local development server:
-
-```bash
 npm run dev
 ```
 
-This will launch the app at `http://localhost:3000`.
+Optionally set the public API origin in a local, untracked `.env.local`:
 
-Build
+```env
+VITE_OMNIS_API_BASE_URL=https://your-api.example.com
+```
 
-To build the app for production:
+The URL is public configuration, not a secret. The application requires HTTPS.
+
+## Connect a tenant
+
+In the app, enter:
+- The HTTPS OMNIS API base URL.
+- The tenant UUID supplied during tenant provisioning.
+- A tenant-bound `omnis_live_...` credential issued for an active tenant member with `assistant:use`.
+
+The credential is held in JavaScript module memory only. It is not written to localStorage, sessionStorage, cookies, URLs, or logs, and is cleared on disconnect or page reload. Use a separate credential for each user and revoke credentials that are lost or exposed. Never put a provisioning DSN, owner database credential, or model-provider key in the browser.
+
+The client uses:
+- `POST /v1/tenant/assistant/conversations`
+- `POST /v1/tenant/assistant/conversations/{conversation_id}/messages`
+
+Both requests include `Authorization: Bearer <tenant credential>` and `X-OMNIS-Tenant: <tenant UUID>`. Configure a narrow CORS allowlist for the deployed web origin at the API layer.
+
+## Build
 
 ```bash
 npm run build
 ```
 
-This will create a `dist/` folder with the optimized production files.
-
-
-Deployment
-
-This project is easily deployable on [Vercel](https://vercel.com/) or any other hosting platform that supports **Node.js** apps.
-
-For deployment to Vercel:
-
-1. Create a Vercel account if you don't have one.
-2. Link your GitHub repository.
-3. Vercel will automatically handle the build and deployment process.
-
-
-Usage
-
-* **Ask anything!** Type in your queries and get responses across different domains (finance, health, technology, etc.).
-* **Adjust to your needs**: OmniGPT is designed to handle many roles, and you can experiment by asking different kinds of questions.
-
-
-Contributing
-
-1. Fork the repository.
-2. Create your feature branch (`git checkout -b feature-name`).
-3. Commit your changes (`git commit -am 'Add new feature'`).
-4. Push to your branch (`git push origin feature-name`).
-5. Create a new Pull Request.
-
-
-License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+The backend must have the tenant assistant migrations applied and Ollama (or the configured private inference provider) reachable before chat requests can succeed.

@@ -94,26 +94,10 @@ def authenticate_api_key(
     try:
         with _connect(database_url, connect_factory) as db:
             with db.cursor() as cur:
-                cur.execute("SELECT set_config('omnis.tenant_id', %s, true)", (selected_tenant,))
                 cur.execute(
-                    """SELECT t.tenant_id, p.principal_id, p.email, p.display_name,
-                              m.role, c.token_prefix
-                       FROM omnis.api_credential AS c
-                       JOIN omnis.principal AS p ON p.principal_id = c.principal_id
-                       JOIN omnis.tenant_membership AS m
-                         ON m.principal_id = p.principal_id AND m.tenant_id = c.tenant_id
-                       JOIN omnis.tenant AS t ON t.tenant_id = c.tenant_id
-                       WHERE c.token_digest = %s
-                         AND c.tenant_id = %s
-                         AND t.tenant_id = %s
-                         AND c.token_prefix = %s
-                         AND c.revoked_at IS NULL
-                         AND (c.expires_at IS NULL OR c.expires_at > now())
-                         AND p.status = 'active'
-                         AND m.status = 'active'
-                         AND t.status = 'active'
-                       LIMIT 1""",
-                    (token_digest, selected_tenant, selected_tenant, token[:32]),
+                    """SELECT tenant_id, principal_id, email, display_name, role, token_prefix
+                       FROM omnis.authenticate_api_credential(%s, %s, %s)""",
+                    (token_digest, selected_tenant, token[:32]),
                 )
                 row = cur.fetchone()
     except IdentityUnavailable:

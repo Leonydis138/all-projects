@@ -30,6 +30,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
 27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.
 28. `028_tenant_code_analysis.sql` adds append-only, tenant-scoped CodeEvolve analysis records containing deterministic findings and a source digest, but never the submitted source text.
+29. `029_tenant_api_key_auth_lookup.sql` adds the scoped SECURITY DEFINER credential lookup required by the non-owner runtime role under forced RLS.
 
 Example:
 
@@ -62,13 +63,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_au
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all twenty-seven migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all twenty-nine migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -86,101 +88,53 @@ Do not grant table ownership, UPDATE, DELETE, TRUNCATE, schema CREATE, or migrat
 
 Migration 003 leaves `event_json` nullable to permit schema rollout over databases with existing audit rows. Existing rows without canonical bodies deliberately fail closed during full audit verification; reconcile or migrate those records before enabling PostgreSQL audit mode.
 
-After migrations 006-028, grant the non-owner runtime role only the operations required by the application:
+After migrations 006-029, provision the API runtime role with the following
+least-privilege grants. This is the ordinary OMNIS API role only; it is not
+the migration owner, provisioning role, scheduler, queue consumer, or validation
+collector.
 
 ```sql
+GRANT USAGE ON SCHEMA omnis TO omnis_app;
+
+GRANT SELECT, INSERT ON omnis.evidence TO omnis_app;
+GRANT USAGE, SELECT ON SEQUENCE omnis.evidence_sequence_seq TO omnis_app;
+GRANT SELECT, INSERT ON omnis.audit_event TO omnis_app;
+GRANT USAGE, SELECT ON SEQUENCE omnis.audit_event_sequence_seq TO omnis_app;
+
 GRANT SELECT ON omnis.tenant TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_membership TO omnis_app;
 GRANT SELECT, INSERT ON omnis.api_credential TO omnis_app;
 GRANT UPDATE (revoked_at) ON omnis.api_credential TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.principal TO omnis_app;
+
 GRANT SELECT, INSERT ON omnis.tenant_evidence TO omnis_app;
 GRANT USAGE, SELECT ON SEQUENCE omnis.tenant_evidence_sequence_seq TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_audit_event TO omnis_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON omnis.tenant_decision_rule TO omnis_app;
+
 GRANT SELECT, INSERT ON omnis.tenant_assistant_conversation TO omnis_app;
 GRANT UPDATE (message_count, updated_at) ON omnis.tenant_assistant_conversation TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_assistant_message TO omnis_app;
+
 GRANT SELECT ON omnis.tenant_usage_policy TO omnis_app;
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_usage_minute TO omnis_app;
 GRANT SELECT, INSERT ON omnis.tenant_usage_event TO omnis_app;
+
 GRANT SELECT, INSERT, UPDATE ON omnis.tenant_engineering_job TO omnis_app;
-GRANT SELECT ON omnis.tenant_engineering_validation TO omnis_app;
+GRANT SELECT, INSERT ON omnis.tenant_code_analysis TO omnis_app;
+
 GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_app;
+GRANT EXECUTE ON FUNCTION omnis.authenticate_api_credential(TEXT, UUID, TEXT) TO omnis_app;
 ```
 
-Do not grant DELETE, TRUNCATE, ownership, schema CREATE, or BYPASSRLS. Migration
-008 enables and forces RLS on `tenant`, `tenant_membership`, and
-`api_credential`; migration 009 binds each credential row to its issuing tenant. Each identity/admin transaction must set the transaction-local
-`omnis.tenant_id`; authentication sets it before credential lookup. The API
-credential policy permits visibility only where its principal has a membership in
-the selected tenant. The `principal` table is a shared global identity directory
-keyed by normalized email and is intentionally not tenant-filtered at the SQL layer;
-application queries must not expose the global directory. Tenant evidence and tenant audit events also
-use forced RLS and the same transaction-local tenant context. Tenant evidence inserts
-must also match `omnis.principal_id` and an active member, principal, and tenant.
-Decision-rule inserts and updates are similarly actor-bound; deletes require an active
-member, principal, and tenant. The tenant audit table
-has no global sequence: each tenant has its own event index and predecessor chain.
-Append-only evidence, audit, assistant-message, and usage-event tables receive no
-runtime UPDATE or DELETE grant; mutable operational tables receive only the
-specific UPDATE privileges listed above. Do not broaden credential updates beyond
-`revoked_at`. The provisioning
-command sets the tenant context before creating the tenant, membership, and initial
-credential, then sets the new owner's principal context before credential issuance.
-A separate provisioning role does not need BYPASSRLS.
-
-The application uses a lightweight latest-event audit health probe. Full-chain integrity verification remains available through the audit verification operation and should be run as a deliberate integrity check rather than on every load-balancer probe. Hash chains do not prove source authenticity or actor identity, and cannot detect deletion of a final suffix without an independently retained checkpoint.
-
-
-## Initial tenant provisioning
-
-Use a separate database-owner connection for provisioning; do not give these privileges
-to the runtime role. Configure `OMNIS_PROVISIONING_DATABASE_URL` and the same
-`OMNIS_API_KEY_PEPPER` used by the runtime, then run:
-
-```sh
-cd merged/platform
-python -m omnis.provision_identity \
-  --slug example-tenant \
-  --tenant-name "Example Tenant" \
-  --email owner@example.com \
-  --display-name "Tenant Owner"
-```
-
-The command creates a tenant, its initial owner principal and membership, and one
-API credential in a single transaction. It prints the raw bearer token once after
-commit; copy it directly into a secret manager. The database stores only its keyed
-digest. If the command fails, it does not print the token. The provisioning DSN
-must use a separate owner/provisioning role and must never be configured as the
-application's `OMNIS_DATABASE_URL`.
-
-
-## Tenant administration and source acquisition
-
-Tenant credentials may also use the following tenant-aware endpoints:
-
-- `GET /v1/tenant/admin/overview` — owner-only consolidated tenant, membership, and credential counts (tenant:manage; no credential secrets returned).
-- `GET /v1/tenant/members` — list memberships in the selected tenant (members:manage).
-- `POST /v1/tenant/members` — add or reactivate a member by email (members:manage).
-- `PATCH /v1/tenant/members/{principal_id}` — change role or suspend/reactivate membership (members:manage).
-- `GET /v1/tenant/credentials` — list credential metadata for the selected tenant (credentials:manage; raw secrets are never returned).
-- `POST /v1/tenant/credentials` — issue a credential for an active tenant member (credentials:manage).
-- `DELETE /v1/tenant/credentials/{credential_id}` — revoke a credential in the selected tenant (credentials:manage).
-- `GET /v1/tenant/source/attestation-key` — retrieve the public fetch-attestation key.
-- `POST /v1/tenant/source/fetch` — run COVENANT authorization before controlled source acquisition and append the signed observation to the tenant evidence ledger.
-- `POST /v1/tenant/govern` — evaluate a COVENANT-governed action and record the decision in the tenant audit chain.
-- `GET /v1/tenant/audit` — list only this tenant's audit events (audit:read).
-- `GET /v1/tenant/audit/verify` — verify the complete tenant-local audit chain (audit:read).
-
-New credentials are returned once in the issuing response and must be copied to a
-secret manager. They expire after 1-365 days (90 by default). Membership operations
-are audited in the same PostgreSQL transaction. The store serializes membership
-changes per tenant and prevents demoting or suspending its last active owner. Only
-an owner may assign the owner role. The runtime role needs INSERT/UPDATE privileges
-on membership, principal and credential tables as shown above; RLS and explicit
-tenant predicates constrain tenant and credential visibility.
-
+Do not grant the API role access to validation evidence, nonce registries,
+dispatch queues, or worker-control tables. Those capabilities belong to
+separately provisioned services described below. Do not grant table ownership,
+DELETE or TRUNCATE on append-only ledgers, broad credential UPDATE, schema
+CREATE, migration privileges, or BYPASSRLS. The API runtime must connect as
+`omnis_app`, with tenant and principal context set transaction-locally by the
+application. Revoke broad table, sequence, and default privileges before
+applying this allowlist; additive grants do not neutralize earlier broad grants.
 
 Migration 009 binds credentials to the tenant in which they were issued.
 Existing credentials are automatically backfilled only when their principal has
@@ -404,11 +358,12 @@ on this table and active tenant membership; no UPDATE, DELETE, TRUNCATE,
 ownership, BYPASSRLS, or schema CREATE privileges are required. The table uses
 forced RLS and a database trigger rejects updates and deletes.
 
-Apply migration 028 after 027. Add the following least-privilege grant to the
+Apply migration 028 after 027, then apply migration 029. Add the following least-privilege grant to the
 existing application-role provisioning step:
 
 ```sql
 GRANT SELECT, INSERT ON omnis.tenant_code_analysis TO omnis_app;
+GRANT EXECUTE ON FUNCTION omnis.authenticate_api_credential(TEXT, UUID, TEXT) TO omnis_app;
 ```
 
 The CodeEvolve bridge is available at `POST /v1/tenant/code-analysis`
@@ -417,3 +372,22 @@ existing `engineering:propose` and `governance:execute`
 permissions; listing requires `engineering:read`. Analysis is
 non-executing and suggestion-only: it does not rewrite source, calculate
 unsupported quality scores, or substitute mock results when a model is absent.
+
+
+### Migration 029 — RLS-safe API credential authentication
+
+Migration `029_tenant_api_key_auth_lookup.sql` adds the narrowly scoped
+`omnis.authenticate_api_credential(text, uuid, text)` SECURITY DEFINER lookup.
+It is owned by the migration owner (which must have BYPASSRLS), uses a fixed
+`search_path`, sets `row_security=off` so policy conflicts fail closed,
+returns only the authenticated identity projection, and revokes execution from
+PUBLIC. Grant EXECUTE to the non-owner API role:
+
+```sql
+GRANT EXECUTE ON FUNCTION omnis.authenticate_api_credential(TEXT, UUID, TEXT) TO omnis_app;
+```
+
+Do not grant `BYPASSRLS`, table ownership, or broad credential-table UPDATE
+to the API role. The migration owner and runtime role must remain separate.
+The credential lookup checks the token digest, selected tenant, token prefix,
+expiry, revocation, and active principal/membership/tenant state.

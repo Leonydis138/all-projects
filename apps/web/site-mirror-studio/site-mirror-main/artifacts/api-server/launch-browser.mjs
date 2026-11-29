@@ -23,7 +23,7 @@ export async function launchBrowser(options = {}) {
   ];
 
   console.log("Launching Puppeteer...");
-  console.log(`Chrome: ${puppeteer.executablePath()}`);
+  console.log(`Chrome: ${await puppeteer.executablePath()}`);
 
   return puppeteer.launch({
     ...options,

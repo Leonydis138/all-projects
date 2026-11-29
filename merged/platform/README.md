@@ -33,7 +33,7 @@ Set up the free local assistant before sending inference requests: install Ollam
 
 Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
 the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,
-apply migrations 001 through 027 in order using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
+apply migrations 001 through 029 in order using a database-owner/migration role, then set `OMNIS_DATABASE_URL` to a PostgreSQL
 DSN for a dedicated non-owner runtime role with only the table- and column-level
 privileges documented in `migrations/README.md`.
 Remote connections require certificate and hostname verification (`sslmode=verify-full`);
@@ -69,6 +69,10 @@ independently detect deletion of a final suffix without an external checkpoint.
 Existing SQLite evidence and in-memory audit history are not automatically migrated;
 export, import, and verify historical records before switching storage.
 
+
+## Production deployment
+
+For the production stack (Neon PostgreSQL, private Ollama inference, and automatic HTTPS through Caddy), follow [PRODUCTION_DEPLOYMENT.md](./PRODUCTION_DEPLOYMENT.md) and use `docker-compose.production.yml`. The production stack requires a DNS name, a reachable Linux host, Neon runtime credentials, and host-side secrets; it does not publish the API or Ollama ports directly.
 
 ## Docker deployment
 
@@ -353,3 +357,8 @@ Tenant-scoped engineering jobs are durable proposals, not an autonomous code-exe
 - `POST /v1/tenant/engineering/jobs/{job_id}/decision` — admin/owner records an approval or rejection with a mandatory review note.
 
 The proposal payload and SHA-256 digest are immutable after creation. PostgreSQL forced row-level security scopes every row to the active tenant and principal; state transitions are restricted to a single `proposed` → `approved|rejected` decision and written with a tenant audit event in the same transaction. There is deliberately no execution endpoint, shell access, repository write credential, or automatic merge. Approval records intent only; implementation must still add isolated validation and an explicit execution boundary.
+
+
+## Runtime database role
+
+The runtime role `omnis_app` must be a dedicated non-owner role with no `BYPASSRLS`. Its grants are intentionally narrower than schema-wide read/write access: immutable evidence and audit tables receive no UPDATE or DELETE, credential rows may only be updated at the `revoked_at` column, and validation-worker tables are not writable by the API role. Migration 029 grants execution of the narrowly scoped `omnis.authenticate_api_credential(text, uuid, text)` function; it does not grant the runtime direct credential-table UPDATE or RLS bypass. See [migrations/README.md](./migrations/README.md) for the exact grants.

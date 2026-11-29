@@ -165,8 +165,8 @@ async function ensureBrowserAvailable(): Promise<string> {
   if (!browserReadyPromise) {
     browserReadyPromise = (async () => {
       try {
-        await fs.access(puppeteer.executablePath());
-        return puppeteer.executablePath();
+        await fs.access(await puppeteer.executablePath());
+        return await puppeteer.executablePath();
       } catch {
         const systemBrowser = findSystemBrowser();
         if (systemBrowser) {
@@ -230,9 +230,9 @@ async function ensureBrowserAvailable(): Promise<string> {
             }
           });
         });
-        await fs.access(puppeteer.executablePath());
+        await fs.access(await puppeteer.executablePath());
         logger.info("Chrome is ready for mirror jobs");
-        return puppeteer.executablePath();
+        return await puppeteer.executablePath();
       }
     })().catch((error) => {
       browserReadyPromise = undefined;

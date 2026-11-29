@@ -1,0 +1,35 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "build:ci": {
+      "dependsOn": ["^build:ci"],
+      "outputs": [".output/**", "dist/**", "build/**"],
+      "cache": false,
+      "tags": [
+        "ci"
+      ]
+    },
+    "test": {
+      "dependsOn": ["^test"],
+      "outputs": [],
+      "tags": [
+        "ci"
+      ]
+    },
+    "lint": {
+      "dependsOn": ["^lint"],
+      "outputs": [],
+      "tags": [
+        "ci"
+      ]
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"],
+      "outputs": [],
+      "tags": [
+        "ci"
+      ]
+    }
+  }
+}

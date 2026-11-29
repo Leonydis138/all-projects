@@ -42,7 +42,16 @@ async function main() {
 
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   const client = await pool.connect();
+  let migrationLockAcquired = false;
   try {
+    // Vercel can build multiple deployments concurrently against the same
+    // DATABASE_URL. Serialize the migration runner for this application so
+    // two builds cannot both observe the same pending migration and race it.
+    // This is a session-level lock: it remains held across each migration
+    // transaction and is released when this client is returned.
+    await client.query("SELECT pg_advisory_lock(hashtext($1))", ["vantage-ars:migrations"]);
+    migrationLockAcquired = true;
+
     await client.query(
       "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     );
@@ -73,6 +82,15 @@ async function main() {
       count ? `[migrate] done — ${count} migration(s) applied.` : "[migrate] up to date.",
     );
   } finally {
+    if (migrationLockAcquired) {
+      try {
+        await client.query("SELECT pg_advisory_unlock(hashtext($1))", ["vantage-ars:migrations"]);
+      } catch (err) {
+        // A disconnected PostgreSQL session releases its advisory locks
+        // automatically. Do not mask the migration's original failure here.
+        console.warn("[migrate] advisory lock release skipped:", err?.message || err);
+      }
+    }
     client.release();
     await pool.end();
   }

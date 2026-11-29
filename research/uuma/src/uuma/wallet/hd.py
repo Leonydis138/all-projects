@@ -14,10 +14,12 @@ from bip_utils import (
     Bip84Coins,
     Bip32Secp256k1,
 )
-from ecdsa import SECP256k1
 
 from . import addresses as addr_enc
 
+
+# secp256k1 group order (SEC 2, section 2.4.1). Inlined to avoid the ecdsa dependency.
+SECP256K1_ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
 
 # Unregistered. Reserved for this prototype. NOT a SLIP-44 entry.
 UUMA_EXPERIMENTAL_COIN_TYPE = 9999
@@ -134,7 +136,7 @@ class HDWallet:
         child = root.DerivePath(path)
         priv = child.PrivateKey().Raw().ToBytes()
         scalar = int.from_bytes(priv, "big")
-        n = SECP256k1.order
+        n = SECP256K1_ORDER
         if not (1 <= scalar < n):
             raise ValueError("derived scalar is not a valid secp256k1 value")
         return PrivateKeyMaterial(path=path, private_key_hex=priv.hex())

@@ -1,0 +1,14 @@
+{
+  email {$ACME_EMAIL}
+}
+
+{$OMNIS_DOMAIN} {
+  encode zstd gzip
+  header {
+    -Server
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+    X-Frame-Options DENY
+  }
+  reverse_proxy omnis:8080
+}

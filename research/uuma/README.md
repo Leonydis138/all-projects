@@ -145,7 +145,6 @@ python bench/run_benchmark.py
 Validated pins (real environment, matches candidates exactly):
 
 - `bip-utils==2.9.3`
-- `ecdsa==0.19.0`
 - `pycryptodome==3.20.0`
 
 Validated: 2026-09-20, commit `090e52db52afc8e3c2c8e207fa12341d14010f7b`,

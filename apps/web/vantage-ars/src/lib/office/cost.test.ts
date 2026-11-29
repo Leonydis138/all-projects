@@ -12,6 +12,7 @@ import {
   costPerTask,
   estimateCost,
   formatRefusal,
+  hasConfiguredModelRates,
   type BudgetRule,
   type BudgetState,
 } from "./cost.ts";
@@ -34,6 +35,15 @@ function state(overrides: Partial<BudgetState> = {}): BudgetState {
 function estimateOf(cents: number): { inputTokens: number; outputTokens: number } {
   return { inputTokens: cents * 1000, outputTokens: 0 };
 }
+
+describe("model pricing configuration", () => {
+  it("requires positive input and output rates", () => {
+    assert.equal(hasConfiguredModelRates({ AI_INPUT_CENTS_PER_MILLION: "10", AI_OUTPUT_CENTS_PER_MILLION: "20" }), true);
+    assert.equal(hasConfiguredModelRates({ AI_INPUT_CENTS_PER_MILLION: "10" }), false);
+    assert.equal(hasConfiguredModelRates({ AI_INPUT_CENTS_PER_MILLION: "0", AI_OUTPUT_CENTS_PER_MILLION: "20" }), false);
+    assert.equal(hasConfiguredModelRates({ AI_INPUT_CENTS_PER_MILLION: "NaN", AI_OUTPUT_CENTS_PER_MILLION: "20" }), false);
+  });
+});
 
 describe("estimating a call", () => {
   it("is exact for whole-rand figures", () => {
