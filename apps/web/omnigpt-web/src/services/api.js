@@ -1,19 +1,96 @@
 import axios from 'axios';
 
-export const askOmniGPT = async (prompt, userId) => {
+let connection = null;
+let conversationId = null;
+
+/**
+ * Keep tenant credentials in module memory only. Never place them in Vite
+ * environment variables, localStorage, sessionStorage, URLs, or logs.
+ */
+export const configureOmnis = ({ baseUrl, tenantId, credential }) => {
+  const normalizedBaseUrl = String(baseUrl || '').trim().replace(/\/+$/, '');
+  const normalizedTenantId = String(tenantId || '').trim();
+  const normalizedCredential = String(credential || '').trim();
+
+  if (!normalizedBaseUrl || !/^https:\/\//i.test(normalizedBaseUrl)) {
+    throw new Error('Enter the HTTPS URL of your OMNIS API.');
+  }
+  if (!normalizedTenantId || !normalizedCredential) {
+    throw new Error('A tenant UUID and tenant API credential are required.');
+  }
+
+  connection = {
+    baseUrl: normalizedBaseUrl,
+    tenantId: normalizedTenantId,
+    credential: normalizedCredential,
+  };
+  conversationId = null;
+};
+
+export const disconnectOmnis = () => {
+  connection = null;
+  conversationId = null;
+};
+
+const client = () => {
+  if (!connection) {
+    throw new Error('Connect to your OMNIS tenant before sending a message.');
+  }
+
+  return axios.create({
+    baseURL: connection.baseUrl,
+    timeout: 60000,
+    headers: {
+      Authorization: `Bearer ${connection.credential}`,
+      'X-OMNIS-Tenant': connection.tenantId,
+      'Content-Type': 'application/json',
+    },
+  });
+};
+
+export const askOmniGPT = async (prompt) => {
+  const message = String(prompt || '').trim();
+  if (!message) throw new Error('Enter a message first.');
+
+  const api = client();
+
   try {
-    const response = await axios.post('https://api.openai.com/v1/chat/completions', {
-      model: 'gpt-4',
-      messages: [{ role: 'user', content: prompt }],
-      user: userId
-    }, {
-      headers: {
-        'Authorization': `Bearer ${import.meta.env.VITE_OPENAI_API_KEY}`,
-        'Content-Type': 'application/json'
+    if (!conversationId) {
+      const created = await api.post('/v1/tenant/assistant/conversations', {
+        title: message.slice(0, 80),
+      });
+      conversationId = created.data?.conversation?.id || created.data?.id;
+      if (!conversationId) {
+        throw new Error('OMNIS did not return a conversation ID.');
       }
-    });
-    return response.data.choices[0].message.content;
+    }
+
+    const response = await api.post(
+      `/v1/tenant/assistant/conversations/${encodeURIComponent(conversationId)}/messages`,
+      { message },
+    );
+
+    const data = response.data;
+    const answer =
+      data?.assistant_message?.content ??
+      data?.message?.content ??
+      data?.response ??
+      data?.content;
+
+    if (typeof answer !== 'string' || !answer.trim()) {
+      throw new Error('OMNIS returned an unexpected assistant response.');
+    }
+    return answer;
   } catch (error) {
-    return `Error: ${error.message}`;
+    const status = error?.response?.status;
+    if (status === 401 || status === 403) {
+      disconnectOmnis();
+      throw new Error('OMNIS rejected this tenant credential. Reconnect with a valid credential.');
+    }
+    throw new Error(
+      error?.response?.data?.detail ||
+      error?.message ||
+      'The OMNIS request failed.',
+    );
   }
 };
