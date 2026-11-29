@@ -39,3 +39,55 @@ def test_cors_accepts_ipv6_and_non_default_ports():
 def test_cors_rejects_wildcards_and_non_origin_values(value):
     with pytest.raises(ValueError):
         _configured_cors_origins(value)
+
+
+def test_cors_middleware_allows_configured_preflight_headers():
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_configured_cors_origins("https://chat.example.com"),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-OMNIS-Tenant"],
+        max_age=600,
+    )
+
+    @app.post("/v1/identity/me")
+    def identity():
+        return {"ok": True}
+
+    response = TestClient(app).options(
+        "/v1/identity/me",
+        headers={
+            "Origin": "https://chat.example.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,x-omnis-tenant",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://chat.example.com"
+    assert "POST" in response.headers["access-control-allow-methods"]
+    assert "access-control-allow-credentials" not in response.headers
+
+
+def test_cors_middleware_does_not_reflect_unconfigured_origins():
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_configured_cors_origins("https://chat.example.com"),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-OMNIS-Tenant"],
+    )
+    response = TestClient(app).get(
+        "/health", headers={"Origin": "https://attacker.example"}
+    )
+    assert "access-control-allow-origin" not in response.headers
