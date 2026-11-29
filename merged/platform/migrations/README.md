@@ -30,6 +30,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 26. `026_postgres_validation_queue.sql` adds a tenant-isolated PostgreSQL broker queue with opaque immutable messages, idempotent attempt keys, SKIP LOCKED leasing, bounded redelivery leases, and explicit acknowledgements.
 27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.
 28. `028_tenant_code_analysis.sql` adds append-only, tenant-scoped CodeEvolve analysis records containing deterministic findings and a source digest, but never the submitted source text.
+29. `029_tenant_api_key_auth_lookup.sql` adds the scoped SECURITY DEFINER credential lookup required by the non-owner runtime role under forced RLS.
 29. `029_tenant_api_key_auth_lookup.sql` adds a tightly scoped SECURITY DEFINER credential lookup so the non-owner API role can authenticate under forced RLS without direct credential-table UPDATE or RLS bypass.
 
 Example:
@@ -63,6 +64,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 025_validation_dispatch_role_au
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 026_postgres_validation_queue.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_validation.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 ```
