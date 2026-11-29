@@ -6,8 +6,10 @@ import threading
 import time
 from pathlib import Path
 from typing import Annotated, Any, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
@@ -47,27 +49,49 @@ from .validation_worker_runtime import build_worker_claim_router_from_env, build
 sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
 
-# Browser access is opt-in and origin-scoped. Bearer credentials are sent in
-# Authorization headers; cookie credentials are deliberately not supported.
-from fastapi.middleware.cors import CORSMiddleware
 
 def _configured_cors_origins(value: str | None) -> list[str]:
-    """Parse exact browser origins; reject wildcard and malformed origin entries."""
+    """Parse and canonicalize exact browser origins; reject wildcards and URL paths."""
     origins = []
     for item in (value or "").split(","):
-        origin = item.strip().rstrip("/")
-        if not origin:
+        candidate = item.strip()
+        if not candidate:
             continue
-        if origin == "*" or not origin.startswith(("https://", "http://")):
+        if candidate == "*":
             raise ValueError("OMNIS_CORS_ORIGINS must contain exact HTTP(S) origins, not wildcards")
-        from urllib.parse import urlsplit
-        parsed = urlsplit(origin)
-        if not parsed.netloc or parsed.path or parsed.query or parsed.fragment or parsed.username or parsed.password:
-            raise ValueError("OMNIS_CORS_ORIGINS entries must be bare origins without paths or credentials")
-        origins.append(origin)
+        try:
+            parsed = urlsplit(candidate)
+            scheme = parsed.scheme.lower()
+            hostname = parsed.hostname
+            port = parsed.port  # Access validates malformed and out-of-range ports.
+        except ValueError as exc:
+            raise ValueError("OMNIS_CORS_ORIGINS contains a malformed origin") from exc
+        if (
+            scheme not in {"http", "https"}
+            or not hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or "@" in parsed.netloc
+            or "?" in candidate
+            or "#" in candidate
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or any(character.isspace() for character in parsed.netloc)
+            or parsed.netloc.endswith(":")
+        ):
+            raise ValueError("OMNIS_CORS_ORIGINS entries must be bare HTTP(S) origins without credentials or paths")
+        host = hostname.lower()
+        if ":" in host:
+            host = f"[{host}]"
+        default_port = 443 if scheme == "https" else 80
+        authority = host if port is None or port == default_port else f"{host}:{port}"
+        origins.append(f"{scheme}://{authority}")
     return list(dict.fromkeys(origins))
 
 
+# Browser access is opt-in and origin-scoped. Bearer credentials are sent in
+# Authorization headers; cookie credentials are deliberately not supported.
 _cors_origins = _configured_cors_origins(os.environ.get("OMNIS_CORS_ORIGINS"))
 app.add_middleware(
     CORSMiddleware,
