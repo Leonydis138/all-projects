@@ -37,6 +37,7 @@ export default function App() {
       setResponse(await askOmniGPT(input));
       setInput('');
     } catch (error) {
+      if (error.message?.startsWith('OMNIS rejected')) setConnected(false);
       setResponse(error.message);
     } finally {
       setLoading(false);
