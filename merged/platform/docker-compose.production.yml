@@ -80,6 +80,7 @@ services:
     image: caddy:2
     environment:
       OMNIS_DOMAIN: ${OMNIS_DOMAIN:?Set OMNIS_DOMAIN to a DNS name pointing to this host}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL for certificate registration}
     ports:
       - "80:80"
       - "443:443"
