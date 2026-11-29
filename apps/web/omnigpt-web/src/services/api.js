@@ -14,7 +14,7 @@ export const configureOmnis = ({ baseUrl, tenantId, credential }) => {
   if (parsedBaseUrl.protocol !== 'https:' || parsedBaseUrl.username || parsedBaseUrl.password || parsedBaseUrl.search || parsedBaseUrl.hash) {
     throw new Error('Use an HTTPS API URL without embedded credentials, query parameters, or fragments.');
   }
-  const normalizedBaseUrl = parsedBaseUrl.href.replace(/\\/+$/, '');
+  const normalizedBaseUrl = parsedBaseUrl.href.replace(/\/+$/, '');
   const normalizedTenantId = String(tenantId || '').trim();
   const normalizedCredential = String(credential || '').trim();
 
