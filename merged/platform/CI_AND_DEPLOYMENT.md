@@ -51,7 +51,7 @@ Vercel is not required for Android installation or backend operation. The APK ca
 
 ## Engineering job ledger
 
-Apply migrations 001–027 in numeric order, including the tenant job/evidence tables, nonce registry, dispatch ledger, authority guards, durable validation queue, and passed-evidence approval gate. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
+Apply migrations 001–029 in numeric order, including the tenant job/evidence tables, nonce registry, dispatch ledger, authority guards, durable validation queue, and passed-evidence approval gate. The new table uses forced row-level security and stores only proposed changes and human decisions. Grant the application database role only the SELECT/INSERT/UPDATE permissions required by the API; the migration revokes PUBLIC privileges. Do not grant DELETE or direct repository credentials to the API process.
 
 The endpoints require tenant API credentials. All active tenant roles can inspect proposals with `engineering:read`; operators/admins/owners can propose with `engineering:propose`; admins/owners can approve or reject with `engineering:approve`. Operators can submit proposals; admins and owners can approve or reject them. This phase does not execute patches or write Git refs.
 
@@ -103,3 +103,8 @@ reads are needed by the forced-RLS policy subqueries. Pin the collector principa
 in trusted service configuration rather than accepting it from a request. Never grant this insert
 capability to the ordinary API role. Human approval remains a separate,
 digest-bound action.
+
+
+## Tenant API-key authentication under forced RLS
+
+Migration 029 adds a narrowly scoped `SECURITY DEFINER` lookup for tenant API-key authentication. The `api_credential` and `tenant_membership` tables enforce `FORCE ROW LEVEL SECURITY`, but the principal identifier is not known until after the credential digest is checked. The lookup therefore runs under the migration owner, which must have `BYPASSRLS`, uses a fixed `search_path`, disables row security fail-closed, returns only the authenticated identity projection, and is not executable by `PUBLIC`. Grant execute only to the configured API runtime role (the migration grants it to `omnis_app` when that role exists). Never run the API using the migration owner or a role with `BYPASSRLS`.
