@@ -1,0 +1,106 @@
+# Production OMNIS stack: PostgreSQL on Neon, private Ollama, HTTPS via Caddy.
+# Run from this directory:
+#   docker compose -f docker-compose.production.yml config
+#   docker compose -f docker-compose.production.yml up -d --build
+services:
+  omnis:
+    build:
+      context: ..
+      dockerfile: platform/Dockerfile
+    env_file:
+      - .env.production
+    environment:
+      OMNIS_DATABASE_URL: ${OMNIS_DATABASE_URL:?Set OMNIS_DATABASE_URL to the omnis_app DSN}
+      OMNIS_API_KEY_PEPPER: ${OMNIS_API_KEY_PEPPER:?Set a 32+ character API pepper}
+      OMNIS_API_TOKEN: ${OMNIS_API_TOKEN:?Set a strong legacy API token}
+      OMNIS_OLLAMA_BASE_URL: http://ollama:11434
+      OMNIS_OLLAMA_MODEL: ${OMNIS_OLLAMA_MODEL:-qwen2.5:3b}
+      OMNIS_OLLAMA_TIMEOUT_SECONDS: ${OMNIS_OLLAMA_TIMEOUT_SECONDS:-180}
+      OMNIS_EVIDENCE_DB: /data/evidence.sqlite3
+    expose:
+      - "8080"
+    volumes:
+      - omnis-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    depends_on:
+      ollama-model-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    networks:
+      - app-private
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+    expose:
+      - "11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 10
+    networks:
+      - app-private
+
+  ollama-model-init:
+    image: ollama/ollama:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama pull ${OMNIS_OLLAMA_MODEL:-qwen2.5:3b}"]
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks:
+      - app-private
+
+  caddy:
+    image: caddy:2
+    environment:
+      OMNIS_DOMAIN: ${OMNIS_DOMAIN:?Set OMNIS_DOMAIN to a DNS name pointing to this host}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    depends_on:
+      omnis:
+        condition: service_healthy
+    networks:
+      - app-private
+
+volumes:
+  omnis-data:
+  ollama-models:
+  caddy-data:
+  caddy-config:
+
+networks:
+  app-private:
+    driver: bridge
