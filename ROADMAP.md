@@ -20,7 +20,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Objective:** preserve tenant isolation and durable evidence while improving operational confidence.
 
-- [ ] Execute the complete PostgreSQL migration sequence against a clean PostgreSQL 16 database in CI, including migration 004's non-transactional index creation and migration 026's queue triggers; the latest queue migration/integration run is still awaiting a passing CI result.
+- [x] Execute the complete PostgreSQL migration sequence against a clean PostgreSQL 16 database in CI, including migration 004's non-transactional index creation and migration 026's queue triggers; the `postgres-migrations` CircleCI job passed on the 2026-11-28 integration pipeline.
 - [ ] Expand integration coverage for tenant identity, actor-attributed audit events, evidence writes, assistant conversations, and usage metering.
 - [ ] Verify quota enforcement under concurrent requests and prove failed/rolled-back requests do not double-charge usage.
 - [x] Evaluate minute/month boundaries using one wall-clock decision timestamp captured after the per-tenant metering lock, and persist that same timestamp to usage events and counters.
@@ -55,10 +55,12 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 ## Current constraints
 
+- Vercel deployment checks are currently blocked by the account-level `build-rate-limit`; this is an infrastructure/quota limitation, not a passing deployment. Re-run deployment verification after the quota resets or plan limits change.
+
 - The Android client is compiled, unit-tested, and assembled as a debug APK in the CircleCI Android job. A checked-in Gradle wrapper remains a reproducibility improvement; the current job uses Gradle installed in the Android build image. A debug APK build is not a signed release or a physical-device validation.
 - Static projects are checked for an HTML entry point; this is structural validation, not a browser-based functional test.
 - A successful dependency installation or a command ending in `--if-present` is not evidence that a project has a test suite. Project-level test capability metadata remains an outstanding task.
-- OMNIS PostgreSQL integration remains a separate CI job because it requires a PostgreSQL service and the platform's migration/test environment.
+- OMNIS PostgreSQL integration remains a separate CircleCI job because it requires a PostgreSQL service and the platform's migration/test environment. The clean migration-chain job and platform integration-test job both passed on 2026-11-28.
 
 ## 5. Free-model inference and autonomous engineering
 
@@ -128,7 +130,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Authenticate through tenant-scoped credentials; encrypt credentials with Android Keystore and disable application backup.
 - [x] Connect mobile screens to live tenant identity, usage, persistent assistant conversations, and controlled source acquisition APIs.
 - [x] Add a CircleCI Free pipeline for catalog validation, PostgreSQL-backed platform tests, and Android APK build/test.
-- [ ] Enable the repository in the owner's CircleCI account and obtain the first passing pipeline.
+- [x] Enable the repository in the owner's CircleCI account and obtain a passing pipeline (seven CircleCI jobs passed on 2026-11-28).
 - [ ] Deploy the FastAPI/PostgreSQL/Ollama backend behind a trusted HTTPS endpoint reachable by the Android client.
 - [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
 
