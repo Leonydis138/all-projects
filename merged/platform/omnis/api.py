@@ -69,8 +69,11 @@ def _configured_cors_origins(value: str | None) -> list[str]:
         if (
             scheme not in {"http", "https"}
             or not hostname
-            or parsed.username
-            or parsed.password
+            or parsed.username is not None
+            or parsed.password is not None
+            or "@" in parsed.netloc
+            or "?" in candidate
+            or "#" in candidate
             or parsed.path not in {"", "/"}
             or parsed.query
             or parsed.fragment
