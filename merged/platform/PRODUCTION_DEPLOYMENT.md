@@ -30,6 +30,23 @@ Edit `.env.production` on the host. Set:
 
 Use a secret manager to inject values where available. Do not commit `.env.production`, paste secrets into chat, or place credentials in shell command arguments.
 
+## Issue the initial owner credential
+
+Do this only after the API pepper is configured in the production secret manager and the database is reachable. The issuer needs a separate owner/provisioning DSN; that DSN must never be added to the API container or `.env.production`.
+
+Run the issuer from a trusted administrative shell with `OMNIS_PROVISIONING_DATABASE_URL` supplied by the secret manager and `OMNIS_API_KEY_PEPPER` set to the exact same value used by the API:
+
+```bash
+cd merged/platform
+python -m omnis.issue_owner_credential \
+  --tenant-id '5a5c20af-b1f0-4c97-8917-169011ed294b' \
+  --email 'juanlouw.greyling@gmail.com' \
+  --label 'initial-owner' \
+  --expires-in-days 90
+```
+
+The command emits the bearer token once. Capture it directly into the approved secret manager; do not paste it into chat, commit it, add it to shell history, or leave it in CI logs. The API runtime uses only the `omnis_app` DSN. Unset the provisioning DSN after issuance.
+
 ## Start
 
 ```bash
