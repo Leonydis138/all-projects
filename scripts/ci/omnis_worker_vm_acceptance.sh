@@ -7,6 +7,7 @@ ARTIFACT_DIR="${OMNIS_ACCEPTANCE_ARTIFACT_DIR:-/tmp/omnis-worker-acceptance}"
 mkdir -p "$ARTIFACT_DIR"
 EVIDENCE="$ARTIFACT_DIR/worker-vm-isolation-evidence.json"
 INSPECT="$ARTIFACT_DIR/container-inspect.json"
+PROBE_OUTPUT="$ARTIFACT_DIR/container-probe.json"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 CONTAINER_NAME="omnis-acceptance-${CIRCLE_BUILD_NUM:-local}-$$"
 TEARDOWN="not_started"
@@ -168,4 +169,31 @@ if failed:
     raise SystemExit("Docker host configuration did not satisfy: " + ", ".join(failed))
 PY
 
-docker start --attach "$CONTAINER_ID"
+# Preserve the actual in-container probe response as an artifact. A successful
+# CircleCI job now requires all four runtime assertions to be present and true.
+set +e
+docker start --attach "$CONTAINER_ID" > "$PROBE_OUTPUT"
+PROBE_EXIT_CODE=$?
+set -e
+cat "$PROBE_OUTPUT"
+if (( PROBE_EXIT_CODE != 0 )); then
+  fail "isolated container probe exited with status $PROBE_EXIT_CODE"
+fi
+python3 - "$PROBE_OUTPUT" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    evidence = json.load(handle)
+required = {
+    "capabilities_dropped",
+    "no_new_privileges",
+    "root_filesystem_read_only",
+    "external_network_unreachable",
+}
+if not isinstance(evidence, dict) or set(evidence) != required:
+    raise SystemExit("container probe returned an unexpected evidence schema")
+if any(evidence[key] is not True for key in required):
+    raise SystemExit("container probe did not verify every isolation invariant")
+print("Verified all runtime isolation assertions.")
+PY
