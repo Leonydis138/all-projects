@@ -53,7 +53,7 @@ The command emits the bearer token once. Capture it directly into the approved s
 docker compose --env-file .env.production -f docker-compose.production.yml config
 docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
 docker compose --env-file .env.production -f docker-compose.production.yml ps
-docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy OpenRouter
+docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy
 ```
 
 The API reads `OPENROUTER_API_KEY` from its server-side environment and uses `OPENROUTER_MODEL` (default `openrouter/free`). Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
