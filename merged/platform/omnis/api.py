@@ -1326,6 +1326,15 @@ def get_audit(limit: int = 50) -> dict:
                                                       "reason": "audit_integrity_error"})
 
 
+@app.get("/sites/omnis-command/", include_in_schema=False)
+def omnis_command() -> FileResponse:
+    """Serve the self-contained operator UI from the function's bundled assets."""
+    command_ui = STATIC / "omnis-command.html"
+    if not command_ui.is_file():
+        raise HTTPException(503, "OMNIS Command UI asset is unavailable")
+    return FileResponse(command_ui, media_type="text/html")
+
+
 for _name, _dir in config.STATIC_SITES.items():
     if _dir.is_dir():
         app.mount(f"/sites/{_name}", StaticFiles(directory=_dir, html=True), name=_name)
