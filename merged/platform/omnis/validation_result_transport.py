@@ -59,15 +59,6 @@ def create_worker_result_router(
     async def submit_validation_result(request: Request):
         if require_https and request.url.scheme != "https":
             raise HTTPException(status_code=400, detail="https_required")
-        authorization = request.headers.get("authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token or " " in token.strip():
-            raise HTTPException(status_code=401, detail="worker_credential_required")
-        try:
-            worker_id = verifier.verify(token.strip())
-        except WorkerCredentialError as exc:
-            raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
-
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise HTTPException(status_code=415, detail="application_json_required")
         content_length = request.headers.get("content-length")
@@ -94,9 +85,27 @@ def create_worker_result_router(
             if not isinstance(envelope["manifest_document"], dict) or not isinstance(envelope["result_document"], dict):
                 raise ValueError("signed documents must be objects")
             result_payload = envelope["result_document"].get("payload")
-            if not isinstance(result_payload, dict) or result_payload.get("worker_id") != worker_id:
-                raise HTTPException(status_code=403, detail="worker_result_identity_mismatch")
+            if not isinstance(result_payload, dict):
+                raise ValueError("signed result payload is invalid")
+        except HTTPException:
+            raise
+        except (ValueError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(status_code=400, detail="validation_result_envelope_invalid") from exc
 
+        authorization = request.headers.get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token or " " in token.strip():
+            raise HTTPException(status_code=401, detail="worker_credential_required")
+        try:
+            worker_id = verifier.verify(
+                token.strip(), expected_attempt_id=result_payload.get("attempt_id")
+            )
+        except WorkerCredentialError as exc:
+            raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
+        if result_payload.get("worker_id") != worker_id:
+            raise HTTPException(status_code=403, detail="worker_result_identity_mismatch")
+
+        try:
             # Signature verification, dispatch binding, evidence insert, audit
             # append and terminal transition are one collector-owned transaction.
             saved = await run_in_threadpool(
@@ -115,9 +124,5 @@ def create_worker_result_router(
             if "does not match" in message or "identity" in message:
                 raise HTTPException(status_code=403, detail="validation_result_binding_mismatch") from exc
             raise HTTPException(status_code=422, detail="validation_result_rejected") from exc
-        except HTTPException:
-            raise
-        except (ValueError, TypeError, UnicodeError, json.JSONDecodeError) as exc:
-            raise HTTPException(status_code=400, detail="validation_result_envelope_invalid") from exc
 
     return router
