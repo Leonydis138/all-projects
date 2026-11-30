@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives import serialization
 
 from omnis.signed_validation_worker import command_vector_sha256
 from omnis.validation_worker import ValidationPolicy
@@ -18,7 +19,11 @@ from omnis.validation_worker_https import WorkerHTTPSConfigurationError, WorkerH
 
 
 def _seed(key):
-    return base64.urlsafe_b64encode(key.private_bytes_raw()).decode().rstrip("=")
+    return base64.urlsafe_b64encode(key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )).decode().rstrip("=")
 
 
 def test_consumer_runtime_is_disabled_by_default():
@@ -45,6 +50,23 @@ def test_consumer_runtime_rejects_noncanonical_worker_key_mapping():
     key = Ed25519PrivateKey.generate()
     from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
     key_id = key_id_for_public_key(public_key_bytes(key.public_key()))
+    scheduler_key = Ed25519PrivateKey.generate()
+    scheduler_public = public_key_bytes(scheduler_key.public_key())
+    scheduler_id = key_id_for_public_key(scheduler_public)
+    image_digest = "sha256:" + "a" * 64
+    commands = [["python", "-m", "pytest", "-q"]]
+    policy = ValidationPolicy(
+        "python-ci",
+        "ghcr.io/example/omnis-validator@" + image_digest,
+        (tuple(commands[0]),),
+    )
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": image_digest,
+        "command_sha256": command_vector_sha256(policy),
+        "image_repository": "ghcr.io/example/omnis-validator",
+        "commands": commands,
+    }
     # The worker key must be explicitly provisioned to this worker identity.
     env = {
         "OMNIS_VALIDATION_CONSUMER_ENABLED": "true",
@@ -59,11 +81,13 @@ def test_consumer_runtime_rejects_noncanonical_worker_key_mapping():
         "OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64": _seed(Ed25519PrivateKey.generate()),
         "OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64": _seed(Ed25519PrivateKey.generate()),
         "OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64": _seed(key),
-        "OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON": json.dumps({"a" * 64: base64.urlsafe_b64encode(b"x" * 32).decode().rstrip("=")}),
+        "OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON": json.dumps({
+            scheduler_id: base64.urlsafe_b64encode(scheduler_public).decode().rstrip("=")
+        }),
         "OMNIS_VALIDATION_CONSUMER_RESULT_WORKER_IDS_JSON": json.dumps({key_id: "another-worker"}),
-        "OMNIS_VALIDATION_CONSUMER_PROFILES_JSON": "{}",
+        "OMNIS_VALIDATION_CONSUMER_PROFILES_JSON": json.dumps({"python-ci": profile}),
     }
-    with pytest.raises(ValidationConsumerRuntimeConfigurationError, match="scheduler public key does not match"):
+    with pytest.raises(ValidationConsumerRuntimeConfigurationError, match="not provisioned for this worker identity"):
         build_validation_queue_consumer_from_env(env)
 
 
