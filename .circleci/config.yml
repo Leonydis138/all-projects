@@ -344,6 +344,24 @@ jobs:
           path: apps/mobile/synapse-os/app/build/outputs/apk/debug/app-debug.apk
           destination: omnIs-debug.apk
 
+  vantage-sentinel-worker:
+    docker:
+      - image: cimg/node:22.12
+    steps:
+      - checkout
+      - run:
+          name: Validate Vantage Sentinel source and contract
+          command: |
+            set -euo pipefail
+            cd apps/workers/vantage-sentinel
+            npm run check
+            mkdir -p /tmp/vantage-sentinel-worker
+            cd ../../..
+            tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner -czf /tmp/vantage-sentinel-worker/source.tar.gz apps/workers/vantage-sentinel
+      - store_artifacts:
+          path: /tmp/vantage-sentinel-worker
+          destination: vantage-sentinel-worker
+
 workflows:
   omnis-worker-vm-acceptance:
     when: << pipeline.parameters.run_omnis_worker_vm_acceptance >>
@@ -358,6 +376,8 @@ workflows:
       - omnis-command-security
       - platform-tests
       - android-app
+      - vantage-sentinel-worker
+      - vantage-sentinel-worker
 
   nightly-full-validation:
     triggers:
