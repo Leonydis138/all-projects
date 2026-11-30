@@ -77,9 +77,7 @@ old credential through the authenticated tenant administration API.
 
 - Vercel Functions are request-driven. Do not rely on process memory, local
   SQLite, or a continuously running background worker for durable state.
-- The configured default Ollama URL points to loopback and will not reach a
-  developer machine from Vercel. Keep assistant inference unavailable until a
-  separately hosted, access-controlled Ollama endpoint is configured.
+- Assistant inference calls OpenRouter over HTTPS from the server-side function. Keep `OPENROUTER_API_KEY` out of browser code and source control; the free router is rate-limited and may return provider/model availability errors.
 - Validation workers, scheduler loops, and other long-running processes must
   remain separate worker deployments; this API deployment is not itself a
   continuously running worker.
