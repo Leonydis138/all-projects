@@ -80,3 +80,79 @@ def test_remote_tls_rejects_missing_explicit_trust_bundle(monkeypatch):
     monkeypatch.setenv("OMNIS_DB_SSLROOTCERT", "/not/a/real/ca-bundle.crt")
     with pytest.raises(ValueError, match="does not exist"):
         _root_certificate_for_remote()
+
+
+def test_connection_sets_statement_timeout_after_startup(monkeypatch):
+    import sys
+    import types
+
+    calls = {}
+
+    class FakeConnection:
+        def __init__(self):
+            self.autocommit = False
+            self.closed = False
+            self.executed = []
+
+        def execute(self, query, params):
+            self.executed.append((query, params))
+
+        def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+    fake_psycopg = types.ModuleType("psycopg")
+    fake_psycopg.connect = lambda dsn, **kwargs: calls.update(
+        {"dsn": dsn, "kwargs": kwargs}
+    ) or connection
+    fake_conninfo = types.ModuleType("psycopg.conninfo")
+    fake_conninfo.conninfo_to_dict = lambda dsn: {"host": "db.example.net"}
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.conninfo", fake_conninfo)
+
+    from omnis.postgres_connection import connect_postgres
+
+    result = connect_postgres(
+        "postgresql://user:pass@db.example.net/db",
+        object(),
+        statement_timeout_ms=12345,
+    )
+
+    assert result is connection
+    assert "options" not in calls["kwargs"]
+    assert calls["kwargs"]["sslmode"] == "verify-full"
+    assert connection.executed == [
+        ("SELECT set_config('statement_timeout', %s, false)", ("12345ms",))
+    ]
+    assert connection.autocommit is False
+    assert connection.closed is False
+
+
+def test_connection_closes_if_session_timeout_cannot_be_set(monkeypatch):
+    import sys
+    import types
+
+    class FakeConnection:
+        autocommit = False
+        closed = False
+
+        def execute(self, query, params):
+            raise RuntimeError("session setup failed")
+
+        def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+    fake_psycopg = types.ModuleType("psycopg")
+    fake_psycopg.connect = lambda dsn, **kwargs: connection
+    fake_conninfo = types.ModuleType("psycopg.conninfo")
+    fake_conninfo.conninfo_to_dict = lambda dsn: {"host": "localhost"}
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.conninfo", fake_conninfo)
+
+    from omnis.postgres_connection import connect_postgres
+
+    with pytest.raises(RuntimeError, match="session setup failed"):
+        connect_postgres("postgresql://localhost/db", object())
+
+    assert connection.closed is True
