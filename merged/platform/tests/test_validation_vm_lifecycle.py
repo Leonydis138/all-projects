@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+
+from omnis.validation_vm_lifecycle import (
+    DisposableAttemptVMLifecycle,
+    ValidationVMLifecycleError,
+)
+
+
+class FakeProvisioner:
+    def __init__(self, *, remains=False, fail_execute=False, fail_destroy=False):
+        self.remains = remains
+        self.fail_execute = fail_execute
+        self.fail_destroy = fail_destroy
+        self.created = []
+        self.destroyed = []
+        self.ready = []
+
+    def create(self, *, attempt_id, ttl_seconds):
+        vm_id = "vm-" + attempt_id
+        self.created.append((vm_id, ttl_seconds))
+        return {"vm_id": vm_id, "provider": "fake-provider"}
+
+    def wait_ready(self, *, vm_id, timeout_seconds):
+        self.ready.append((vm_id, timeout_seconds))
+
+    def destroy(self, *, vm_id):
+        self.destroyed.append(vm_id)
+        if self.fail_destroy:
+            raise RuntimeError("destroy failed")
+
+    def exists(self, *, vm_id):
+        return self.remains
+
+
+def test_attempt_vm_is_created_used_destroyed_and_evidenced():
+    provisioner = FakeProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+        ttl_seconds=600,
+    )
+    attempt = str(uuid4())
+
+    outcome = lifecycle.run(
+        attempt_id=attempt,
+        execute=lambda vm: {"vm_id": vm.vm_id, "attempt_id": vm.attempt_id},
+    )
+
+    assert outcome.state == "completed"
+    assert outcome.result["attempt_id"] == attempt
+    assert provisioner.created == [(f"vm-{attempt}", 600)]
+    assert provisioner.ready[0][0] == f"vm-{attempt}"
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+def test_attempt_vm_is_destroyed_when_execution_fails():
+    provisioner = FakeProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+
+    outcome = lifecycle.run(
+        attempt_id=str(uuid4()),
+        execute=lambda vm: (_ for _ in ()).throw(RuntimeError("worker crashed")),
+    )
+
+    assert outcome.state == "execution_failed"
+    assert provisioner.destroyed
+    assert evidence[0]["execution_error"] == "RuntimeError"
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+def test_teardown_must_be_independently_verified():
+    provisioner = FakeProvisioner(remains=True)
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+
+    with pytest.raises(ValidationVMLifecycleError, match="teardown was not verified"):
+        lifecycle.run(attempt_id=str(uuid4()), execute=lambda vm: "ok")
+
+    assert evidence[0]["teardown"] == "verification_failed"
+
+
+def test_evidence_sink_failure_is_a_hard_failure():
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=FakeProvisioner(),
+        record_evidence=lambda record: (_ for _ in ()).throw(RuntimeError("sink unavailable")),
+    )
+
+    with pytest.raises(ValidationVMLifecycleError, match="evidence could not be durably recorded"):
+        lifecycle.run(attempt_id=str(uuid4()), execute=lambda vm: "ok")
+
+
+def test_noncanonical_attempt_id_is_rejected_before_provisioning():
+    provisioner = FakeProvisioner()
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=lambda record: None,
+    )
+
+    with pytest.raises(ValidationVMLifecycleError, match="canonical UUID"):
+        lifecycle.run(attempt_id="NOT-A-UUID", execute=lambda vm: None)
+
+    assert provisioner.created == []
