@@ -1,4 +1,4 @@
-# Production OMNIS stack: PostgreSQL on Neon, private Ollama, HTTPS via Caddy.
+# Production OMNIS API: PostgreSQL on Neon, OpenRouter inference, HTTPS via Caddy.
 # Run from this directory:
 #   docker compose -f docker-compose.production.yml config
 #   docker compose -f docker-compose.production.yml up -d --build
@@ -13,9 +13,9 @@ services:
       OMNIS_DATABASE_URL: ${OMNIS_DATABASE_URL:?Set OMNIS_DATABASE_URL to the omnis_app DSN}
       OMNIS_API_KEY_PEPPER: ${OMNIS_API_KEY_PEPPER:?Set a 32+ character API pepper}
       OMNIS_API_TOKEN: ${OMNIS_API_TOKEN:?Set a strong legacy API token}
-      OMNIS_OLLAMA_BASE_URL: http://ollama:11434
-      OMNIS_OLLAMA_MODEL: ${OMNIS_OLLAMA_MODEL:-qwen2.5:3b}
-      OMNIS_OLLAMA_TIMEOUT_SECONDS: ${OMNIS_OLLAMA_TIMEOUT_SECONDS:-180}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in the secret environment}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openrouter/free}
+      OPENROUTER_TIMEOUT_SECONDS: ${OPENROUTER_TIMEOUT_SECONDS:-120}
       OMNIS_EVIDENCE_DB: /data/evidence.sqlite3
     expose:
       - "8080"
@@ -31,9 +31,6 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
-    depends_on:
-      ollama-model-init:
-        condition: service_completed_successfully
     healthcheck:
       test:
         - CMD
@@ -44,35 +41,6 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 3
-    networks:
-      - app-private
-
-  ollama:
-    image: ollama/ollama:latest
-    volumes:
-      - ollama-models:/root/.ollama
-    restart: unless-stopped
-    expose:
-      - "11434"
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 15s
-      timeout: 10s
-      start_period: 30s
-      retries: 10
-    networks:
-      - app-private
-
-  ollama-model-init:
-    image: ollama/ollama:latest
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["ollama pull ${OMNIS_OLLAMA_MODEL:-qwen2.5:3b}"]
-    volumes:
-      - ollama-models:/root/.ollama
-    restart: "no"
-    depends_on:
-      ollama:
-        condition: service_healthy
     networks:
       - app-private
 
@@ -98,7 +66,6 @@ services:
 
 volumes:
   omnis-data:
-  ollama-models:
   caddy-data:
   caddy-config:
 
