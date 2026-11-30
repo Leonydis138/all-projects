@@ -6,6 +6,7 @@
   "description": "Source-controlled Cloudflare Worker for the Vantage Sentinel control plane.",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check src/worker.js && node --check src/dashboard.js && node --check src/logic.js && node --check src/collect.js && node --check src/briefing.js && npm test"
+    "build": "npx --yes wrangler@4.169.1 deploy --dry-run --outdir dist --config wrangler.jsonc",
+    "check": "node --check src/worker.js && node --check src/dashboard.js && node --check src/logic.js && node --check src/collect.js && node --check src/briefing.js && npm test && npm run build"
   }
 }
