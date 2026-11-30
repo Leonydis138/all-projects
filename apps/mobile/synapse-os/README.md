@@ -26,7 +26,7 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 ## Connect to a server
 
 1. Deploy the OMNIS backend and configure PostgreSQL migrations 001-029, including a non-owner runtime role.
-2. Configure a private Ollama service and download the selected model on the backend host.
+2. Configure `OPENROUTER_API_KEY` and the selected `OPENROUTER_MODEL` in the backend's secret environment; do not put the key in the Android app.
 3. Configure the tenant credential with the required `identity:read`, `assistant:use`, and relevant evidence permissions.
 4. Make the backend reachable from the phone through a trusted HTTPS endpoint.
 5. Open OMNIS, enter the HTTPS server URL and tenant credential, then select **Connect securely**.
@@ -37,7 +37,7 @@ The app rejects plain HTTP and does not bundle credentials. The credential is en
 
 - The mobile HTTP client refuses redirects (including HTTPS downgrade redirects) so tenant bearer credentials cannot be replayed to a redirect target.
 - A failed replacement login clears the previously stored encrypted credential and tenant-specific in-memory view state.
-- Never expose the Ollama API directly to the public internet.
+- Never bundle or expose the OpenRouter API key in the Android application.
 - Never enter `OMNIS_API_TOKEN` (the legacy shared service token) into the mobile app.
 - Use a tenant-scoped credential issued by an OMNIS tenant administrator.
 - Use a valid TLS certificate and keep the backend on a private network or behind a properly configured HTTPS reverse proxy.
