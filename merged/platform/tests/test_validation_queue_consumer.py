@@ -201,3 +201,20 @@ def test_claim_response_attempt_or_worker_mismatch_fails_closed():
     assert queue.releases == []
     assert worker.calls == []
     assert submitted == []
+
+
+def test_health_snapshot_tracks_poll_success_without_exposing_payloads():
+    consumer, queue, artifacts, worker, submitted, _ = fixture()
+    before = consumer.health_snapshot()
+    assert before["live"] is True
+    assert before["ready"] is False
+    assert before["processed"] == 0
+
+    consumer.run_once()
+    after = consumer.health_snapshot()
+    assert after["ready"] is True
+    assert after["processed"] == 1
+    assert after["acknowledged"] == 1
+    assert after["last_success_at"] is not None
+    assert "message" not in after
+    assert "token" not in after
