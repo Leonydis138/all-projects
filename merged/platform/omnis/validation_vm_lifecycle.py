@@ -8,7 +8,6 @@ supply a cloud-provider implementation or prove a deployed provider policy.
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
@@ -91,6 +90,7 @@ class DisposableAttemptVMLifecycle:
         provider = "unknown"
         result = None
         execution_error = None
+        fatal_exception: BaseException | None = None
         teardown = "not_created"
         ready = False
         try:
@@ -120,6 +120,12 @@ class DisposableAttemptVMLifecycle:
             result = execute(vm)
         except Exception as exc:
             execution_error = type(exc).__name__
+        except BaseException as exc:
+            # KeyboardInterrupt/SystemExit/GeneratorExit must not bypass the
+            # evidence sink. Preserve the original exception for re-raise only
+            # after teardown and durable evidence have both been attempted.
+            execution_error = type(exc).__name__
+            fatal_exception = exc
         finally:
             if vm_id is not None:
                 try:
@@ -146,10 +152,15 @@ class DisposableAttemptVMLifecycle:
         except Exception as exc:
             raise ValidationVMLifecycleError(
                 "VM lifecycle evidence could not be durably recorded"
-            ) from exc
+            ) from (fatal_exception or exc)
 
         if teardown not in {"verified_removed", "not_created"}:
-            raise ValidationVMLifecycleError("attempt VM teardown was not verified")
+            error = ValidationVMLifecycleError("attempt VM teardown was not verified")
+            if fatal_exception is not None:
+                raise error from fatal_exception
+            raise error
+        if fatal_exception is not None:
+            raise fatal_exception
         if execution_error is not None:
             return AttemptVMOutcome(attempt, "execution_failed", None, evidence)
         return AttemptVMOutcome(attempt, "completed", result, evidence)
