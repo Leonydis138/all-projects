@@ -111,7 +111,7 @@ def validation_dsn():
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO omnis_validation_collector")
-        db.execute("GRANT SELECT, INSERT ON omnis.tenant_audit_event TO omnis_validation_collector")
+        db.execute("GRANT SELECT, INSERT ON omnis.audit_event TO omnis_validation_collector")
         db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer")
         db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job, omnis.tenant_validation_dispatch TO omnis_validation_consumer")
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
@@ -1411,9 +1411,10 @@ def test_postgres16_queue_consumer_claims_executes_collects_and_acknowledges(val
             (job["tenant_id"], job["job_id"]),
         ).fetchone()[0]
         audit_count = db.execute(
-            """SELECT count(*) FROM omnis.tenant_audit_event
-               WHERE tenant_id=%s AND event_type LIKE 'tenant.engineering_validation.%'""",
-            (job["tenant_id"],),
+            """SELECT count(*) FROM omnis.audit_event
+               WHERE event_type='tenant.engineering.validation.verified'
+                 AND payload->>'attempt_id'=%s""",
+            (dispatch["attempt_id"],),
         ).fetchone()[0]
 
     assert dispatch_state == "passed"
