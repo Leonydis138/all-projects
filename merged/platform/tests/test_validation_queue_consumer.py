@@ -106,7 +106,14 @@ def fixture(*, claim_error=None, result_error=None):
         if result_error:
             raise result_error
         submitted.append(envelope)
-        return {"accepted": True}
+        return {
+            "validation_id": str(uuid4()),
+            "tenant_id": tenant,
+            "job_id": job,
+            "attempt_id": attempt,
+            "status": "passed",
+            "idempotent_replay": False,
+        }
 
     consumer = ValidationQueueConsumer(
         queue=queue,
@@ -201,6 +208,74 @@ def test_claim_response_attempt_or_worker_mismatch_fails_closed():
     assert queue.releases == []
     assert worker.calls == []
     assert submitted == []
+
+
+def _collector_receipt(tenant, job, attempt, **overrides):
+    receipt = {
+        "validation_id": str(uuid4()),
+        "tenant_id": tenant,
+        "job_id": job,
+        "attempt_id": attempt,
+        "status": "passed",
+        "idempotent_replay": False,
+    }
+    receipt.update(overrides)
+    return receipt
+
+
+@pytest.mark.parametrize(
+    "receipt_kind",
+    ["none", "empty", "accepted_flag_only", "wrong_attempt", "wrong_tenant",
+     "wrong_job", "missing_validation_id", "invalid_validation_id", "invalid_replay_flag"],
+)
+def test_invalid_collector_receipt_never_acknowledges_or_deletes_artifact(receipt_kind):
+    consumer, queue, artifacts, worker, submitted, attempt = fixture()
+    message = queue.receive()[0]["message"]
+    receipt = _collector_receipt(message["tenant_id"], message["job_id"], attempt)
+    if receipt_kind == "none":
+        receipt = None
+    elif receipt_kind == "empty":
+        receipt = {}
+    elif receipt_kind == "accepted_flag_only":
+        receipt = {"accepted": True}
+    elif receipt_kind == "wrong_attempt":
+        receipt["attempt_id"] = str(uuid4())
+    elif receipt_kind == "wrong_tenant":
+        receipt["tenant_id"] = str(uuid4())
+    elif receipt_kind == "wrong_job":
+        receipt["job_id"] = str(uuid4())
+    elif receipt_kind == "missing_validation_id":
+        del receipt["validation_id"]
+    elif receipt_kind == "invalid_validation_id":
+        receipt["validation_id"] = "not-a-uuid"
+    elif receipt_kind == "invalid_replay_flag":
+        receipt["idempotent_replay"] = "false"
+    consumer.result_transport = lambda envelope, token: receipt
+
+    outcome = consumer.run_once()[0]
+
+    assert outcome.state == "result_rejected"
+    assert queue.acks == []
+    assert queue.releases == []
+    assert worker.calls
+    assert artifacts.deleted == []
+
+
+@pytest.mark.parametrize("status", ["running", "pending", "unknown"])
+def test_nonterminal_collector_receipt_never_acknowledges(status):
+    consumer, queue, artifacts, worker, submitted, attempt = fixture()
+    consumer.result_transport = lambda envelope, token: _collector_receipt(
+        queue.receive()[0]["message"]["tenant_id"],
+        queue.receive()[0]["message"]["job_id"],
+        attempt,
+        status=status,
+    )
+
+    outcome = consumer.run_once()[0]
+
+    assert outcome.state == "result_rejected"
+    assert queue.acks == []
+    assert artifacts.deleted == []
 
 
 def test_health_snapshot_tracks_poll_success_without_exposing_payloads():
