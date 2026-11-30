@@ -16,6 +16,7 @@ jobs:
           name: Verify disposable machine and Docker runtime
           command: |
             set -euo pipefail
+            bash -n scripts/ci/omnis_worker_vm_acceptance.sh
             docker version
             docker info
             python3 --version
