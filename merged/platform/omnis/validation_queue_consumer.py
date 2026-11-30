@@ -176,6 +176,8 @@ class ValidationQueueConsumer:
         self, delivery: Mapping[str, Any], *, cancel_event: threading.Event | None = None
     ) -> ConsumerOutcome:
         """Process one leased delivery; ambiguous network outcomes are never released."""
+        if not isinstance(delivery, Mapping):
+            raise ValidationConsumerError("queue delivery must be an object")
         if cancel_event is not None and cancel_event.is_set():
             self.queue.release(
                 queue_id=delivery["queue_id"],
@@ -188,8 +190,6 @@ class ValidationQueueConsumer:
                 "cancelled_before_claim",
                 "shutdown requested before authenticated claim",
             )
-        if not isinstance(delivery, Mapping):
-            raise ValidationConsumerError("queue delivery must be an object")
         message = parse_validation_dispatch_message(delivery.get("message")).to_dict()
         attempt_id = message["attempt_id"]
         if message["worker_id"] != self.worker_id:
