@@ -49,6 +49,8 @@ try {
   execFileSync(
     "pnpm",
     [
+      "--filter",
+      "@workspace/api-server",
       "exec",
       "puppeteer",
       "browsers",
