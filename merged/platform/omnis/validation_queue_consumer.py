@@ -172,8 +172,22 @@ class ValidationQueueConsumer:
             raise ValidationConsumerError("signed manifest audience does not match worker identity")
         return manifest
 
-    def process_delivery(self, delivery: Mapping[str, Any]) -> ConsumerOutcome:
+    def process_delivery(
+        self, delivery: Mapping[str, Any], *, cancel_event: threading.Event | None = None
+    ) -> ConsumerOutcome:
         """Process one leased delivery; ambiguous network outcomes are never released."""
+        if cancel_event is not None and cancel_event.is_set():
+            self.queue.release(
+                queue_id=delivery["queue_id"],
+                lease_token=delivery["lease_token"],
+                consumer_id=self.consumer_id,
+                delay_seconds=self.release_delay_seconds,
+            )
+            return ConsumerOutcome(
+                str(delivery.get("message", {}).get("attempt_id", "unknown")),
+                "cancelled_before_claim",
+                "shutdown requested before authenticated claim",
+            )
         if not isinstance(delivery, Mapping):
             raise ValidationConsumerError("queue delivery must be an object")
         message = parse_validation_dispatch_message(delivery.get("message")).to_dict()
@@ -225,12 +239,15 @@ class ValidationQueueConsumer:
             if artifact.patch_sha256 != payload.get("patch_sha256"):
                 raise ValidationConsumerError("staged patch digest differs from signed manifest")
             policy = self.policy_resolver(payload.get("profile_id"))
-            signed_result = self.signed_worker.execute(
-                manifest_document=dict(manifest),
-                repository_snapshot=str(artifact.snapshot_path),
-                patch=artifact.patch,
-                policy=policy,
-            )
+            execute_arguments = {
+                "manifest_document": dict(manifest),
+                "repository_snapshot": str(artifact.snapshot_path),
+                "patch": artifact.patch,
+                "policy": policy,
+            }
+            if cancel_event is not None:
+                execute_arguments["cancel_event"] = cancel_event
+            signed_result = self.signed_worker.execute(**execute_arguments)
             if lease_lost.is_set():
                 return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed before result submission")
 
@@ -293,7 +310,9 @@ class ValidationQueueConsumer:
                 # Do not leave a renewal thread running after terminal ack.
                 lease_lost.set()
 
-    def run_once(self, *, limit: int = 1) -> list[ConsumerOutcome]:
+    def run_once(
+        self, *, limit: int = 1, cancel_event: threading.Event | None = None
+    ) -> list[ConsumerOutcome]:
         """Receive and process a bounded batch of queue messages."""
         try:
             deliveries = self.queue.receive(
@@ -304,7 +323,7 @@ class ValidationQueueConsumer:
             )
             outcomes = []
             for delivery in deliveries:
-                outcomes.append(self.process_delivery(delivery))
+                outcomes.append(self.process_delivery(delivery, cancel_event=cancel_event))
             with self._health_lock:
                 now = time.time()
                 self._health["last_poll_at"] = now
@@ -334,7 +353,7 @@ class ValidationQueueConsumer:
             raise ValueError("batch size must be between 1 and 10")
         while not stop_event.is_set():
             try:
-                outcomes = self.run_once(limit=batch_size)
+                outcomes = self.run_once(limit=batch_size, cancel_event=stop_event)
                 if not outcomes:
                     stop_event.wait(poll_interval_seconds)
             except Exception:
