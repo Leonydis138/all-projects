@@ -119,6 +119,24 @@ def test_result_endpoint_rejects_worker_identity_spoofing_before_collector():
     assert calls == []
 
 
+def test_result_endpoint_rejects_credential_from_another_attempt():
+    client, key, _, collector = fixture()
+    calls = []
+    collector.record_verified_result = lambda **kwargs: calls.append(kwargs)
+    payload = body()
+    payload["result_document"]["payload"]["attempt_id"] = str(uuid4())
+    token = issue_worker_credential(
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key,
+        audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+    )
+    response = client.post(
+        "/internal/validation/results", json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+    assert calls == []
+
+
 def test_result_endpoint_rejects_duplicate_json_keys():
     client, key, _, collector = fixture()
     calls = []
