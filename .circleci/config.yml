@@ -44,7 +44,7 @@ jobs:
             if not record["circleci_workflow_id"] or not record["circleci_sha"]:
                 raise SystemExit("CircleCI workflow identity is unavailable")
             Path("/tmp/omnis-worker-acceptance/machine-job-execution.json").write_text(
-                json.dumps(record, indent=2, sort_keys=True) + "\\n",
+                json.dumps(record, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
             PY
