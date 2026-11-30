@@ -66,10 +66,10 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 **Objective:** make AI capabilities usable without paid hosted inference and provide a governed path from analysis to tested code changes.
 
-- [x] Replace the mandatory Anthropic assistant dependency with a configurable self-hosted Ollama runtime.
+- [x] Replace the mandatory Anthropic assistant dependency with OpenRouter's hosted API; use the free model router by default.
 - [x] Keep inference provider configuration separate from tenant conversation storage and COVENANT governance.
 - [x] Expose only non-secret model/provider metadata to the UI; keep provider URLs and credentials out of browser responses.
-- [ ] Add deployment documentation and a verified Ollama model installation/health check for each supported environment.
+- [x] Document OpenRouter server-side configuration and free-tier limitations.
 - [ ] Add retrieval-backed web research with source provenance, SSRF controls, and tenant-scoped evidence.
 - [ ] Implement a sandboxed code-change proposal pipeline: repository snapshot, patch generation, isolated tests, security review, human approval, and pull request creation.
 - [ ] Add durable agent jobs, cancellation, budgets, replayable traces, and per-tenant usage controls.
@@ -131,7 +131,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Connect mobile screens to live tenant identity, usage, persistent assistant conversations, and controlled source acquisition APIs.
 - [x] Add a CircleCI Free pipeline for catalog validation, PostgreSQL-backed platform tests, and Android APK build/test.
 - [x] Enable the repository in the owner's CircleCI account and obtain a passing pipeline (seven CircleCI jobs passed on 2026-11-28).
-- [ ] Deploy the FastAPI/PostgreSQL/Ollama backend behind a trusted HTTPS endpoint reachable by the Android client.
+- [ ] Deploy the FastAPI/PostgreSQL backend behind a trusted HTTPS endpoint reachable by the Android client; assistant inference is served by OpenRouter.
 - [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
 
 
