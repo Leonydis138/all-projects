@@ -68,7 +68,7 @@ def test_worker_claim_endpoint_rejects_plain_http_before_authentication():
     app = FastAPI()
     app.include_router(router, prefix="/v1")
     client = TestClient(app)
-    token = issue_worker_credential(worker_id=worker_id, private_key=key)
+    token = issue_worker_credential(worker_id=worker_id, attempt_id=str(uuid4()), private_key=key)
 
     response = client.post(
         "/v1/internal/validation/dispatch/claim",

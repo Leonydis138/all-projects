@@ -25,6 +25,7 @@ from omnis.validation_worker_runtime import (
 
 
 WORKER = "worker-result-01"
+ATTEMPT = str(uuid4())
 
 
 def fixture():
@@ -64,7 +65,7 @@ def body():
         "tenant_id": str(uuid4()),
         "job_id": str(uuid4()),
         "manifest_document": {"payload": {"tenant_id": "signed"}},
-        "result_document": {"payload": {"worker_id": WORKER}},
+        "result_document": {"payload": {"worker_id": WORKER, "attempt_id": ATTEMPT}},
     }
 
 
@@ -75,7 +76,7 @@ def test_result_endpoint_authenticates_and_delegates_full_envelope():
         "validation_id": str(uuid4()), "status": "passed", "idempotent_replay": False
     }
     token = issue_worker_credential(
-        worker_id=WORKER, private_key=key, audience=WORKER_RESULT_CREDENTIAL_AUDIENCE
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, audience=WORKER_RESULT_CREDENTIAL_AUDIENCE
     )
     response = client.post(
         "/internal/validation/results",
@@ -92,7 +93,7 @@ def test_result_endpoint_rejects_claim_audience_credential_before_collector():
     client, key, _, collector = fixture()
     calls = []
     collector.record_verified_result = lambda **kwargs: calls.append(kwargs)
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
     response = client.post(
         "/internal/validation/results", json=body(),
         headers={"Authorization": f"Bearer {token}"},
@@ -108,7 +109,7 @@ def test_result_endpoint_rejects_worker_identity_spoofing_before_collector():
     payload = body()
     payload["result_document"]["payload"]["worker_id"] = "worker-other"
     token = issue_worker_credential(
-        worker_id=WORKER, private_key=key, audience=WORKER_RESULT_CREDENTIAL_AUDIENCE
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, audience=WORKER_RESULT_CREDENTIAL_AUDIENCE
     )
     response = client.post(
         "/internal/validation/results", json=payload,
@@ -118,12 +119,30 @@ def test_result_endpoint_rejects_worker_identity_spoofing_before_collector():
     assert calls == []
 
 
+def test_result_endpoint_rejects_credential_from_another_attempt():
+    client, key, _, collector = fixture()
+    calls = []
+    collector.record_verified_result = lambda **kwargs: calls.append(kwargs)
+    payload = body()
+    payload["result_document"]["payload"]["attempt_id"] = str(uuid4())
+    token = issue_worker_credential(
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key,
+        audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+    )
+    response = client.post(
+        "/internal/validation/results", json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+    assert calls == []
+
+
 def test_result_endpoint_rejects_duplicate_json_keys():
     client, key, _, collector = fixture()
     calls = []
     collector.record_verified_result = lambda **kwargs: calls.append(kwargs)
     token = issue_worker_credential(
-        worker_id=WORKER, private_key=key, audience=WORKER_RESULT_CREDENTIAL_AUDIENCE
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, audience=WORKER_RESULT_CREDENTIAL_AUDIENCE
     )
     response = client.post(
         "/internal/validation/results",

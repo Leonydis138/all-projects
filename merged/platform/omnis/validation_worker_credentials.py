@@ -64,13 +64,19 @@ def _parse_time(value: Any, field: str) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
-def issue_worker_credential(*, worker_id: str, private_key: Any,
+def issue_worker_credential(*, worker_id: str, attempt_id: str, private_key: Any,
                             lifetime_seconds: int = 120,
                             audience: str = WORKER_CREDENTIAL_AUDIENCE,
                             now: datetime | None = None) -> str:
     """Issue a compact signed bearer credential for a provisioned worker."""
     if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
         raise WorkerCredentialError("worker_id is invalid")
+    try:
+        canonical_attempt_id = str(UUID(attempt_id))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise WorkerCredentialError("attempt_id must be a canonical UUID") from exc
+    if canonical_attempt_id != attempt_id:
+        raise WorkerCredentialError("attempt_id must be a canonical UUID")
     if isinstance(lifetime_seconds, bool) or not isinstance(lifetime_seconds, int) or not 1 <= lifetime_seconds <= _MAX_CREDENTIAL_LIFETIME_SECONDS:
         raise WorkerCredentialError("credential lifetime must be between 1 and 300 seconds")
     if audience not in _WORKER_CREDENTIAL_AUDIENCES:
@@ -82,6 +88,7 @@ def issue_worker_credential(*, worker_id: str, private_key: Any,
     payload = {
         "schema": "omnis-validation-worker-credential-v1",
         "worker_id": worker_id,
+        "attempt_id": canonical_attempt_id,
         "audience": audience,
         "token_id": str(uuid4()),
         "issued_at": issued.isoformat(),
@@ -119,7 +126,7 @@ class WorkerCredentialVerifier:
         self.clock_skew_seconds = clock_skew_seconds
         self.max_lifetime_seconds = max_lifetime_seconds
 
-    def verify(self, token: str, *, now: datetime | None = None) -> str:
+    def verify(self, token: str, *, expected_attempt_id: str, now: datetime | None = None) -> str:
         if not isinstance(token, str) or not 1 <= len(token) <= 8192 or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
             raise WorkerCredentialError("bearer credential is malformed")
         try:
@@ -135,13 +142,22 @@ class WorkerCredentialVerifier:
                                       expected_purpose=WORKER_CREDENTIAL_PURPOSE)
         except (ValueError, UnicodeError, binascii.Error, ValidationProtocolError) as exc:
             raise WorkerCredentialError("bearer credential signature or encoding is invalid") from exc
-        if set(payload) != {"schema", "worker_id", "audience", "token_id", "issued_at", "expires_at"}:
+        if set(payload) != {"schema", "worker_id", "attempt_id", "audience", "token_id", "issued_at", "expires_at"}:
             raise WorkerCredentialError("credential claims are incomplete or contain unsupported fields")
         if payload.get("schema") != "omnis-validation-worker-credential-v1" or payload.get("audience") != self.audience:
             raise WorkerCredentialError("credential schema or audience is not accepted")
         worker_id = payload.get("worker_id")
         if not isinstance(worker_id, str) or not _WORKER_ID.fullmatch(worker_id):
             raise WorkerCredentialError("credential worker identity is malformed")
+        try:
+            credential_attempt_id = str(UUID(payload.get("attempt_id")))
+            expected_attempt = str(UUID(expected_attempt_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise WorkerCredentialError("attempt_id must be a canonical UUID") from exc
+        if credential_attempt_id != payload.get("attempt_id") or expected_attempt != expected_attempt_id:
+            raise WorkerCredentialError("attempt_id must be canonical")
+        if credential_attempt_id != expected_attempt:
+            raise WorkerCredentialError("credential is not bound to this attempt")
         try:
             token_id = str(UUID(payload.get("token_id")))
         except (ValueError, TypeError, AttributeError) as exc:
@@ -188,14 +204,6 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
     async def claim_dispatch(request: Request):
         if require_https and request.url.scheme != "https":
             raise HTTPException(status_code=400, detail="https_required")
-        authorization = request.headers.get("authorization", "")
-        scheme, _, token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not token or " " in token.strip():
-            raise HTTPException(status_code=401, detail="worker_credential_required")
-        try:
-            worker_id = verifier.verify(token.strip())
-        except WorkerCredentialError as exc:
-            raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise HTTPException(status_code=415, detail="application_json_required")
         content_length = request.headers.get("content-length")
@@ -214,9 +222,23 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             envelope = json.loads(body, object_pairs_hook=_unique_json_object)
             if not isinstance(envelope, dict):
                 raise ValueError("dispatch envelope must be an object")
-            # The claim service performs synchronous PostgreSQL I/O. Keep it
-            # off the ASGI event loop so one slow database call cannot stall
-            # unrelated worker claims or health requests.
+        except HTTPException:
+            raise
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail="dispatch_envelope_invalid") from exc
+
+        authorization = request.headers.get("authorization", "")
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token or " " in token.strip():
+            raise HTTPException(status_code=401, detail="worker_credential_required")
+        try:
+            worker_id = verifier.verify(
+                token.strip(), expected_attempt_id=envelope.get("attempt_id")
+            )
+        except WorkerCredentialError as exc:
+            raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
+
+        try:
             result = await run_in_threadpool(
                 service.claim,
                 queue_message=envelope,
@@ -227,7 +249,5 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             if "does not match" in str(exc):
                 raise HTTPException(status_code=403, detail="worker_dispatch_mismatch") from exc
             raise HTTPException(status_code=409, detail="dispatch_unavailable") from exc
-        except (ValueError, TypeError) as exc:
-            raise HTTPException(status_code=400, detail="dispatch_envelope_invalid") from exc
 
     return router
