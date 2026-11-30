@@ -75,7 +75,7 @@ def test_expired_and_not_yet_valid_credentials_are_rejected():
         worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, now=now - timedelta(minutes=10)
     )
     future = issue_worker_credential(
-        worker_id=WORKER, private_key=key, now=now + timedelta(minutes=2)
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, now=now + timedelta(minutes=2)
     )
     with pytest.raises(WorkerCredentialError, match="expired"):
         verifier.verify(expired, expected_attempt_id=ATTEMPT, now=now)
@@ -132,7 +132,7 @@ def test_claim_route_authenticates_before_calling_ledger():
     app.include_router(create_worker_claim_router(service=service, verifier=verifier))
     client = TestClient(app)
     body = envelope()
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
 
     response = client.post(
         "/internal/validation/dispatch/claim",
@@ -154,7 +154,7 @@ def test_claim_route_rejects_duplicate_json_fields_without_database_access():
     app = FastAPI()
     app.include_router(create_worker_claim_router(service=service, verifier=verifier))
     client = TestClient(app)
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
     envelope_json = (
         '{"schema":"' + MESSAGE_SCHEMA + '",'
         '"tenant_id":"' + str(uuid4()) + '",'
@@ -210,7 +210,7 @@ def test_claim_route_rejects_queue_worker_spoofing_before_database_access():
     app = FastAPI()
     app.include_router(create_worker_claim_router(service=service, verifier=verifier))
     client = TestClient(app)
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
 
     response = client.post(
         "/internal/validation/dispatch/claim",
@@ -231,7 +231,7 @@ def test_claim_route_rejects_oversized_body_before_json_parsing():
     app = FastAPI()
     app.include_router(create_worker_claim_router(service=service, verifier=verifier))
     client = TestClient(app)
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
 
     response = client.post(
         "/internal/validation/dispatch/claim",
@@ -255,7 +255,7 @@ def test_claim_route_requires_json_content_type():
     app = FastAPI()
     app.include_router(create_worker_claim_router(service=service, verifier=verifier))
     client = TestClient(app)
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
 
     response = client.post(
         "/internal/validation/dispatch/claim",
@@ -274,7 +274,7 @@ def test_noncanonical_base64url_alias_of_signed_credential_is_rejected():
     import base64
 
     key, _, _, verifier = fixture()
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
     remainder = len(token) % 4
     assert remainder in {2, 3}
