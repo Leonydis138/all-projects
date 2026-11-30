@@ -377,7 +377,6 @@ workflows:
       - platform-tests
       - android-app
       - vantage-sentinel-worker
-      - vantage-sentinel-worker
 
   nightly-full-validation:
     triggers:
