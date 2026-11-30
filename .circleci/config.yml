@@ -393,3 +393,4 @@ workflows:
       - omnis-command-security
       - platform-tests
       - android-app
+      - vantage-sentinel-worker
