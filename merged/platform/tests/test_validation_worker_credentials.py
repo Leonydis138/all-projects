@@ -114,6 +114,30 @@ def test_credential_lifetime_is_bounded_at_issuance_and_verification():
         verifier.verify(token, expected_attempt_id=ATTEMPT, now=now)
 
 
+def test_credential_cannot_be_replayed_for_a_different_attempt():
+    key, _, _, verifier = fixture()
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
+    with pytest.raises(WorkerCredentialError, match="not bound to this attempt"):
+        verifier.verify(token, expected_attempt_id=str(uuid4()))
+
+
+def test_claim_route_rejects_attempt_mismatch_before_ledger_access():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    response = TestClient(app).post(
+        "/internal/validation/dispatch/claim",
+        json=envelope(attempt_id=str(uuid4())),
+        headers={"Authorization": f"Bearer {issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)}"},
+    )
+    assert response.status_code == 401
+    assert ledger.calls == []
+
+
 def test_tampered_credential_is_rejected():
     key, _, _, verifier = fixture()
     token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
