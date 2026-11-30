@@ -99,6 +99,9 @@ def validation_dsn():
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_collector') THEN
                     CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_consumer') THEN
+                    CREATE ROLE omnis_validation_consumer NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                END IF;
             END
             $$;
         """)
@@ -107,6 +110,12 @@ def validation_dsn():
         db.execute("GRANT SELECT, INSERT, UPDATE ON omnis.tenant_validation_dispatch TO omnis_validation_scheduler")
         db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
+        db.execute("GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO omnis_validation_collector")
+        db.execute("GRANT SELECT, INSERT ON omnis.audit_event TO omnis_validation_collector")
+        db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer")
+        db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job, omnis.tenant_validation_dispatch TO omnis_validation_consumer")
+        db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
+        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
         db.execute("GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_validation_evidence_test")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
@@ -1181,3 +1190,275 @@ def test_approval_is_blocked_while_validation_dispatch_is_active(validation_dsn)
         "approved", "Approve after the active validation completes", AuditStub(),
     )
     assert decided["status"] == "approved"
+
+
+def test_postgres16_queue_consumer_claims_executes_collects_and_acknowledges(validation_dsn, tmp_path):
+    """Real PostgreSQL 16 queue + consumer + signed result collector E2E."""
+    import hashlib
+    import psycopg
+    from psycopg.rows import dict_row
+    from types import SimpleNamespace
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from omnis.postgres_audit import PostgresAuditLog
+    from omnis.postgres_validation_dispatch import PostgresValidationDispatchLedger
+    from omnis.postgres_validation_evidence import PostgresValidationEvidenceCollector
+    from omnis.postgres_validation_nonce import PostgresValidationNonceRegistry
+    from omnis.postgres_validation_queue import PostgresValidationQueue
+    from omnis.signed_validation_worker import SignedValidationWorker, command_vector_sha256
+    from omnis.validation_artifacts import FilesystemValidationArtifactStore
+    from omnis.validation_dispatch_claim import ValidationDispatchClaimService
+    from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrator
+    from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+    from omnis.validation_queue_consumer import ValidationQueueConsumer
+    from omnis.validation_scheduler_runtime import TenantScopedValidationDispatchPublisher
+    from omnis.validation_worker import ValidationPolicy
+
+    job = _seed_job(validation_dsn, "queue-consumer-e2e-" + uuid4().hex)
+    worker_id = "worker-postgres-e2e"
+    commands = (("python", "-m", "pytest", "-q"),)
+    image_digest = "sha256:" + "a" * 64
+    policy = ValidationPolicy(
+        "python-ci",
+        "ghcr.io/example/omnis-validator@" + image_digest,
+        commands,
+    )
+    profile = {
+        "profile_version": "1.0.0",
+        "image_digest": image_digest,
+        "command_sha256": command_vector_sha256(policy),
+    }
+    scheduler_key = Ed25519PrivateKey.generate()
+    worker_key = Ed25519PrivateKey.generate()
+    scheduler_public = public_key_bytes(scheduler_key)
+    worker_public = public_key_bytes(worker_key)
+    scheduler_key_id = key_id_for_public_key(scheduler_public)
+    worker_key_id = key_id_for_public_key(worker_public)
+
+    scheduler_connect = _scheduler_connection_factory(validation_dsn)
+    ledger = PostgresValidationDispatchLedger(
+        validation_dsn, connect_factory=scheduler_connect
+    )
+    issuer = ValidationDispatchIssuer(
+        scheduler_private_key=scheduler_key,
+        nonce_registry=PostgresValidationNonceRegistry(
+            validation_dsn, connect_factory=scheduler_connect
+        ),
+        allowed_profiles={"python-ci": profile},
+        allowed_repositories={"example/project"},
+        trusted_worker_ids={worker_key_id: worker_id},
+        nonce_principal_id=job["actor_id"],
+    )
+    publisher = TenantScopedValidationDispatchPublisher(
+        ledger=ledger,
+        dsn=validation_dsn,
+        connect_factory=scheduler_connect,
+    )
+    orchestrator = ValidationDispatchOrchestrator(
+        issuer=issuer, ledger=ledger, publisher=publisher
+    )
+
+    patch = "diff --git a/example.py b/example.py\\n+print('validated')\\n"
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    (snapshot / "example.py").write_text("print('base')\\n", encoding="utf-8")
+    from omnis.validation_worker import DockerValidationRunner
+    source_digest = DockerValidationRunner._snapshot_digest(snapshot)
+    patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
+    assert patch_digest == job["patch_sha256"]
+
+    artifacts = FilesystemValidationArtifactStore(tmp_path / "private-artifacts")
+    dispatch = orchestrator.dispatch(
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        job_id=job["job_id"],
+        worker_id=worker_id,
+        repository="example/project",
+        base_commit_sha="b" * 40,
+        proposal_sha256=job["proposal_sha256"],
+        patch_sha256=patch_digest,
+        source_tree_sha256=source_digest,
+        profile_id="python-ci",
+    )
+    artifacts.put(
+        attempt_id=dispatch["attempt_id"],
+        snapshot_path=snapshot,
+        patch=patch,
+        expected_source_tree_sha256=source_digest,
+        expected_patch_sha256=patch_digest,
+    )
+
+    def consumer_connect():
+        db = psycopg.connect(validation_dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_consumer")
+        return db
+
+    queue = PostgresValidationQueue(
+        validation_dsn,
+        tenant_id=job["tenant_id"],
+        principal_id=job["actor_id"],
+        connect_factory=consumer_connect,
+    )
+    claim_service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=job["actor_id"]
+    )
+
+    class FakeRunner:
+        def run(self, repository_snapshot, patch_text, selected_policy, *,
+                expected_patch_sha256=None, expected_source_tree_sha256=None):
+            assert patch_text == patch
+            assert selected_policy == policy
+            assert expected_patch_sha256 == patch_digest
+            assert expected_source_tree_sha256 == source_digest
+            now = datetime.now(timezone.utc).isoformat()
+            stdout = "validation passed"
+            stderr = ""
+            return SimpleNamespace(
+                status="passed",
+                exit_code=0,
+                patch_sha256=patch_digest,
+                started_at=now,
+                completed_at=now,
+                report={
+                    "base_snapshot_sha256": source_digest,
+                    "stdout": stdout,
+                    "stderr": stderr,
+                    "stdout_sha256": hashlib.sha256(stdout.encode()).hexdigest(),
+                    "stderr_sha256": hashlib.sha256(b"").hexdigest(),
+                },
+            )
+
+    signed_worker = SignedValidationWorker(
+        runner=FakeRunner(),
+        worker_id=worker_id,
+        worker_private_key=worker_key,
+        trusted_scheduler_keys={scheduler_key_id: scheduler_public},
+        expected_audience=worker_id,
+        allowed_profiles={"python-ci": profile},
+    )
+
+    def collector_connect():
+        db = psycopg.connect(validation_dsn, row_factory=dict_row)
+        db.execute("SET ROLE omnis_validation_collector")
+        return db
+
+    collector = PostgresValidationEvidenceCollector(
+        validation_dsn,
+        trusted_scheduler_keys={scheduler_key_id: scheduler_public},
+        trusted_worker_keys={worker_key_id: worker_public},
+        trusted_worker_ids={worker_key_id: worker_id},
+        allowed_profiles={"python-ci": profile},
+        expected_audience=worker_id,
+        collector_principal_id=job["actor_id"],
+        connect_factory=collector_connect,
+    )
+    audit = PostgresAuditLog(
+        validation_dsn,
+        actor="omnis-validation-result-collector",
+        connect_factory=collector_connect,
+    )
+
+    def claim_transport(message, token):
+        assert token == "attempt-bound-claim-token"
+        return claim_service.claim(
+            queue_message=message,
+            authenticated_worker_id=worker_id,
+        )
+
+    def result_transport(envelope, token):
+        assert token == "attempt-bound-result-token"
+        return collector.record_verified_result(
+            manifest_document=envelope["manifest_document"],
+            result_document=envelope["result_document"],
+            tenant_id=envelope["tenant_id"],
+            job_id=envelope["job_id"],
+            audit_log=audit,
+        )
+
+    consumer = ValidationQueueConsumer(
+        queue=queue,
+        artifact_store=artifacts,
+        signed_worker=signed_worker,
+        worker_id=worker_id,
+        consumer_id="consumer-postgres-e2e",
+        policy_resolver=lambda profile_id: policy if profile_id == "python-ci" else None,
+        claim_transport=claim_transport,
+        result_transport=result_transport,
+        claim_credential=lambda attempt_id: "attempt-bound-claim-token",
+        result_credential=lambda attempt_id: "attempt-bound-result-token",
+        lease_seconds=30,
+        renewal_interval_seconds=10,
+    )
+
+    outcome = consumer.run_once()[0]
+    assert outcome.state == "acknowledged"
+    assert outcome.attempt_id == dispatch["attempt_id"]
+
+    with psycopg.connect(validation_dsn) as db:
+        dispatch_state = db.execute(
+            """SELECT state FROM omnis.tenant_validation_dispatch
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], dispatch["attempt_id"]),
+        ).fetchone()[0]
+        queue_row = db.execute(
+            """SELECT acked_at, lease_token FROM omnis.tenant_validation_dispatch_queue
+               WHERE tenant_id=%s AND attempt_id=%s""",
+            (job["tenant_id"], dispatch["attempt_id"]),
+        ).fetchone()
+        evidence_count = db.execute(
+            """SELECT count(*) FROM omnis.tenant_engineering_validation
+               WHERE tenant_id=%s AND job_id=%s AND status='passed'""",
+            (job["tenant_id"], job["job_id"]),
+        ).fetchone()[0]
+        audit_count = db.execute(
+            """SELECT count(*) FROM omnis.audit_event
+               WHERE event_type='tenant.engineering.validation.verified'
+                 AND payload->>'attempt_id'=%s""",
+            (dispatch["attempt_id"],),
+        ).fetchone()[0]
+
+    assert dispatch_state == "passed"
+    assert queue_row[0] is not None
+    assert queue_row[1] is None
+    assert evidence_count == 1
+    assert audit_count >= 1
+    assert not (artifacts.root / dispatch["attempt_id"]).exists()
+
+
+def test_validation_consumer_and_collector_database_roles_are_least_privilege(validation_dsn):
+    import psycopg
+
+    with psycopg.connect(validation_dsn) as db:
+        consumer = db.execute(
+            """SELECT
+                 has_table_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch', 'SELECT'),
+                 has_table_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch', 'UPDATE'),
+                 has_table_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch_queue', 'INSERT'),
+                 has_column_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch_queue', 'lease_token', 'UPDATE'),
+                 has_column_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch_queue', 'message_json', 'UPDATE')
+            """
+        ).fetchone()
+        collector = db.execute(
+            """SELECT
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.tenant_engineering_validation', 'INSERT'),
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.tenant_engineering_validation', 'UPDATE'),
+                 has_column_privilege('omnis_validation_collector',
+                   'omnis.tenant_validation_dispatch', 'state', 'UPDATE'),
+                 has_column_privilege('omnis_validation_collector',
+                   'omnis.tenant_validation_dispatch', 'worker_id', 'UPDATE'),
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.audit_event', 'INSERT'),
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.audit_event', 'DELETE')
+            """
+        ).fetchone()
+
+    assert consumer == (True, False, False, True, False)
+    assert collector == (True, False, True, False, True, False)

@@ -17,6 +17,7 @@ import stat
 import subprocess
 import tempfile
 import time
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -252,6 +253,7 @@ class DockerValidationRunner:
         self, repository_snapshot: str | Path, patch: str, policy: ValidationPolicy,
         *, expected_patch_sha256: str | None = None,
         expected_source_tree_sha256: str | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> ValidationResult:
         if not isinstance(patch, str) or not patch or len(patch.encode("utf-8")) > 100_000:
             raise ValidationWorkerError("patch must be non-empty UTF-8 text no larger than 100 KB")
@@ -275,6 +277,9 @@ class DockerValidationRunner:
         exit_code: int | None = None
         timed_out = False
         output_limited = False
+        cancelled = False
+        if cancel_event is not None and not isinstance(cancel_event, threading.Event):
+            raise ValidationWorkerError("cancel_event must be a threading.Event")
         container_name = "omnis-validation-" + uuid4().hex
         created = False
 
@@ -343,6 +348,9 @@ class DockerValidationRunner:
                     selector.register(process.stdout, selectors.EVENT_READ, data="stdout")
                     selector.register(process.stderr, selectors.EVENT_READ, data="stderr")
                     while selector.get_map() or process.poll() is None:
+                        if cancel_event is not None and cancel_event.is_set():
+                            cancelled = True
+                            break
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             timed_out = True
@@ -361,7 +369,7 @@ class DockerValidationRunner:
                                 break
                         if output_limited:
                             break
-                if timed_out or output_limited:
+                if timed_out or output_limited or cancelled:
                     subprocess.run([self.docker_binary, "kill", container_id],
                                    capture_output=True, timeout=10, check=False)
                     process.terminate()
@@ -372,9 +380,9 @@ class DockerValidationRunner:
                     exit_code = process.wait(timeout=5)
                 stdout = bytes(collected["stdout"]).decode("utf-8", errors="replace")
                 stderr = bytes(collected["stderr"]).decode("utf-8", errors="replace")
-                if timed_out or output_limited:
+                if timed_out or output_limited or cancelled:
                     status = "blocked"
-                    exit_code = 124 if timed_out else 125
+                    exit_code = 124 if timed_out else 126 if cancelled else 125
                 else:
                     status = "passed" if exit_code == 0 else "failed"
             except (OSError, subprocess.SubprocessError) as exc:
@@ -402,6 +410,7 @@ class DockerValidationRunner:
             "exit_code": exit_code,
             "timed_out": timed_out,
             "output_limited": output_limited,
+            "cancelled": cancelled,
             "duration_ms": round((time.monotonic() - started_clock) * 1000),
             "stdout": stdout,
             "stderr": stderr,

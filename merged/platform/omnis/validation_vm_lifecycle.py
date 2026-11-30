@@ -1,0 +1,155 @@
+"""Provider-neutral disposable VM lifecycle for one OMNIS attempt.
+
+A provider adapter must create a fresh VM with a provider-enforced TTL, wait
+for readiness, and destroy/query the exact VM ID. This module enforces the
+application lifecycle and emits an evidence record; it does not pretend to
+supply a cloud-provider implementation or prove a deployed provider policy.
+"""
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping
+from uuid import UUID
+
+
+class ValidationVMLifecycleError(RuntimeError):
+    """An attempt VM could not be provisioned or proven destroyed."""
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptVM:
+    vm_id: str
+    attempt_id: str
+    provider: str
+    created_at: str
+    expires_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptVMOutcome:
+    attempt_id: str
+    state: str
+    result: Any
+    evidence: Mapping[str, Any]
+
+
+class DisposableAttemptVMLifecycle:
+    """Provision, run, and verify teardown for exactly one attempt.
+
+    The provisioner contract is:
+      create(attempt_id=..., ttl_seconds=...) -> mapping with vm_id/provider
+      wait_ready(vm_id=..., timeout_seconds=...)
+      destroy(vm_id=...)
+      exists(vm_id=...) -> bool
+
+    record_evidence(record) must durably append the immutable lifecycle record
+    to an operator-controlled audit/evidence sink. Provider tags/TTL must be
+    enforced outside this process so a worker crash cannot leak a VM forever.
+    """
+
+    def __init__(
+        self,
+        *,
+        provisioner: Any,
+        record_evidence: Callable[[Mapping[str, Any]], Any],
+        ttl_seconds: int = 900,
+        ready_timeout_seconds: int = 180,
+    ) -> None:
+        for method in ("create", "wait_ready", "destroy", "exists"):
+            if not callable(getattr(provisioner, method, None)):
+                raise ValueError(f"VM provisioner must implement {method}")
+        if not callable(record_evidence):
+            raise ValueError("record_evidence must be callable")
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 60 <= ttl_seconds <= 3600:
+            raise ValueError("ttl_seconds must be between 60 and 3600")
+        if isinstance(ready_timeout_seconds, bool) or not isinstance(ready_timeout_seconds, int) or not 10 <= ready_timeout_seconds <= 600:
+            raise ValueError("ready_timeout_seconds must be between 10 and 600")
+        self.provisioner = provisioner
+        self.record_evidence = record_evidence
+        self.ttl_seconds = ttl_seconds
+        self.ready_timeout_seconds = ready_timeout_seconds
+
+    @staticmethod
+    def _attempt_id(value: str) -> str:
+        try:
+            canonical = str(UUID(value))
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValidationVMLifecycleError("attempt_id must be a canonical UUID") from exc
+        if canonical != value:
+            raise ValidationVMLifecycleError("attempt_id must be a canonical UUID")
+        return canonical
+
+    def run(self, *, attempt_id: str, execute: Callable[[AttemptVM], Any]) -> AttemptVMOutcome:
+        attempt = self._attempt_id(attempt_id)
+        if not callable(execute):
+            raise ValueError("execute callback must be callable")
+        started = datetime.now(timezone.utc)
+        vm_id = None
+        provider = "unknown"
+        result = None
+        execution_error = None
+        teardown = "not_created"
+        ready = False
+        try:
+            created = self.provisioner.create(
+                attempt_id=attempt, ttl_seconds=self.ttl_seconds
+            )
+            if not isinstance(created, Mapping):
+                raise ValidationVMLifecycleError("VM provisioner returned malformed metadata")
+            vm_id = created.get("vm_id")
+            provider = created.get("provider", "unknown")
+            if not isinstance(vm_id, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,200}", vm_id):
+                raise ValidationVMLifecycleError("VM provisioner returned an invalid VM identity")
+            if not isinstance(provider, str) or not 1 <= len(provider) <= 80:
+                raise ValidationVMLifecycleError("VM provider identity is invalid")
+            self.provisioner.wait_ready(
+                vm_id=vm_id, timeout_seconds=self.ready_timeout_seconds
+            )
+            ready = True
+            expires = started.timestamp() + self.ttl_seconds
+            vm = AttemptVM(
+                vm_id=vm_id,
+                attempt_id=attempt,
+                provider=provider,
+                created_at=started.isoformat(),
+                expires_at=datetime.fromtimestamp(expires, timezone.utc).isoformat(),
+            )
+            result = execute(vm)
+        except Exception as exc:
+            execution_error = type(exc).__name__
+        finally:
+            if vm_id is not None:
+                try:
+                    self.provisioner.destroy(vm_id=vm_id)
+                    teardown = "verified_removed" if self.provisioner.exists(vm_id=vm_id) is False else "verification_failed"
+                except Exception:
+                    teardown = "destroy_failed"
+
+        completed = datetime.now(timezone.utc)
+        evidence = {
+            "schema": "omnis.validation-attempt-vm-lifecycle.v1",
+            "attempt_id": attempt,
+            "provider": provider,
+            "vm_id": vm_id,
+            "created_at": started.isoformat(),
+            "completed_at": completed.isoformat(),
+            "ttl_seconds": self.ttl_seconds,
+            "ready": ready,
+            "teardown": teardown,
+            "execution_error": execution_error,
+        }
+        try:
+            self.record_evidence(evidence)
+        except Exception as exc:
+            raise ValidationVMLifecycleError(
+                "VM lifecycle evidence could not be durably recorded"
+            ) from exc
+
+        if teardown not in {"verified_removed", "not_created"}:
+            raise ValidationVMLifecycleError("attempt VM teardown was not verified")
+        if execution_error is not None:
+            return AttemptVMOutcome(attempt, "execution_failed", None, evidence)
+        return AttemptVMOutcome(attempt, "completed", result, evidence)

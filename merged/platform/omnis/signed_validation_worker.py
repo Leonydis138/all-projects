@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping
+import threading
 
 from .validation_protocol import (
     RESULT_SCHEMA,
@@ -69,6 +70,7 @@ class SignedValidationWorker:
         repository_snapshot: str,
         patch: str,
         policy: ValidationPolicy,
+        cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         """Verify the dispatch envelope, run, bind digests, and sign the result."""
         try:
@@ -105,12 +107,17 @@ class SignedValidationWorker:
 
         started_at = datetime.now(timezone.utc)
         try:
+            run_arguments = {
+                "expected_patch_sha256": manifest["patch_sha256"],
+                "expected_source_tree_sha256": manifest["source_tree_sha256"],
+            }
+            if cancel_event is not None:
+                run_arguments["cancel_event"] = cancel_event
             execution = self.runner.run(
                 repository_snapshot,
                 patch,
                 policy,
-                expected_patch_sha256=manifest["patch_sha256"],
-                expected_source_tree_sha256=manifest["source_tree_sha256"],
+                **run_arguments,
             )
         except ValidationWorkerError as exc:
             if str(exc) in {

@@ -210,3 +210,70 @@ def test_snapshot_rejects_hardlinked_files(tmp_path):
     os.link(outside, source / "linked.txt")
     with pytest.raises(ValidationWorkerError, match="hard-linked"):
         DockerValidationRunner._copy_snapshot(source, target, 1024)
+
+
+def test_runner_cancels_active_container_and_verifies_removal(monkeypatch, tmp_path):
+    import os
+    import threading
+    import subprocess
+    from types import SimpleNamespace
+    import hashlib
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "app.py").write_text("print('safe')\\n", encoding="utf-8")
+    patch = "diff --git a/app.py b/app.py\\n+print('validated')\\n"
+    calls = []
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 1000)
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[1:3] == ["image", "inspect"]:
+            return SimpleNamespace(returncode=0, stdout="sha256:" + "b" * 64, stderr="")
+        if args[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="a" * 64, stderr="")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    class FakeProcess:
+        def __init__(self, *args, **kwargs):
+            self.returncode = None
+            out_r, out_w = os.pipe()
+            err_r, err_w = os.pipe()
+            os.close(out_w)
+            os.close(err_w)
+            self.stdout = os.fdopen(out_r, "rb", buffering=0)
+            self.stderr = os.fdopen(err_r, "rb", buffering=0)
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.returncode = -15
+
+        def kill(self):
+            self.returncode = -9
+
+        def wait(self, timeout=None):
+            if self.returncode is None:
+                self.returncode = 0
+            return self.returncode
+
+    monkeypatch.setattr("omnis.validation_worker.subprocess.run", fake_run)
+    monkeypatch.setattr("omnis.validation_worker.subprocess.Popen", FakeProcess)
+    cancel = threading.Event()
+    cancel.set()
+
+    result = DockerValidationRunner().run(
+        source,
+        patch,
+        policy(),
+        expected_patch_sha256=hashlib.sha256(patch.encode()).hexdigest(),
+        expected_source_tree_sha256=DockerValidationRunner._snapshot_digest(source),
+        cancel_event=cancel,
+    )
+
+    assert result.status == "blocked"
+    assert result.exit_code == 126
+    assert result.report["cancelled"] is True
+    assert any(args[1:3] == ["kill", "a" * 64] for args in calls)
+    assert any(args[1:3] == ["rm", "--force"] for args in calls)

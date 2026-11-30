@@ -1,0 +1,227 @@
+# OMNIS validation worker operations and acceptance
+
+This document describes the current worker-control-plane implementation and the
+operational gates that must be satisfied before any production execution is
+enabled. The API, scheduler, consumer, and worker are separate trust domains.
+A passing unit test or a CI status is not proof of a deployed control plane.
+
+## Implemented repository components
+
+- `PostgresValidationQueue`: tenant-scoped opaque queue, leased delivery,
+  renewal, release, acknowledgement, and expiry reaper.
+- `ValidationQueueConsumer`: bounded polling, attempt-bound claim and result
+  credentials, lease renewal, no release after an ambiguous claim, and
+  acknowledgement only after the collector confirms a durable result.
+- `WorkerHTTPSControlPlaneClient`: HTTPS-only claim/result transport using
+  Python's default certificate and hostname verification. It rejects HTTP,
+  URL user-info, and oversized responses.
+- `validation_worker_consumer_runtime.py`: fail-closed process builder and
+  `python -m omnis.validation_worker_consumer_runtime` entry point.
+- `SignedValidationWorker`: verifies scheduler signature, worker audience,
+  attempt, source/patch digests, and the exact locally provisioned image and
+  command profile before running the fixed argv policy.
+- `FilesystemValidationArtifactStore`: private, attempt-scoped content
+  storage; verifies snapshot and patch digests before use.
+- `DisposableAttemptVMLifecycle`: provider-neutral create/readiness/execute/
+  destroy/verify lifecycle guard with evidence callback and provider TTL
+  contract. A concrete cloud/provider adapter is still required.
+- Consumer health counters expose last poll, last successful result, failure
+  streak, processed/acknowledged/uncertain counts, and readiness state.
+
+## Database roles
+
+Provision these as distinct non-owner roles. Do not grant role membership to
+`omnis_app`, do not make them table owners, and do not grant SUPERUSER or
+BYPASSRLS. Migrations intentionally do not create deployment roles or passwords.
+
+### Queue consumer
+
+The consumer authenticates directly as `omnis_validation_consumer`. It can
+read its tenant's dispatch metadata and queue messages and update only lease
+columns. It cannot publish, change dispatch state, or mutate message identity.
+
+```sql
+GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer;
+GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership,
+  omnis.tenant_engineering_job, omnis.tenant_validation_dispatch
+  TO omnis_validation_consumer;
+GRANT SELECT ON omnis.tenant_validation_dispatch_queue
+  TO omnis_validation_consumer;
+GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at,
+  delivery_count, acked_at)
+  ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer;
+```
+
+### Scheduler
+
+The scheduler remains responsible for dispatch preparation, publication,
+nonce consumption, and operational terminal transitions. It alone publishes
+queue messages and runs the expired-lease reaper. Follow the exact scheduler
+grants documented in `migrations/README.md`; do not give scheduler access to
+worker private keys.
+
+### Result collector
+
+The collector verifies both signatures and commits validation evidence, audit
+append, and terminal dispatch transition in one transaction. Its minimum
+required grants include:
+
+```sql
+GRANT USAGE ON SCHEMA omnis TO omnis_validation_collector;
+GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership,
+  omnis.tenant_engineering_job, omnis.tenant_validation_dispatch
+  TO omnis_validation_collector;
+GRANT SELECT, INSERT ON omnis.tenant_engineering_validation
+  TO omnis_validation_collector;
+GRANT UPDATE (state, completed_at)
+  ON omnis.tenant_validation_dispatch TO omnis_validation_collector;
+GRANT SELECT, INSERT ON omnis.audit_event TO omnis_validation_collector;
+```
+
+The collector must not receive UPDATE/DELETE on immutable evidence or audit
+rows, nor UPDATE on dispatch identity columns. The worker receives no database
+DSN, database role, or direct database network access.
+
+## Consumer configuration
+
+The runtime builder is disabled unless
+`OMNIS_VALIDATION_CONSUMER_ENABLED=true`. It refuses incomplete configuration
+and requires the database URL username to be exactly
+`omnis_validation_consumer`.
+
+Required settings:
+
+- `OMNIS_VALIDATION_CONSUMER_DATABASE_URL`
+- `OMNIS_VALIDATION_CONSUMER_TENANT_ID`
+- `OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID`
+- `OMNIS_VALIDATION_CONSUMER_WORKER_ID`
+- `OMNIS_VALIDATION_CONSUMER_ID`
+- `OMNIS_VALIDATION_CONSUMER_ARTIFACT_ROOT` (absolute private shared volume)
+- `OMNIS_VALIDATION_CONSUMER_CLAIM_URL` and
+  `OMNIS_VALIDATION_CONSUMER_RESULT_URL` (HTTPS only)
+- `OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64`
+- `OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64`
+- `OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64`
+- `OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON`
+- `OMNIS_VALIDATION_CONSUMER_RESULT_WORKER_IDS_JSON`
+- `OMNIS_VALIDATION_CONSUMER_PROFILES_JSON`
+
+Private keys must be unique, generated by the operator, stored in a secret
+manager, rotated, and never committed to the repository or passed as command
+line arguments. The result-signing key ID must map to the configured worker ID.
+Profile commands are fixed operator-owned argv arrays; their canonical digest
+must equal the signed scheduler profile. Never construct a profile from job
+proposal text.
+
+Example profile shape (replace every value with reviewed, pinned values):
+
+```json
+{
+  "python-ci": {
+    "profile_version": "1.0.0",
+    "image_digest": "sha256:<64 lowercase hex characters>",
+    "command_sha256": "<64 lowercase hex characters>",
+    "image_repository": "ghcr.io/your-org/omnis-validator",
+    "commands": [["python", "-m", "pytest", "-q"]]
+  }
+}
+```
+
+Start the process only after the dedicated VM host, Docker daemon, private
+artifact volume, API ingress, keyrings, and role grants have been reviewed:
+
+```bash
+PYTHONPATH=merged/platform python -m omnis.validation_worker_consumer_runtime
+```
+
+This process is a queue consumer and Docker runner on its host. It is not, by
+itself, a per-attempt VM provisioner. The provider-neutral lifecycle manager
+must be connected to a concrete provisioner/remote execution adapter before
+the per-attempt VM requirement is accepted.
+
+## Lease and failure semantics
+
+| Condition | Required behavior |
+|---|---|
+| Explicit claim rejection (definitive 4xx) | Release the unclaimed lease with bounded delay |
+| Claim timeout or transport failure | Do not release; claim may have committed |
+| Worker process crash after claim | Lease expires; scheduler reaper marks the attempt infrastructure_error |
+| Lease renewal failure | Stop result submission and acknowledgement |
+| Signed result accepted | Acknowledge with the exact current lease token |
+| Result submission timeout | Do not acknowledge; collector idempotency and scheduler reaper reconcile |
+| Acknowledgement failure after result commit | Reaper observes terminal state and acknowledges |
+| VM destroy failure | Fail acceptance, retain evidence, and alert operator |
+| SIGTERM/SIGINT before claim | Release the unclaimed lease and stop polling |
+| SIGTERM/SIGINT after claim | Signal the runner, kill/remove the sandbox, submit a signed blocked result, then acknowledge only after collector acceptance |
+| Evidence sink unavailable | Fail closed; do not report cleanup accepted |
+
+Never automatically rerun a claimed attempt. Retry requires a fresh attempt ID,
+nonce, manifest signature, and queue message.
+
+## Deployment network and identity policy
+
+Before enabling either API ingress flag, verify outside the application:
+
+1. Public ingress terminates TLS with a valid certificate and strict TLS policy.
+2. ASGI receives HTTPS scheme only from a trusted reverse proxy; untrusted
+   clients cannot spoof forwarded-proto headers.
+3. API-to-database traffic uses TLS and dedicated scheduler/collector roles.
+4. Worker-to-control-plane egress is restricted to the exact HTTPS API origin.
+5. Worker VM inbound access is denied except an authenticated, short-lived
+   management channel; no public SSH or shared Docker socket.
+6. Worker VMs have no route to PostgreSQL, cloud metadata services, or other
+   tenant networks.
+7. Workload identity keys are unique per worker, attempt-bound, short-lived,
+   revocable, and rotated; the worker identity is not read from request data.
+8. Snapshot and patch transfer uses a private volume with 0700 directories and
+   0600 files, or a separately implemented authenticated artifact endpoint.
+   Do not expose the shared artifact root over an unauthenticated file server.
+
+The HTTPS settings in application configuration are operator assertions, not
+proof of the actual ingress or network topology. Capture ingress configuration,
+firewall/security-group rules, workload identity mapping, and negative network
+probe outputs as deployment evidence.
+
+## Health, recovery, and cleanup
+
+Monitor at minimum:
+- consumer process liveness and readiness;
+- last successful poll and last accepted result;
+- consecutive poll/transport errors;
+- queue depth, oldest available message age, lease age, and delivery count;
+- expired lease reaper count and terminal failure codes;
+- result collector rejection/duplicate counts;
+- VM create/readiness/destroy latency and orphan count;
+- artifact volume capacity and stale attempt directories;
+- Docker daemon health, image digest drift, and sandbox cleanup failures.
+
+Alert on five consecutive poll failures, any orphan VM, any unverified teardown,
+an expired running lease, a worker identity mismatch, or a failed evidence/audit
+transaction. Recovery is operator-driven: inspect the dispatch/queue/collector
+state, preserve evidence, verify the VM is gone, and create a new attempt only
+after the previous attempt is terminal and reconciled.
+
+The current consumer health snapshot is an in-process API, not a deployed
+metrics endpoint or durable heartbeat. SIGTERM/SIGINT is propagated to the
+active runner; the runner terminates its container and returns a signed
+blocked result before acknowledgement when the lease remains valid. Production
+monitoring still needs a service supervisor and metrics/log export integration.
+
+## Acceptance evidence checklist
+
+A production acceptance packet must include:
+
+- CircleCI machine run URL, job execution identity, and all stored artifacts;
+- actual VM provider resource ID, provider TTL, create/readiness/destroy events,
+  and independent post-destroy lookup for each validation attempt;
+- artifact SHA-256 manifest before and after transfer;
+- successful and negative mTLS/HTTPS identity tests and outbound-denial probes;
+- worker claim, lease-renewal, cancellation, crash, expiry, result-submit, and
+  terminal-ack trace for a single test attempt;
+- signed manifest and signed result documents with attempt/worker/digest binding;
+- PostgreSQL 16 test report using the dedicated non-owner roles and two tenants;
+- audit/evidence rows and transaction rollback evidence on injected failures;
+- cleanup/recovery drill, health snapshots, and zero orphan resources.
+
+Do not mark this checklist accepted based solely on a unit test, mocked database
+adapter, successful status context, or a configuration flag.

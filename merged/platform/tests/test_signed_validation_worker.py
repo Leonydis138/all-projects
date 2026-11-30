@@ -50,7 +50,7 @@ class FakeRunner:
             raise ValidationWorkerError("patch digest differs from signed manifest")
         if expected_source_tree_sha256 is not None and self.snapshot_digest != expected_source_tree_sha256:
             raise ValidationWorkerError("source snapshot digest differs from signed manifest")
-        self.calls.append((snapshot, patch, policy))
+        self.calls.append((snapshot, patch, policy, cancel_event))
         return SimpleNamespace(
             status=self.status,
             exit_code=0 if self.status == "passed" else 1,
@@ -248,3 +248,19 @@ def test_patch_input_digest_mismatch_is_rejected_before_runner():
             policy=POLICY,
         )
     assert runner.calls == []
+
+
+def test_worker_propagates_shutdown_cancellation_to_isolated_runner():
+    import threading
+
+    worker, runner, manifest, patch, *_ = fixture()
+    cancel_event = threading.Event()
+    signed_result = worker.execute(
+        manifest_document=manifest,
+        repository_snapshot="/immutable/snapshot",
+        patch=patch,
+        policy=POLICY,
+        cancel_event=cancel_event,
+    )
+    assert signed_result["payload"]["status"] == "passed"
+    assert runner.calls[0][3] is cancel_event
