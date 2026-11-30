@@ -109,7 +109,7 @@ class DisposableAttemptVMLifecycle:
                 vm_id=vm_id, timeout_seconds=self.ready_timeout_seconds
             )
             ready = True
-            expires = datetime.now(timezone.utc).timestamp() + self.ttl_seconds
+            expires = started.timestamp() + self.ttl_seconds
             vm = AttemptVM(
                 vm_id=vm_id,
                 attempt_id=attempt,
