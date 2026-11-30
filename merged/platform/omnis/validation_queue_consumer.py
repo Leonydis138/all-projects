@@ -339,6 +339,5 @@ class ValidationQueueConsumer:
                     stop_event.wait(poll_interval_seconds)
             except Exception:
                 # No message is fabricated or acknowledged on infrastructure
-                # errors. Back off and allow the queue lease/reaper to reconcile.
-                self._record_error()
+                # errors. run_once records the failure; back off for recovery.
                 stop_event.wait(min(30.0, poll_interval_seconds * 2))
