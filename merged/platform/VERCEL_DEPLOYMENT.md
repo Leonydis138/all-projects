@@ -32,9 +32,9 @@ environments.
 | `OMNIS_API_TOKEN` | Yes for legacy global routes | High-entropy shared bearer token for the legacy global API |
 | `OMNIS_DATABASE_URL` | Yes for tenant identity and durable PostgreSQL | Dedicated non-owner runtime role DSN; require TLS with `sslmode=verify-full` |
 | `OMNIS_API_KEY_PEPPER` | Yes for tenant credentials | Independent random secret, at least 32 characters |
-| `OMNIS_OLLAMA_BASE_URL` | Optional | Reachable private Ollama service; the default loopback address is not a remote model service |
-| `OMNIS_OLLAMA_MODEL` | Optional | Defaults to `qwen2.5:3b` |
-| `OMNIS_OLLAMA_TIMEOUT_SECONDS` | Optional | Defaults to `90` |
+| `OPENROUTER_API_KEY` | Yes for assistant inference | OpenRouter API key; store as a sensitive server-side environment variable |
+| `OPENROUTER_MODEL` | Optional | Defaults to `openrouter/free`; model pricing and provider limits apply |
+| `OPENROUTER_TIMEOUT_SECONDS` | Optional | Defaults to `120` |
 
 Do not add `OMNIS_PROVISIONING_DATABASE_URL` to the long-lived Vercel runtime.
 It is an owner-only connection used only for one-time tenant provisioning.
