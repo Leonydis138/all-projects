@@ -172,6 +172,35 @@ class ValidationQueueConsumer:
             raise ValidationConsumerError("signed manifest audience does not match worker identity")
         return manifest
 
+    @staticmethod
+    def _validate_result_receipt(
+        receipt: Any, message: Mapping[str, str]
+    ) -> Mapping[str, Any]:
+        """Require the collector's durable, attempt-bound acknowledgement receipt."""
+        from uuid import UUID
+
+        if not isinstance(receipt, Mapping):
+            raise ValidationConsumerError("collector receipt is not an object")
+        required = {
+            "validation_id", "tenant_id", "job_id", "attempt_id",
+            "status", "idempotent_replay",
+        }
+        if set(receipt) != required:
+            raise ValidationConsumerError("collector receipt fields are invalid")
+        for field in ("tenant_id", "job_id", "attempt_id"):
+            if receipt.get(field) != message[field]:
+                raise ValidationConsumerError("collector receipt identity does not match queue delivery")
+        try:
+            if str(UUID(str(receipt["validation_id"]))) != receipt["validation_id"]:
+                raise ValueError("non-canonical UUID")
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValidationConsumerError("collector receipt validation_id is invalid") from exc
+        if receipt.get("status") not in {"passed", "failed", "blocked"}:
+            raise ValidationConsumerError("collector receipt is not terminal")
+        if not isinstance(receipt.get("idempotent_replay"), bool):
+            raise ValidationConsumerError("collector receipt replay marker is invalid")
+        return receipt
+
     def process_delivery(
         self, delivery: Mapping[str, Any], *, cancel_event: threading.Event | None = None
     ) -> ConsumerOutcome:
@@ -266,8 +295,13 @@ class ValidationQueueConsumer:
                 # Never rerun or acknowledge here; the reaper reconciles terminal
                 # dispatch state and the collector accepts an identical retry.
                 return ConsumerOutcome(attempt_id, "result_uncertain", "result submission outcome is unknown")
-            if accepted is False:
-                return ConsumerOutcome(attempt_id, "result_rejected", "collector did not confirm durable acceptance")
+            try:
+                self._validate_result_receipt(accepted, message)
+            except ValidationConsumerError:
+                return ConsumerOutcome(
+                    attempt_id, "result_rejected",
+                    "collector receipt is missing, malformed, or not bound to this attempt",
+                )
             if lease_lost.is_set():
                 return ConsumerOutcome(attempt_id, "lease_lost", "lease expired before acknowledgement")
 
