@@ -102,6 +102,47 @@ def test_evidence_sink_failure_is_a_hard_failure():
         lifecycle.run(attempt_id=str(uuid4()), execute=lambda vm: "ok")
 
 
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_process_interrupt_still_tears_down_and_records_evidence(interrupt):
+    provisioner = FakeProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+    attempt = str(uuid4())
+
+    def interrupt_execution(vm):
+        raise interrupt("shutdown requested")
+
+    with pytest.raises(interrupt, match="shutdown requested"):
+        lifecycle.run(attempt_id=attempt, execute=interrupt_execution)
+
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert evidence[0]["attempt_id"] == attempt
+    assert evidence[0]["execution_error"] == interrupt.__name__
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+def test_interrupt_with_failed_teardown_is_reported_as_lifecycle_failure():
+    provisioner = FakeProvisioner(remains=True)
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+
+    with pytest.raises(ValidationVMLifecycleError, match="teardown was not verified") as error:
+        lifecycle.run(
+            attempt_id=str(uuid4()),
+            execute=lambda vm: (_ for _ in ()).throw(KeyboardInterrupt("shutdown")),
+        )
+
+    assert isinstance(error.value.__cause__, KeyboardInterrupt)
+    assert evidence[0]["execution_error"] == "KeyboardInterrupt"
+    assert evidence[0]["teardown"] == "verification_failed"
+
+
 def test_noncanonical_attempt_id_is_rejected_before_provisioning():
     provisioner = FakeProvisioner()
     lifecycle = DisposableAttemptVMLifecycle(
