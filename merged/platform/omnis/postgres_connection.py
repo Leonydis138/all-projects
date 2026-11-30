@@ -82,8 +82,23 @@ def connect_postgres(dsn: str, row_factory: Any, *, statement_timeout_ms: int = 
         "row_factory": row_factory,
         "sslmode": sslmode,
         "connect_timeout": 5,
-        "options": f"-c statement_timeout={timeout}",
     }
     if sslmode == "verify-full":
         connection_options["sslrootcert"] = _root_certificate_for_remote()
-    return psycopg.connect(dsn, **connection_options)
+
+    # Neon transaction poolers reject statement_timeout when sent in the
+    # PostgreSQL startup packet. Set it as a session parameter after connect,
+    # while autocommit is enabled so callers can still issue SET TRANSACTION
+    # before their first transactional statement.
+    connection = psycopg.connect(dsn, **connection_options)
+    try:
+        connection.autocommit = True
+        connection.execute(
+            "SELECT set_config('statement_timeout', %s, false)",
+            (f"{timeout}ms",),
+        )
+        connection.autocommit = False
+    except Exception:
+        connection.close()
+        raise
+    return connection
