@@ -151,6 +151,8 @@ the per-attempt VM requirement is accepted.
 | Result submission timeout | Do not acknowledge; collector idempotency and scheduler reaper reconcile |
 | Acknowledgement failure after result commit | Reaper observes terminal state and acknowledges |
 | VM destroy failure | Fail acceptance, retain evidence, and alert operator |
+| SIGTERM/SIGINT before claim | Release the unclaimed lease and stop polling |
+| SIGTERM/SIGINT after claim | Signal the runner, kill/remove the sandbox, submit a signed blocked result, then acknowledge only after collector acceptance |
 | Evidence sink unavailable | Fail closed; do not report cleanup accepted |
 
 Never automatically rerun a claimed attempt. Retry requires a fresh attempt ID,
@@ -200,8 +202,10 @@ state, preserve evidence, verify the VM is gone, and create a new attempt only
 after the previous attempt is terminal and reconciled.
 
 The current consumer health snapshot is an in-process API, not a deployed
-metrics endpoint or durable heartbeat. Production monitoring still needs a
-service supervisor and metrics/log export integration.
+metrics endpoint or durable heartbeat. SIGTERM/SIGINT is propagated to the
+active runner; the runner terminates its container and returns a signed
+blocked result before acknowledgement when the lease remains valid. Production
+monitoring still needs a service supervisor and metrics/log export integration.
 
 ## Acceptance evidence checklist
 
