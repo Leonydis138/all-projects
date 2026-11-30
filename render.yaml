@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: omnis-api
+    runtime: python
+    plan: free
+    region: frankfurt
+    rootDir: merged/platform
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn omnis.api:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.12
+      - key: OPENROUTER_MODEL
+        value: openrouter/free
+      - key: OPENROUTER_TIMEOUT_SECONDS
+        value: "120"
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OMNIS_API_TOKEN
+        sync: false
+      - key: OMNIS_DATABASE_URL
+        sync: false
+      - key: OMNIS_API_KEY_PEPPER
+        sync: false
+      - key: OMNIS_CORS_ORIGINS
+        value: ""

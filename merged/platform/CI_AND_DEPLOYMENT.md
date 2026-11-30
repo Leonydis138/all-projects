@@ -40,11 +40,11 @@ OMNIS is being moved to a native Android client backed by the existing FastAPI s
 - Backend: `merged/platform`
 - Container deployment: Docker Compose
 - Database: PostgreSQL for tenant identity, conversations, usage, evidence and audit storage
-- Inference: operator-managed Ollama on a private network
+- Inference: OpenRouter hosted API (`openrouter/free` by default); no local model host
 
 The Android client requires a reachable HTTPS backend and a tenant-scoped credential. It deliberately rejects plain HTTP and never accepts the legacy shared service administrator token.
 
-The current Compose file binds the API to loopback by default. For a phone to reach it, deploy the backend on a server reachable by the phone and put it behind a correctly configured HTTPS reverse proxy or private tunnel. Do not expose the unauthenticated Ollama port to the internet.
+The current Compose file binds the API to loopback by default. For a phone to reach it, deploy the backend on a server reachable by the phone and put it behind a correctly configured HTTPS reverse proxy or private tunnel. Keep the OpenRouter key server-side; never expose it to the browser or mobile app.
 
 Vercel is not required for Android installation or backend operation. The APK can be distributed directly after a verified build and appropriate release signing.
 

@@ -109,17 +109,19 @@ def test_sites_served():
     assert "/v1/source/fetch" in console.text
 
 
-def test_assistant_provider_uses_free_local_runtime_without_paid_key(monkeypatch):
-    monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:3b")
+def test_assistant_provider_reports_openrouter_configuration(monkeypatch):
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "test-secret")
+    monkeypatch.setattr(config, "OPENROUTER_MODEL", "openrouter/free")
     response = c.get("/v1/assistant/provider")
     assert response.status_code == 200
     assert response.json() == {
-        "provider": "ollama",
-        "model": "qwen2.5:3b",
-        "mode": "self_hosted",
-        "billing": "no hosted inference API",
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "mode": "hosted_api",
+        "billing": "OpenRouter model pricing and free-tier limits apply",
         "status": "configured",
     }
+    assert "test-secret" not in response.text
 
 
 def test_token_auth(monkeypatch):

@@ -32,9 +32,9 @@ environments.
 | `OMNIS_API_TOKEN` | Yes for legacy global routes | High-entropy shared bearer token for the legacy global API |
 | `OMNIS_DATABASE_URL` | Yes for tenant identity and durable PostgreSQL | Dedicated non-owner runtime role DSN; require TLS with `sslmode=verify-full` |
 | `OMNIS_API_KEY_PEPPER` | Yes for tenant credentials | Independent random secret, at least 32 characters |
-| `OMNIS_OLLAMA_BASE_URL` | Optional | Reachable private Ollama service; the default loopback address is not a remote model service |
-| `OMNIS_OLLAMA_MODEL` | Optional | Defaults to `qwen2.5:3b` |
-| `OMNIS_OLLAMA_TIMEOUT_SECONDS` | Optional | Defaults to `90` |
+| `OPENROUTER_API_KEY` | Yes for assistant inference | OpenRouter API key; store as a sensitive server-side environment variable |
+| `OPENROUTER_MODEL` | Optional | Defaults to `openrouter/free`; model pricing and provider limits apply |
+| `OPENROUTER_TIMEOUT_SECONDS` | Optional | Defaults to `120` |
 
 Do not add `OMNIS_PROVISIONING_DATABASE_URL` to the long-lived Vercel runtime.
 It is an owner-only connection used only for one-time tenant provisioning.
@@ -77,9 +77,7 @@ old credential through the authenticated tenant administration API.
 
 - Vercel Functions are request-driven. Do not rely on process memory, local
   SQLite, or a continuously running background worker for durable state.
-- The configured default Ollama URL points to loopback and will not reach a
-  developer machine from Vercel. Keep assistant inference unavailable until a
-  separately hosted, access-controlled Ollama endpoint is configured.
+- Assistant inference calls OpenRouter over HTTPS from the server-side function. Keep `OPENROUTER_API_KEY` out of browser code and source control; the free router is rate-limited and may return provider/model availability errors.
 - Validation workers, scheduler loops, and other long-running processes must
   remain separate worker deployments; this API deployment is not itself a
   continuously running worker.

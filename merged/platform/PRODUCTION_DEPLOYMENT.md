@@ -1,6 +1,6 @@
 # OMNIS production deployment
 
-This deployment runs the FastAPI API, a private Ollama inference service, and Caddy for automatic HTTPS. PostgreSQL remains in Neon. The API and Ollama are on a private Docker network; only Caddy publishes ports 80 and 443.
+This deployment runs the FastAPI API and Caddy for automatic HTTPS. PostgreSQL remains in Neon, and model inference is provided by OpenRouter over HTTPS. No local inference service or model weights are deployed.
 
 ## Prerequisites
 
@@ -10,7 +10,7 @@ This deployment runs the FastAPI API, a private Ollama inference service, and Ca
 - Neon migrations 001–029 applied.
 - The dedicated non-owner `omnis_app` database role and exact least-privilege grants from [migrations/README.md](./migrations/README.md).
 - A trusted secret manager or protected host-side environment file.
-- Enough disk space for the Ollama model (the initial pull is several GB including image/cache).
+- Enough disk space for the API container, logs, and Caddy state.
 
 ## Configure
 
@@ -53,10 +53,10 @@ The command emits the bearer token once. Capture it directly into the approved s
 docker compose --env-file .env.production -f docker-compose.production.yml config
 docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
 docker compose --env-file .env.production -f docker-compose.production.yml ps
-docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy ollama
+docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy
 ```
 
-The one-shot model-init service pulls `qwen2.5:3b` (or `OMNIS_OLLAMA_MODEL`) before the API starts. Ollama is not published to the host or internet. Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
+The API reads `OPENROUTER_API_KEY` from its server-side environment and uses `OPENROUTER_MODEL` (default `openrouter/free`). Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
 
 ## Browser client CORS
 
@@ -91,14 +91,14 @@ curl --fail --show-error \
 unset OMNIS_API_KEY
 ```
 
-Set `OMNIS_TENANT_ID` in the shell to the tenant UUID before the identity check. Do not print the token. A successful `/health` check proves the HTTP process is responsive; a successful `/v1/identity/me` proves the PostgreSQL tenant credential path works. Test the assistant conversation endpoints separately to verify Ollama inference and PostgreSQL persistence.
+Set `OMNIS_TENANT_ID` in the shell to the tenant UUID before the identity check. Do not print the token. A successful `/health` check proves the HTTP process is responsive; a successful `/v1/identity/me` proves the PostgreSQL tenant credential path works. Test the assistant conversation endpoints separately to verify OpenRouter inference and PostgreSQL persistence.
 
 ## Operations
 
 - Update: `docker compose --env-file .env.production -f docker-compose.production.yml pull && docker compose --env-file .env.production -f docker-compose.production.yml up -d --build`.
 - Logs: `docker compose --env-file .env.production -f docker-compose.production.yml logs -f omnis`.
 - Restart: `docker compose --env-file .env.production -f docker-compose.production.yml restart omnis`.
-- Back up the Neon database using Neon-supported backup/PITR procedures; back up the Docker named volumes for Ollama models and Caddy state as appropriate.
+- Back up the Neon database using Neon-supported backup/PITR procedures; back up the Docker named volumes for Caddy state as appropriate.
 - `docker compose down` stops services but preserves volumes. Do not use `down -v` unless intentionally deleting persistent data.
 - Keep the host patched, restrict SSH, enable a firewall, and monitor disk, memory, database availability, and TLS renewal.
 
