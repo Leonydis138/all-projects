@@ -20,7 +20,9 @@
     }
   },
   "triggers": {
-    "crons": ["*/15 * * * *"]
+    "crons": [
+      "*/15 * * * *"
+    ]
   },
   "d1_databases": [
     {
@@ -36,5 +38,6 @@
     "GITHUB_REPO": "Leonydis137/all-projects",
     "OPENAI_MODEL": "gpt-4o-mini",
     "WORKER_SCRIPT_NAME": "vantage-ars"
-  }
+  },
+  "account_id": "8501d3eeac693b7ada630058ee5e081a"
 }
