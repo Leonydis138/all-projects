@@ -1,6 +1,32 @@
 version: 2.1
 
+parameters:
+  run_omnis_worker_vm_acceptance:
+    type: boolean
+    default: false
+
 jobs:
+  omnis-worker-vm-acceptance:
+    machine:
+      image: ubuntu-2204:current
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Verify disposable machine and Docker runtime
+          command: |
+            set -euo pipefail
+            docker version
+            docker info
+            python3 --version
+            mkdir -p /tmp/omnis-worker-acceptance
+      - run:
+          name: Run isolated-container acceptance probe
+          command: bash scripts/ci/omnis_worker_vm_acceptance.sh
+      - store_artifacts:
+          path: /tmp/omnis-worker-acceptance
+          destination: omnis-worker-vm-acceptance
+
   turborepo-toolchain:
     docker:
       - image: cimg/node:22
@@ -253,6 +279,10 @@ jobs:
           destination: omnIs-debug.apk
 
 workflows:
+  omnis-worker-vm-acceptance:
+    when: << pipeline.parameters.run_omnis_worker_vm_acceptance >>
+    jobs:
+      - omnis-worker-vm-acceptance
   omnIs-platform:
     jobs:
       - turborepo-toolchain
