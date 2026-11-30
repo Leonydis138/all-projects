@@ -40,7 +40,7 @@ OMNIS is being moved to a native Android client backed by the existing FastAPI s
 - Backend: `merged/platform`
 - Container deployment: Docker Compose
 - Database: PostgreSQL for tenant identity, conversations, usage, evidence and audit storage
-- Inference: operator-managed Ollama on a private network
+- Inference: OpenRouter hosted API (`openrouter/free` by default); no local model host
 
 The Android client requires a reachable HTTPS backend and a tenant-scoped credential. It deliberately rejects plain HTTP and never accepts the legacy shared service administrator token.
 
