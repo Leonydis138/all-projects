@@ -12,7 +12,7 @@ A catalogue entry is not a claim that a project is fully integrated or productio
 - AEON protocol endpoint and decision rules.
 - Project inventory and source catalogue.
 - Statistical and mathematical endpoints.
-- Governed assistant inference through a self-hosted Ollama model; no paid inference API key is required.
+- Governed assistant inference through OpenRouter's OpenAI-compatible API; the default model route is `openrouter/free`.
 - Append-only evidence ledger with hash-chain verification.
 - Tamper-evident audit events for the lifecycle of all `/v1/` requests except the
   read-only `/v1/audit` endpoint. The request log records method, path, and response
