@@ -151,7 +151,7 @@ def _profiles(raw: str) -> tuple[dict[str, dict[str, str]], dict[str, Validation
         for argv in commands_raw:
             if not isinstance(argv, list) or not 1 <= len(argv) <= 32:
                 raise ValidationConsumerRuntimeConfigurationError("each profile command must contain 1-32 arguments")
-            if any(not isinstance(arg, str) or not arg or len(arg) > 512 or "\\x00" in arg for arg in argv):
+            if any(not isinstance(arg, str) or not arg or len(arg) > 512 or "\x00" in arg for arg in argv):
                 raise ValidationConsumerRuntimeConfigurationError("profile command argument is invalid")
             commands.append(tuple(argv))
         policy = ValidationPolicy(profile_id, repository + "@" + digest, tuple(commands))
