@@ -1423,3 +1423,42 @@ def test_postgres16_queue_consumer_claims_executes_collects_and_acknowledges(val
     assert evidence_count == 1
     assert audit_count >= 1
     assert not (artifacts.root / dispatch["attempt_id"]).exists()
+
+
+def test_validation_consumer_and_collector_database_roles_are_least_privilege(validation_dsn):
+    import psycopg
+
+    with psycopg.connect(validation_dsn) as db:
+        consumer = db.execute(
+            """SELECT
+                 has_table_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch', 'SELECT'),
+                 has_table_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch', 'UPDATE'),
+                 has_table_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch_queue', 'INSERT'),
+                 has_column_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch_queue', 'lease_token', 'UPDATE'),
+                 has_column_privilege('omnis_validation_consumer',
+                   'omnis.tenant_validation_dispatch_queue', 'message_json', 'UPDATE')
+            """
+        ).fetchone()
+        collector = db.execute(
+            """SELECT
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.tenant_engineering_validation', 'INSERT'),
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.tenant_engineering_validation', 'UPDATE'),
+                 has_column_privilege('omnis_validation_collector',
+                   'omnis.tenant_validation_dispatch', 'state', 'UPDATE'),
+                 has_column_privilege('omnis_validation_collector',
+                   'omnis.tenant_validation_dispatch', 'worker_id', 'UPDATE'),
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.audit_event', 'INSERT'),
+                 has_table_privilege('omnis_validation_collector',
+                   'omnis.audit_event', 'DELETE')
+            """
+        ).fetchone()
+
+    assert consumer == (True, False, False, True, False)
+    assert collector == (True, False, True, False, True, False)
