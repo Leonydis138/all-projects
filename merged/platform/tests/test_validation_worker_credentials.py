@@ -23,6 +23,7 @@ from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
 
 
 WORKER = "worker-vm-17"
+ATTEMPT = str(uuid4())
 
 
 class FakeLedger:
@@ -49,12 +50,12 @@ def fixture():
     return key, public, key_id, verifier
 
 
-def envelope(worker_id=WORKER):
+def envelope(worker_id=WORKER, attempt_id=ATTEMPT):
     return {
         "schema": MESSAGE_SCHEMA,
         "tenant_id": str(uuid4()),
         "job_id": str(uuid4()),
-        "attempt_id": str(uuid4()),
+        "attempt_id": attempt_id,
         "worker_id": worker_id,
         "manifest_sha256": "a" * 64,
     }
@@ -63,8 +64,8 @@ def envelope(worker_id=WORKER):
 def test_issued_credential_verifies_to_provisioned_worker():
     key, _, _, verifier = fixture()
     now = datetime.now(timezone.utc)
-    token = issue_worker_credential(worker_id=WORKER, private_key=key, now=now)
-    assert verifier.verify(token, now=now + timedelta(seconds=1)) == WORKER
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, now=now)
+    assert verifier.verify(token, expected_attempt_id=ATTEMPT, now=now + timedelta(seconds=1)) == WORKER
 
 
 def test_expired_and_not_yet_valid_credentials_are_rejected():
@@ -77,16 +78,16 @@ def test_expired_and_not_yet_valid_credentials_are_rejected():
         worker_id=WORKER, private_key=key, now=now + timedelta(minutes=2)
     )
     with pytest.raises(WorkerCredentialError, match="expired"):
-        verifier.verify(expired, now=now)
+        verifier.verify(expired, expected_attempt_id=ATTEMPT, now=now)
     with pytest.raises(WorkerCredentialError, match="not yet valid"):
-        verifier.verify(future, now=now)
+        verifier.verify(future, expected_attempt_id=ATTEMPT, now=now)
 
 
 def test_credential_signed_by_key_provisioned_for_another_worker_is_rejected():
     key, _, _, verifier = fixture()
-    token = issue_worker_credential(worker_id="worker-vm-18", private_key=key)
+    token = issue_worker_credential(worker_id="worker-vm-18", attempt_id=ATTEMPT, private_key=key)
     with pytest.raises(WorkerCredentialError, match="not provisioned"):
-        verifier.verify(token)
+        verifier.verify(token, expected_attempt_id=ATTEMPT)
 
 
 def test_credential_lifetime_is_bounded_at_issuance_and_verification():
@@ -98,6 +99,7 @@ def test_credential_lifetime_is_bounded_at_issuance_and_verification():
     payload = {
         "schema": "omnis-validation-worker-credential-v1",
         "worker_id": WORKER,
+        "attempt_id": ATTEMPT,
         "audience": WORKER_CREDENTIAL_AUDIENCE,
         "token_id": str(uuid4()),
         "issued_at": now.isoformat(),
@@ -109,7 +111,7 @@ def test_credential_lifetime_is_bounded_at_issuance_and_verification():
     from omnis.validation_protocol import canonical_json
     token = base64.urlsafe_b64encode(canonical_json(document)).decode().rstrip("=")
     with pytest.raises(WorkerCredentialError, match="lifetime"):
-        verifier.verify(token, now=now)
+        verifier.verify(token, expected_attempt_id=ATTEMPT, now=now)
 
 
 def test_tampered_credential_is_rejected():
@@ -286,4 +288,4 @@ def test_noncanonical_base64url_alias_of_signed_credential_is_rejected():
     altered_bytes = base64.urlsafe_b64decode(altered + "=" * (-len(altered) % 4))
     assert altered_bytes == original_bytes
     with pytest.raises(WorkerCredentialError, match="encoding"):
-        verifier.verify(altered)
+        verifier.verify(altered, expected_attempt_id=ATTEMPT)
