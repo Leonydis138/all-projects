@@ -218,3 +218,22 @@ def test_health_snapshot_tracks_poll_success_without_exposing_payloads():
     assert after["last_success_at"] is not None
     assert "message" not in after
     assert "token" not in after
+
+
+def test_shutdown_before_claim_releases_delivery_without_contacting_worker():
+    import threading
+
+    consumer, queue, artifacts, worker, submitted, attempt = fixture()
+    cancelled = threading.Event()
+    cancelled.set()
+    delivery = queue.receive()[0]
+
+    outcome = consumer.process_delivery(delivery, cancel_event=cancelled)
+
+    assert outcome.state == "cancelled_before_claim"
+    assert outcome.attempt_id == attempt
+    assert len(queue.releases) == 1
+    assert queue.acks == []
+    assert worker.calls == []
+    assert submitted == []
+    assert artifacts.deleted == []
