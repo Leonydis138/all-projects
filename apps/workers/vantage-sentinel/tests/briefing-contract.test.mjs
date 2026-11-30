@@ -98,3 +98,15 @@ test("GET /api/briefing returns a safe 500 response when D1 is unavailable", asy
     error: "The control plane could not complete this request.",
   });
 });
+
+test("POST /api/refresh rejects requests without the operator bearer token", async () => {
+  const response = await worker.fetch(
+    new Request("https://sentinel.example/api/refresh", { method: "POST" }),
+    { SENTINEL_ADMIN_TOKEN: "configured-token" },
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(await response.json(), {
+    ok: false,
+    error: "Unauthorized",
+  });
+});
