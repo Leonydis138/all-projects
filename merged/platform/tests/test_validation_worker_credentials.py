@@ -114,6 +114,34 @@ def test_credential_lifetime_is_bounded_at_issuance_and_verification():
         verifier.verify(token, expected_attempt_id=ATTEMPT, now=now)
 
 
+def test_key_rotation_accepts_overlap_then_revokes_retired_signing_key():
+    old_key, old_public, old_id, _ = fixture()
+    new_key = Ed25519PrivateKey.generate()
+    new_public = public_key_bytes(new_key)
+    new_id = key_id_for_public_key(new_public)
+    old_token = issue_worker_credential(
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=old_key
+    )
+    new_token = issue_worker_credential(
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=new_key
+    )
+
+    overlap = WorkerCredentialVerifier(
+        trusted_public_keys={old_id: old_public, new_id: new_public},
+        trusted_worker_ids={old_id: WORKER, new_id: WORKER},
+    )
+    assert overlap.verify(old_token, expected_attempt_id=ATTEMPT) == WORKER
+    assert overlap.verify(new_token, expected_attempt_id=ATTEMPT) == WORKER
+
+    retired = WorkerCredentialVerifier(
+        trusted_public_keys={new_id: new_public},
+        trusted_worker_ids={new_id: WORKER},
+    )
+    assert retired.verify(new_token, expected_attempt_id=ATTEMPT) == WORKER
+    with pytest.raises(WorkerCredentialError):
+        retired.verify(old_token, expected_attempt_id=ATTEMPT)
+
+
 def test_credential_cannot_be_replayed_for_a_different_attempt():
     key, _, _, verifier = fixture()
     token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
