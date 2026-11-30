@@ -72,7 +72,7 @@ export, import, and verify historical records before switching storage.
 
 ## Production deployment
 
-For the production stack (Neon PostgreSQL, private Ollama inference, and automatic HTTPS through Caddy), follow [PRODUCTION_DEPLOYMENT.md](./PRODUCTION_DEPLOYMENT.md) and use `docker-compose.production.yml`. The production stack requires a DNS name, a reachable Linux host, Neon runtime credentials, and host-side secrets; it does not publish the API or Ollama ports directly.
+For the production stack (Neon PostgreSQL, OpenRouter inference, and automatic HTTPS through Caddy), follow [PRODUCTION_DEPLOYMENT.md](./PRODUCTION_DEPLOYMENT.md) and use `docker-compose.production.yml`. The production stack requires a DNS name, a reachable Linux host, Neon runtime credentials, and host-side secrets; it does not publish the API or Ollama ports directly.
 
 ## Docker deployment
 
@@ -338,7 +338,7 @@ See [OPERATIONS_RECOVERY.md](./OPERATIONS_RECOVERY.md) for encrypted PostgreSQL 
 
 ## Operator console
 
-The root route serves the responsive OMNIS Control Plane at `/`. It provides live service status, catalogue search, local assistant chat, COVENANT governance and decision actions, controlled HTTPS source acquisition, evidence verification, audit inspection, tenant-scoped engineering proposals and human review, and in-memory API connection settings. The engineering workspace uses tenant credentials and requires HTTPS outside local development. API credentials are never written to browser storage; chat history remains in the current page session only. Remote console hosting requires an explicit, narrowly scoped CORS policy at the API deployment layer. The console does not expose model credentials, install models, or claim an Ollama runtime is reachable merely because its configuration exists.
+The root route serves the responsive OMNIS Control Plane at `/`. It provides live service status, catalogue search, local assistant chat, COVENANT governance and decision actions, controlled HTTPS source acquisition, evidence verification, audit inspection, tenant-scoped engineering proposals and human review, and in-memory API connection settings. The engineering workspace uses tenant credentials and requires HTTPS outside local development. API credentials are never written to browser storage; chat history remains in the current page session only. Remote console hosting requires an explicit, narrowly scoped CORS policy at the API deployment layer. The console does not expose model credentials or claim inference is working merely because an API key is configured.
 
 
 
