@@ -9,15 +9,20 @@ SOURCES = Path(os.environ.get("OMNIS_SOURCES", PLATFORM_DIR.parent / "sources"))
 CATALOG = Path(os.environ.get("OMNIS_CATALOG", PLATFORM_DIR / "catalog.json"))
 PROJECTS_CATALOG = Path(os.environ.get("OMNIS_PROJECTS_CATALOG", REPOSITORY_ROOT / "projects.json"))
 
-# Inference is deliberately local/self-hosted: no paid hosted-model credentials.
-OLLAMA_BASE_URL = os.environ.get("OMNIS_OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-OLLAMA_MODEL = os.environ.get("OMNIS_OLLAMA_MODEL", "qwen2.5:3b")
+# Hosted inference through OpenRouter; no local Ollama process is required.
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+OPENROUTER_BASE_URL = os.environ.get(
+    "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+).rstrip("/")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free").strip()
 try:
-    OLLAMA_TIMEOUT_SECONDS = float(os.environ.get("OMNIS_OLLAMA_TIMEOUT_SECONDS", "90"))
+    OPENROUTER_TIMEOUT_SECONDS = float(os.environ.get("OPENROUTER_TIMEOUT_SECONDS", "120"))
 except ValueError as exc:
-    raise ValueError("OMNIS_OLLAMA_TIMEOUT_SECONDS must be numeric") from exc
-if not 1 <= OLLAMA_TIMEOUT_SECONDS <= 600:
-    raise ValueError("OMNIS_OLLAMA_TIMEOUT_SECONDS must be between 1 and 600")
+    raise ValueError("OPENROUTER_TIMEOUT_SECONDS must be numeric") from exc
+if not 1 <= OPENROUTER_TIMEOUT_SECONDS <= 600:
+    raise ValueError("OPENROUTER_TIMEOUT_SECONDS must be between 1 and 600")
+if not OPENROUTER_MODEL:
+    raise ValueError("OPENROUTER_MODEL must not be blank")
 
 API_TOKEN = os.environ.get("OMNIS_API_TOKEN", "")
 _raw_database_url = os.environ.get("OMNIS_DATABASE_URL")
