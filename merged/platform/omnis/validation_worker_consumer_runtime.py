@@ -1,0 +1,270 @@
+"""Fail-closed environment builder and process entry point for OMNIS consumers."""
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import os
+import re
+import signal
+import threading
+from typing import Mapping
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from .postgres_validation_queue import PostgresValidationQueue
+from .signed_validation_worker import SignedValidationWorker, command_vector_sha256
+from .validation_artifacts import FilesystemValidationArtifactStore
+from .validation_queue_consumer import ValidationQueueConsumer
+from .validation_worker import DockerValidationRunner, ValidationLimits, ValidationPolicy
+from .validation_worker_credentials import (
+    WORKER_CREDENTIAL_AUDIENCE,
+    WORKER_RESULT_CREDENTIAL_AUDIENCE,
+    issue_worker_credential,
+)
+from .validation_worker_https import WorkerHTTPSControlPlaneClient
+
+_ENABLED = "OMNIS_VALIDATION_CONSUMER_ENABLED"
+_DSN = "OMNIS_VALIDATION_CONSUMER_DATABASE_URL"
+_TENANT = "OMNIS_VALIDATION_CONSUMER_TENANT_ID"
+_PRINCIPAL = "OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID"
+_WORKER = "OMNIS_VALIDATION_CONSUMER_WORKER_ID"
+_CONSUMER = "OMNIS_VALIDATION_CONSUMER_ID"
+_ARTIFACTS = "OMNIS_VALIDATION_CONSUMER_ARTIFACT_ROOT"
+_CLAIM_URL = "OMNIS_VALIDATION_CONSUMER_CLAIM_URL"
+_RESULT_URL = "OMNIS_VALIDATION_CONSUMER_RESULT_URL"
+_CLAIM_KEY = "OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64"
+_RESULT_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64"
+_SIGNING_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64"
+_SCHEDULER_KEYS = "OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON"
+_PROFILES = "OMNIS_VALIDATION_CONSUMER_PROFILES_JSON"
+_REQUIRED = (
+    _DSN, _TENANT, _PRINCIPAL, _WORKER, _CONSUMER, _ARTIFACTS,
+    _CLAIM_URL, _RESULT_URL, _CLAIM_KEY, _RESULT_KEY, _SIGNING_KEY,
+    _SCHEDULER_KEYS, _PROFILES,
+)
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+_IMAGE_REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9./:_-]{0,200}")
+
+
+class ValidationConsumerRuntimeConfigurationError(ValueError):
+    """The isolated queue consumer was enabled with unsafe or incomplete config."""
+
+
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
+def _uuid(raw: str, name: str) -> str:
+    try:
+        canonical = str(UUID(raw))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValidationConsumerRuntimeConfigurationError(f"{name} must be a canonical UUID") from exc
+    if canonical != raw:
+        raise ValidationConsumerRuntimeConfigurationError(f"{name} must be a canonical UUID")
+    return canonical
+
+
+def _private_key(raw: str, name: str) -> Ed25519PrivateKey:
+    if not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", raw):
+        raise ValidationConsumerRuntimeConfigurationError(f"{name} must be an unpadded base64url Ed25519 seed")
+    try:
+        padded = raw + "=" * (-len(raw) % 4)
+        seed = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
+    except (ValueError, UnicodeError, binascii.Error) as exc:
+        raise ValidationConsumerRuntimeConfigurationError(f"{name} encoding is invalid") from exc
+    if len(seed) != 32 or base64.urlsafe_b64encode(seed).decode("ascii").rstrip("=") != raw:
+        raise ValidationConsumerRuntimeConfigurationError(f"{name} must decode to exactly 32 canonical bytes")
+    return Ed25519PrivateKey.from_private_bytes(seed)
+
+
+def _public_keys(raw: str) -> dict[str, bytes]:
+    try:
+        values = json.loads(raw, object_pairs_hook=_unique_object)
+    except (TypeError, ValueError) as exc:
+        raise ValidationConsumerRuntimeConfigurationError(f"{_SCHEDULER_KEYS} must be JSON without duplicate keys") from exc
+    if not isinstance(values, dict) or not values:
+        raise ValidationConsumerRuntimeConfigurationError(f"{_SCHEDULER_KEYS} must be a non-empty object")
+    result = {}
+    for key_id, encoded in values.items():
+        if not isinstance(key_id, str) or not _SHA256.fullmatch(key_id):
+            raise ValidationConsumerRuntimeConfigurationError("scheduler public-key ID is invalid")
+        if not isinstance(encoded, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", encoded):
+            raise ValidationConsumerRuntimeConfigurationError("scheduler public key must be canonical base64url")
+        try:
+            padded = encoded + "=" * (-len(encoded) % 4)
+            public_key = base64.b64decode(padded.encode("ascii"), altchars=b"-_", validate=True)
+        except (ValueError, UnicodeError, binascii.Error) as exc:
+            raise ValidationConsumerRuntimeConfigurationError("scheduler public key encoding is invalid") from exc
+        if len(public_key) != 32 or hashlib_sha256(public_key) != key_id:
+            raise ValidationConsumerRuntimeConfigurationError("scheduler public key does not match its key ID")
+        result[key_id] = public_key
+    return result
+
+
+def hashlib_sha256(value: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(value).hexdigest()
+
+
+def _profiles(raw: str) -> tuple[dict[str, dict[str, str]], dict[str, ValidationPolicy]]:
+    try:
+        values = json.loads(raw, object_pairs_hook=_unique_object)
+    except (TypeError, ValueError) as exc:
+        raise ValidationConsumerRuntimeConfigurationError(f"{_PROFILES} must be JSON without duplicate keys") from exc
+    if not isinstance(values, dict) or not values:
+        raise ValidationConsumerRuntimeConfigurationError(f"{_PROFILES} must be a non-empty object")
+    allowed = {}
+    policies = {}
+    for profile_id, value in values.items():
+        if not isinstance(profile_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}", profile_id):
+            raise ValidationConsumerRuntimeConfigurationError("profile ID is invalid")
+        if not isinstance(value, dict) or set(value) != {
+            "profile_version", "image_digest", "command_sha256", "image_repository", "commands"
+        }:
+            raise ValidationConsumerRuntimeConfigurationError("each profile must contain exactly five declared fields")
+        version = value["profile_version"]
+        digest = value["image_digest"]
+        command_digest = value["command_sha256"]
+        repository = value["image_repository"]
+        commands_raw = value["commands"]
+        if not isinstance(version, str) or not 1 <= len(version) <= 64:
+            raise ValidationConsumerRuntimeConfigurationError("profile version is invalid")
+        if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+            raise ValidationConsumerRuntimeConfigurationError("profile image digest is invalid")
+        if not isinstance(command_digest, str) or not _SHA256.fullmatch(command_digest):
+            raise ValidationConsumerRuntimeConfigurationError("profile command digest is invalid")
+        if not isinstance(repository, str) or not _IMAGE_REPOSITORY.fullmatch(repository) or "@" in repository:
+            raise ValidationConsumerRuntimeConfigurationError("profile image repository is invalid")
+        if not isinstance(commands_raw, list) or not 1 <= len(commands_raw) <= 16:
+            raise ValidationConsumerRuntimeConfigurationError("profile commands must contain 1-16 argv vectors")
+        commands = []
+        for argv in commands_raw:
+            if not isinstance(argv, list) or not 1 <= len(argv) <= 32:
+                raise ValidationConsumerRuntimeConfigurationError("each profile command must contain 1-32 arguments")
+            if any(not isinstance(arg, str) or not arg or len(arg) > 512 or "\\x00" in arg for arg in argv):
+                raise ValidationConsumerRuntimeConfigurationError("profile command argument is invalid")
+            commands.append(tuple(argv))
+        policy = ValidationPolicy(profile_id, repository + "@" + digest, tuple(commands))
+        if command_vector_sha256(policy) != command_digest:
+            raise ValidationConsumerRuntimeConfigurationError("profile command digest does not match fixed argv")
+        allowed[profile_id] = {
+            "profile_version": version,
+            "image_digest": digest,
+            "command_sha256": command_digest,
+        }
+        policies[profile_id] = policy
+    return allowed, policies
+
+
+def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None = None):
+    """Build a consumer only when explicitly enabled and fully provisioned."""
+    env = os.environ if environ is None else environ
+    enabled = env.get(_ENABLED, "").strip().lower()
+    present = [name for name in _REQUIRED if env.get(name)]
+    if enabled not in {"", "true", "false"}:
+        raise ValidationConsumerRuntimeConfigurationError(f"{_ENABLED} must be true or false")
+    if enabled != "true":
+        if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
+            raise ValidationConsumerRuntimeConfigurationError(f"consumer settings are present while the consumer is {state}")
+        return None
+    missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
+    if missing:
+        raise ValidationConsumerRuntimeConfigurationError("consumer settings are missing: " + ", ".join(missing))
+
+    dsn = env[_DSN].strip()
+    parsed_dsn = urlsplit(dsn)
+    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_consumer":
+        raise ValidationConsumerRuntimeConfigurationError(
+            f"{_DSN} must authenticate directly as the non-owner omnis_validation_consumer role"
+        )
+    tenant = _uuid(env[_TENANT].strip(), _TENANT)
+    principal = _uuid(env[_PRINCIPAL].strip(), _PRINCIPAL)
+    worker_id = env[_WORKER].strip()
+    consumer_id = env[_CONSUMER].strip()
+    if not _WORKER_ID.fullmatch(worker_id) or not _WORKER_ID.fullmatch(consumer_id):
+        raise ValidationConsumerRuntimeConfigurationError("worker or consumer identity is invalid")
+
+    claim_key = _private_key(env[_CLAIM_KEY].strip(), _CLAIM_KEY)
+    result_key = _private_key(env[_RESULT_KEY].strip(), _RESULT_KEY)
+    signing_key = _private_key(env[_SIGNING_KEY].strip(), _SIGNING_KEY)
+    scheduler_keys = _public_keys(env[_SCHEDULER_KEYS])
+    allowed_profiles, policies = _profiles(env[_PROFILES])
+
+    from .validation_protocol import key_id_for_public_key, public_key_bytes
+    if key_id_for_public_key(public_key_bytes(signing_key.public_key())) == "":
+        raise ValidationConsumerRuntimeConfigurationError("worker result signing key is invalid")
+
+    queue = PostgresValidationQueue(
+        dsn, tenant_id=tenant, principal_id=principal
+    )
+    artifact_store = FilesystemValidationArtifactStore(env[_ARTIFACTS].strip())
+    runner = DockerValidationRunner()
+    signed_worker = SignedValidationWorker(
+        runner=runner,
+        worker_id=worker_id,
+        worker_private_key=signing_key,
+        trusted_scheduler_keys=scheduler_keys,
+        expected_audience=worker_id,
+        allowed_profiles=allowed_profiles,
+    )
+    transport = WorkerHTTPSControlPlaneClient(
+        claim_url=env[_CLAIM_URL].strip(),
+        result_url=env[_RESULT_URL].strip(),
+    )
+
+    def claim_credential(attempt_id: str) -> str:
+        return issue_worker_credential(
+            worker_id=worker_id,
+            attempt_id=attempt_id,
+            private_key=claim_key,
+            audience=WORKER_CREDENTIAL_AUDIENCE,
+        )
+
+    def result_credential(attempt_id: str) -> str:
+        return issue_worker_credential(
+            worker_id=worker_id,
+            attempt_id=attempt_id,
+            private_key=result_key,
+            audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+        )
+
+    return ValidationQueueConsumer(
+        queue=queue,
+        artifact_store=artifact_store,
+        signed_worker=signed_worker,
+        worker_id=worker_id,
+        consumer_id=consumer_id,
+        policy_resolver=policies.__getitem__,
+        claim_transport=transport.claim,
+        result_transport=transport.submit_result,
+        claim_credential=claim_credential,
+        result_credential=result_credential,
+    )
+
+
+def main() -> None:
+    consumer = build_validation_queue_consumer_from_env()
+    if consumer is None:
+        raise SystemExit(f"{_ENABLED}=true is required; consumer remains disabled")
+    stop = threading.Event()
+
+    def request_stop(_signum, _frame):
+        stop.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    consumer.run_forever(stop_event=stop)
+
+
+if __name__ == "__main__":
+    main()
