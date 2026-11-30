@@ -39,11 +39,12 @@ _CLAIM_KEY = "OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64"
 _RESULT_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64"
 _SIGNING_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64"
 _SCHEDULER_KEYS = "OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON"
+_RESULT_WORKER_IDS = "OMNIS_VALIDATION_CONSUMER_RESULT_WORKER_IDS_JSON"
 _PROFILES = "OMNIS_VALIDATION_CONSUMER_PROFILES_JSON"
 _REQUIRED = (
     _DSN, _TENANT, _PRINCIPAL, _WORKER, _CONSUMER, _ARTIFACTS,
     _CLAIM_URL, _RESULT_URL, _CLAIM_KEY, _RESULT_KEY, _SIGNING_KEY,
-    _SCHEDULER_KEYS, _PROFILES,
+    _SCHEDULER_KEYS, _RESULT_WORKER_IDS, _PROFILES,
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -199,10 +200,25 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
     signing_key = _private_key(env[_SIGNING_KEY].strip(), _SIGNING_KEY)
     scheduler_keys = _public_keys(env[_SCHEDULER_KEYS])
     allowed_profiles, policies = _profiles(env[_PROFILES])
+    try:
+        worker_key_map = json.loads(env[_RESULT_WORKER_IDS], object_pairs_hook=_unique_object)
+    except (TypeError, ValueError) as exc:
+        raise ValidationConsumerRuntimeConfigurationError(
+            f"{_RESULT_WORKER_IDS} must be JSON without duplicate keys"
+        ) from exc
+    if not isinstance(worker_key_map, dict) or not worker_key_map:
+        raise ValidationConsumerRuntimeConfigurationError(f"{_RESULT_WORKER_IDS} must be a non-empty object")
+    if any(not isinstance(key, str) or not _SHA256.fullmatch(key)
+           or not isinstance(value, str) or not _WORKER_ID.fullmatch(value)
+           for key, value in worker_key_map.items()):
+        raise ValidationConsumerRuntimeConfigurationError("worker result key-ID mapping is invalid")
 
     from .validation_protocol import key_id_for_public_key, public_key_bytes
-    if key_id_for_public_key(public_key_bytes(signing_key.public_key())) == "":
-        raise ValidationConsumerRuntimeConfigurationError("worker result signing key is invalid")
+    signing_key_id = key_id_for_public_key(public_key_bytes(signing_key.public_key()))
+    if worker_key_map.get(signing_key_id) != worker_id:
+        raise ValidationConsumerRuntimeConfigurationError(
+            "worker result signing key is not provisioned for this worker identity"
+        )
 
     queue = PostgresValidationQueue(
         dsn, tenant_id=tenant, principal_id=principal
