@@ -11,7 +11,7 @@ Native Android client for the OMNIS governed intelligence platform.
 - Uses the tenant-isolated, COVENANT-governed assistant conversation API.
 - Submits allowlisted HTTPS source acquisitions to the tenant evidence ledger.
 
-The application contains no paid-model API key. Assistant inference runs on the server's configured self-hosted Ollama model.
+The application contains no paid-model API key. Assistant inference is routed server-side through OpenRouter; the mobile app never receives the OpenRouter key.
 
 ## Build
 
