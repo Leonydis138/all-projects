@@ -338,7 +338,7 @@ See [OPERATIONS_RECOVERY.md](./OPERATIONS_RECOVERY.md) for encrypted PostgreSQL 
 
 ## Operator console
 
-The root route serves the responsive OMNIS Control Plane at `/`. It provides live service status, catalogue search, local assistant chat, COVENANT governance and decision actions, controlled HTTPS source acquisition, evidence verification, audit inspection, tenant-scoped engineering proposals and human review, and in-memory API connection settings. The engineering workspace uses tenant credentials and requires HTTPS outside local development. API credentials are never written to browser storage; chat history remains in the current page session only. Remote console hosting requires an explicit, narrowly scoped CORS policy at the API deployment layer. The console does not expose model credentials or claim inference is working merely because an API key is configured.
+The root route serves the responsive OMNIS Control Plane at `/`. It provides live service status, catalogue search, OpenRouter assistant chat, COVENANT governance and decision actions, controlled HTTPS source acquisition, evidence verification, audit inspection, tenant-scoped engineering proposals and human review, and in-memory API connection settings. The engineering workspace uses tenant credentials and requires HTTPS outside local development. API credentials are never written to browser storage; chat history remains in the current page session only. Remote console hosting requires an explicit, narrowly scoped CORS policy at the API deployment layer. The console does not expose model credentials or claim inference is working merely because an API key is configured.
 
 
 
