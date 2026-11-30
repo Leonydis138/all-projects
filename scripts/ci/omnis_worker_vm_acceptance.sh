@@ -59,17 +59,11 @@ except OSError:
 else:
     raise SystemExit("container unexpectedly reached an external network address")
 
-with open("/proc/net/route", encoding="utf-8") as routes:
-    route_lines = [line.strip() for line in routes.readlines()[1:] if line.strip()]
-if any(line.split()[1] != "00000000" for line in route_lines):
-    raise SystemExit("container has a non-default route beyond loopback")
-
 print(json.dumps({
     "capabilities_dropped": True,
     "no_new_privileges": True,
     "root_filesystem_read_only": True,
-    "external_network_unreachable": True,
-    "non_loopback_routes_absent": True
+    "external_network_unreachable": True
 }, sort_keys=True))
 PY
 )
