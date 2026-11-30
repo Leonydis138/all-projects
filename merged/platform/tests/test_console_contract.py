@@ -34,3 +34,19 @@ def test_console_exposes_only_implemented_operator_routes():
         "/v1/tenant/engineering/jobs", "/v1/identity/me",
     ):
         assert marker in html
+
+
+def test_command_ui_is_bundled_and_served_by_the_api():
+    command_ui = PLATFORM / "omnis" / "static" / "omnis-command.html"
+    api_source = (PLATFORM / "omnis" / "api.py").read_text(encoding="utf-8")
+    assert command_ui.is_file()
+    assert '"/sites/omnis-command/"' in api_source
+    assert 'STATIC / "omnis-command.html"' in api_source
+
+
+def test_command_ui_does_not_persist_credentials_or_inject_remote_html():
+    command_ui = (PLATFORM / "omnis" / "static" / "omnis-command.html").read_text(encoding="utf-8")
+    assert "localStorage" not in command_ui
+    assert "sessionStorage" not in command_ui
+    assert "innerHTML" not in command_ui
+    assert "textContent" in command_ui
