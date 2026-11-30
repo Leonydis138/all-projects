@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from pathlib import Path
 from typing import Any
 
 
@@ -47,6 +48,24 @@ def _sslmode_for_params(params: dict[str, str]) -> str:
     return "verify-full"
 
 
+def _root_certificate_for_remote() -> str:
+    """Return a trusted CA bundle path without weakening hostname verification."""
+    configured = os.environ.get("OMNIS_DB_SSLROOTCERT", "").strip()
+    if configured:
+        candidate = Path(configured).expanduser()
+    else:
+        try:
+            import certifi
+        except ImportError as exc:
+            raise RuntimeError(
+                "remote PostgreSQL TLS requires certifi or OMNIS_DB_SSLROOTCERT"
+            ) from exc
+        candidate = Path(certifi.where())
+    if not candidate.is_file():
+        raise ValueError("PostgreSQL TLS root certificate bundle does not exist")
+    return str(candidate)
+
+
 def connect_postgres(dsn: str, row_factory: Any, *, statement_timeout_ms: int = 10_000):
     """Connect with verified TLS for remote hosts and bounded database operations."""
     try:
@@ -59,10 +78,12 @@ def connect_postgres(dsn: str, row_factory: Any, *, statement_timeout_ms: int = 
     timeout = int(statement_timeout_ms)
     if timeout < 0:
         raise ValueError("statement timeout must be non-negative")
-    return psycopg.connect(
-        dsn,
-        row_factory=row_factory,
-        sslmode=sslmode,
-        connect_timeout=5,
-        options=f"-c statement_timeout={timeout}",
-    )
+    connection_options = {
+        "row_factory": row_factory,
+        "sslmode": sslmode,
+        "connect_timeout": 5,
+        "options": f"-c statement_timeout={timeout}",
+    }
+    if sslmode == "verify-full":
+        connection_options["sslrootcert"] = _root_certificate_for_remote()
+    return psycopg.connect(dsn, **connection_options)
