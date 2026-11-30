@@ -98,6 +98,35 @@ class ValidationQueueConsumer:
         self.lease_seconds = lease_seconds
         self.renewal_interval_seconds = renewal_interval_seconds
         self.release_delay_seconds = release_delay_seconds
+        self._health_lock = threading.Lock()
+        self._health = {
+            "started_at": time.time(),
+            "last_poll_at": None,
+            "last_success_at": None,
+            "last_error_at": None,
+            "consecutive_errors": 0,
+            "processed": 0,
+            "acknowledged": 0,
+            "uncertain": 0,
+            "failed": 0,
+        }
+
+    def health_snapshot(self) -> dict[str, Any]:
+        """Return bounded process-health counters without exposing secrets or payloads."""
+        with self._health_lock:
+            snapshot = dict(self._health)
+        snapshot["schema"] = "omnis.validation-consumer-health.v1"
+        snapshot["live"] = True
+        snapshot["ready"] = (
+            snapshot["last_poll_at"] is not None
+            and snapshot["consecutive_errors"] < 5
+        )
+        return snapshot
+
+    def _record_error(self) -> None:
+        with self._health_lock:
+            self._health["last_error_at"] = time.time()
+            self._health["consecutive_errors"] += 1
 
     def _renew_until_stopped(self, delivery: Mapping[str, Any], stop: threading.Event,
                              lease_lost: threading.Event) -> None:
@@ -266,16 +295,30 @@ class ValidationQueueConsumer:
 
     def run_once(self, *, limit: int = 1) -> list[ConsumerOutcome]:
         """Receive and process a bounded batch of queue messages."""
-        deliveries = self.queue.receive(
-            worker_id=self.worker_id,
-            consumer_id=self.consumer_id,
-            limit=limit,
-            lease_seconds=self.lease_seconds,
-        )
-        outcomes = []
-        for delivery in deliveries:
-            outcomes.append(self.process_delivery(delivery))
-        return outcomes
+        try:
+            deliveries = self.queue.receive(
+                worker_id=self.worker_id,
+                consumer_id=self.consumer_id,
+                limit=limit,
+                lease_seconds=self.lease_seconds,
+            )
+            outcomes = []
+            for delivery in deliveries:
+                outcomes.append(self.process_delivery(delivery))
+            with self._health_lock:
+                now = time.time()
+                self._health["last_poll_at"] = now
+                self._health["consecutive_errors"] = 0
+                self._health["processed"] += len(outcomes)
+                self._health["acknowledged"] += sum(item.state == "acknowledged" for item in outcomes)
+                self._health["uncertain"] += sum(item.state in {"uncertain", "result_uncertain", "lease_lost"} for item in outcomes)
+                self._health["failed"] += sum(item.state in {"failed_after_claim", "result_rejected"} for item in outcomes)
+                if any(item.state == "acknowledged" for item in outcomes):
+                    self._health["last_success_at"] = now
+            return outcomes
+        except Exception:
+            self._record_error()
+            raise
 
     def run_forever(
         self,
@@ -297,4 +340,5 @@ class ValidationQueueConsumer:
             except Exception:
                 # No message is fabricated or acknowledged on infrastructure
                 # errors. Back off and allow the queue lease/reaper to reconcile.
+                self._record_error()
                 stop_event.wait(min(30.0, poll_interval_seconds * 2))
