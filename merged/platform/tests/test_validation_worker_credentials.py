@@ -71,7 +71,7 @@ def test_expired_and_not_yet_valid_credentials_are_rejected():
     key, _, _, verifier = fixture()
     now = datetime.now(timezone.utc)
     expired = issue_worker_credential(
-        worker_id=WORKER, private_key=key, now=now - timedelta(minutes=10)
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, now=now - timedelta(minutes=10)
     )
     future = issue_worker_credential(
         worker_id=WORKER, private_key=key, now=now + timedelta(minutes=2)
@@ -92,7 +92,7 @@ def test_credential_signed_by_key_provisioned_for_another_worker_is_rejected():
 def test_credential_lifetime_is_bounded_at_issuance_and_verification():
     key, _, key_id, verifier = fixture()
     with pytest.raises(WorkerCredentialError, match="between 1 and 300"):
-        issue_worker_credential(worker_id=WORKER, private_key=key, lifetime_seconds=301)
+        issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, lifetime_seconds=301)
 
     now = datetime.now(timezone.utc)
     payload = {
@@ -114,10 +114,10 @@ def test_credential_lifetime_is_bounded_at_issuance_and_verification():
 
 def test_tampered_credential_is_rejected():
     key, _, _, verifier = fixture()
-    token = issue_worker_credential(worker_id=WORKER, private_key=key)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
     altered = ("A" if token[0] != "A" else "B") + token[1:]
     with pytest.raises(WorkerCredentialError):
-        verifier.verify(altered)
+        verifier.verify(altered, expected_attempt_id=ATTEMPT)
 
 
 def test_claim_route_authenticates_before_calling_ledger():
