@@ -29,7 +29,7 @@ python -m pytest -q
 uvicorn omnis.api:app --host 127.0.0.1 --port 8080
 ```
 
-Set up the free local assistant before sending inference requests: install Ollama, run `ollama pull qwen2.5:3b`, and configure `OMNIS_OLLAMA_BASE_URL`, `OMNIS_OLLAMA_MODEL`, and `OMNIS_OLLAMA_TIMEOUT_SECONDS` in the server environment. The default endpoint is `http://127.0.0.1:11434`. The authenticated `GET /v1/assistant/provider` route reports the configured model without disclosing the endpoint. See [FREE_MODEL_RUNTIME.md](./FREE_MODEL_RUNTIME.md) for Docker networking and operational guidance.
+Set `OPENROUTER_API_KEY` as a server-side secret and optionally set `OPENROUTER_MODEL` (default `openrouter/free`) and `OPENROUTER_TIMEOUT_SECONDS`. The authenticated `GET /v1/assistant/provider` route reports provider/model metadata without disclosing the key. No local model daemon or GPU host is required. See [FREE_MODEL_RUNTIME.md](./FREE_MODEL_RUNTIME.md) for configuration and free-tier limits.
 
 Set `OMNIS_API_TOKEN` to protect API routes. Without `OMNIS_DATABASE_URL`, OMNIS uses
 the persistent SQLite database selected by `OMNIS_EVIDENCE_DB`. To use PostgreSQL,
@@ -256,13 +256,7 @@ the tenant assistant endpoints. Tenant credentials can list and create conversat
 and send messages through `POST /v1/tenant/assistant/conversations/{conversation_id}/messages`.
 The server loads history from the selected tenant's database rows; client-supplied
 history is not accepted. Every conversation and exchange is attributed to the
-authenticated principal and tenant audit chain. The provider call uses the operator-managed Ollama runtime configured through
-`OMNIS_OLLAMA_BASE_URL` and `OMNIS_OLLAMA_MODEL`. No Anthropic or other paid
-hosted-inference credential is required. Tenant data is isolated in storage and
-request context; message content is sent to the configured private Ollama endpoint
-for generation. Keep that endpoint on a trusted network and apply the operator's
-security, access-control, and retention policies to the model host. See
-[FREE_MODEL_RUNTIME.md](./FREE_MODEL_RUNTIME.md) for setup and verification.
+authenticated principal and tenant audit chain. The provider call uses OpenRouter, configured through `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`. The key is used only by the server and is never returned to the browser. Tenant data is isolated in storage and request context; message content is sent to OpenRouter for generation under its model/provider terms. Review the selected model's pricing and data policy before use.
 
 
 ## Tenant usage metering and limits
