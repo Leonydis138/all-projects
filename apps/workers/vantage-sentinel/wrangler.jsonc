@@ -1,0 +1,43 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vantage-sentinel",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-26",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "triggers": {
+    "crons": [
+      "*/15 * * * *"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vantage-data",
+      "database_id": "9eed1616-7546-4855-a150-11a92fb7621c",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "APP_HEALTH_URL": "https://www.vantage-ars.co.za/api/health",
+    "CLOUDFLARE_ACCOUNT_ID": "8501d3eeac693b7ada630058ee5e081a",
+    "GITHUB_REPO": "Leonydis137/all-projects",
+    "OPENAI_MODEL": "gpt-4o-mini",
+    "WORKER_SCRIPT_NAME": "vantage-ars"
+  },
+  "account_id": "8501d3eeac693b7ada630058ee5e081a"
+}
