@@ -1,6 +1,6 @@
 # OMNIS production deployment
 
-This deployment runs the FastAPI API, a private Ollama inference service, and Caddy for automatic HTTPS. PostgreSQL remains in Neon. The API and Ollama are on a private Docker network; only Caddy publishes ports 80 and 443.
+This deployment runs the FastAPI API, a OpenRouter inference service, and Caddy for automatic HTTPS. PostgreSQL remains in Neon. The API and Ollama are on a private Docker network; only Caddy publishes ports 80 and 443.
 
 ## Prerequisites
 
@@ -53,7 +53,7 @@ The command emits the bearer token once. Capture it directly into the approved s
 docker compose --env-file .env.production -f docker-compose.production.yml config
 docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
 docker compose --env-file .env.production -f docker-compose.production.yml ps
-docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy ollama
+docker compose --env-file .env.production -f docker-compose.production.yml logs --tail=100 omnis caddy OpenRouter
 ```
 
 The one-shot model-init service pulls `qwen2.5:3b` (or `OMNIS_OLLAMA_MODEL`) before the API starts. Ollama is not published to the host or internet. Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
