@@ -72,7 +72,7 @@ export, import, and verify historical records before switching storage.
 
 ## Production deployment
 
-For the production stack (Neon PostgreSQL, OpenRouter inference, and automatic HTTPS through Caddy), follow [PRODUCTION_DEPLOYMENT.md](./PRODUCTION_DEPLOYMENT.md) and use `docker-compose.production.yml`. The production stack requires a DNS name, a reachable Linux host, Neon runtime credentials, and host-side secrets; it does not publish the API or Ollama ports directly.
+For the production stack (Neon PostgreSQL, OpenRouter inference, and automatic HTTPS through Caddy), follow [PRODUCTION_DEPLOYMENT.md](./PRODUCTION_DEPLOYMENT.md) and use `docker-compose.production.yml`. The production stack requires a DNS name, a reachable Linux host, Neon runtime credentials, and host-side secrets; it publishes only the HTTPS reverse proxy ports.
 
 ## Docker deployment
 
