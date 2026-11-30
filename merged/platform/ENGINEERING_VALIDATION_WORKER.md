@@ -459,3 +459,55 @@ fails and the evidence/dispatch transaction can proceed afterward.
 Rejection remains available without validation evidence. The application role
 therefore needs tenant-scoped `SELECT` on
 `omnis.tenant_engineering_validation`, but no evidence INSERT privilege.
+
+
+## Queue consumer and operational runtime
+
+The provider-neutral consumer orchestration is implemented in
+`omnis.validation_queue_consumer.ValidationQueueConsumer`. It leases only
+opaque queue messages, mints attempt-bound claim credentials, claims through
+the HTTPS control plane, resolves the attempt artifact from the private shared
+artifact store, verifies source and patch digests, delegates manifest/profile
+verification and execution to `SignedValidationWorker`, submits the signed
+result over HTTPS, and acknowledges only after the collector returns a durable
+success response. Ambiguous claim or result transport outcomes are never
+released or acknowledged; the lease and scheduler reaper own recovery.
+
+`omnis.validation_worker_https.WorkerHTTPSControlPlaneClient` enforces HTTPS
+URLs and uses the platform's default TLS certificate/hostname verification.
+`omnis.validation_worker_consumer_runtime` provides a fail-closed process
+builder and module entry point. It requires a dedicated PostgreSQL
+`omnis_validation_consumer` role, a tenant/principal scope, attempt-bound
+credential keys, a worker result-signing key mapped to the worker identity,
+scheduler public keys, a private artifact root, and fixed operator-owned
+profiles. It is disabled unless
+`OMNIS_VALIDATION_CONSUMER_ENABLED=true`.
+
+The consumer currently runs on a dedicated worker host and reads artifacts
+from the private scheduler/consumer shared volume. The volume is permissioned
+and content-verified; it is not a remote authenticated artifact-transfer
+protocol. If scheduler and worker are separated onto different hosts, implement
+and test an authenticated attempt-scoped artifact endpoint or equivalent
+mTLS transfer before deployment. Do not expose the volume over an unauthenticated
+file server.
+
+The consumer health snapshot reports liveness, readiness, last poll/success,
+consecutive errors, processed/acknowledged/uncertain counts. This is an
+in-process snapshot only; deployment still needs a service supervisor and
+metrics/log export.
+
+## Per-attempt VM lifecycle guard
+
+`omnis.validation_vm_lifecycle.DisposableAttemptVMLifecycle` defines the
+provider contract for one fresh VM per attempt: create with a provider-enforced
+TTL, wait for readiness, execute, destroy, independently query resource
+existence, and append lifecycle evidence. Teardown failure or evidence-sink
+failure is a hard acceptance failure. The module is provider-neutral; no
+AWS/Azure/GCP/DigitalOcean/CircleCI resource adapter is configured or deployed
+by this repository change. It must not be treated as proof of per-attempt VM
+isolation until a concrete provider adapter and remote worker execution path
+are wired in and exercised.
+
+See `OMNIS_VALIDATION_WORKER_OPERATIONS.md` for least-privilege SQL grants,
+runtime configuration, network controls, recovery semantics, health signals,
+and the required production acceptance packet.
