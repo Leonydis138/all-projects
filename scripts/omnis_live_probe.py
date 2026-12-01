@@ -30,8 +30,8 @@ import urllib.error
 import urllib.request
 
 DEFAULT_API = "https://omnis-api-p51m.onrender.com"
-DEFAULT_ORIGIN = "https://all-projects-9xscrlyq1-juan-louws-projects.vercel.app"
-EXPECTED_MAIN = os.environ.get("OMNIS_EXPECTED_COMMIT", "fe57cf3c65e22dbd0fd756df0d54bdf00ee37da9")
+DEFAULT_ORIGIN = "https://all-projects-two-beta.vercel.app"
+EXPECTED_MAIN = os.environ.get("OMNIS_EXPECTED_COMMIT", "").strip()
 
 results = []
 
@@ -74,13 +74,16 @@ def main():
             data = json.loads(body)
             record("Health payload", "PASS", json.dumps(data)[:300])
             commit = str(data.get("commit") or "")
-            if commit:
+            if commit and EXPECTED_MAIN:
                 ok = commit.startswith(EXPECTED_MAIN[:7])
                 record("Deployed commit vs main", "PASS" if ok else "FAIL",
                        f"reported {commit[:12]}, expected {EXPECTED_MAIN[:12]}")
+            elif commit:
+                record("Deployed commit vs main", "SKIP",
+                       "OMNIS_EXPECTED_COMMIT not set; provide the current main SHA for an authoritative comparison")
             else:
                 record("Deployed commit vs main", "SKIP",
-                       "no commit in /health yet (added by this patch; redeploy first)")
+                       "no commit in /health; redeploy the API with commit metadata enabled")
         except ValueError:
             record("Health payload", "SKIP", "non-JSON body")
     else:
