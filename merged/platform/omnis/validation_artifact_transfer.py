@@ -109,6 +109,13 @@ class VerifiedArtifactTransfer:
                           digest: str, size: int) -> None:
         if not isinstance(receipt, ArtifactTransferReceipt):
             raise ArtifactTransferError("transfer backend returned an invalid receipt")
+        if (
+            not isinstance(receipt.attempt_id, str)
+            or not isinstance(receipt.artifact_name, str)
+            or not isinstance(receipt.sha256, str)
+            or type(receipt.size_bytes) is not int
+        ):
+            raise ArtifactTransferError("transfer receipt fields are malformed")
         if (receipt.attempt_id != attempt or receipt.artifact_name != name
                 or receipt.sha256 != digest or receipt.size_bytes != size):
             raise ArtifactTransferError("transfer receipt identity, digest or size mismatch")

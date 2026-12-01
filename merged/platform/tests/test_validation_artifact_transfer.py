@@ -83,3 +83,42 @@ def test_transfer_rejects_noncanonical_attempt_uuid_and_oversized_payload():
             bearer_token="short-lived-token", expected_sha256=hashlib.sha256(b"x").hexdigest())
     with pytest.raises(ValueError, match="max_bytes"):
         VerifiedArtifactTransfer(MemoryBackend(), max_bytes=128 * 1024 * 1024 + 1)
+
+class BooleanSizeReceiptBackend:
+    """Simulates an untrusted backend using bool for a one-byte size field."""
+
+    def __init__(self, content: bytes):
+        self.content = content
+
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        return ArtifactTransferReceipt(attempt_id, artifact_name, sha256, True)
+
+    def get(self, *, attempt_id, artifact_name, bearer_token):
+        digest = hashlib.sha256(self.content).hexdigest()
+        return ArtifactTransferReceipt(attempt_id, artifact_name, digest, True), self.content
+
+
+@pytest.mark.parametrize("operation", ["upload", "download"])
+def test_transfer_rejects_boolean_size_in_backend_receipt(operation):
+    content = b"x"
+    digest = hashlib.sha256(content).hexdigest()
+    attempt = str(uuid4())
+    transfer = VerifiedArtifactTransfer(BooleanSizeReceiptBackend(content))
+
+    with pytest.raises(ArtifactTransferError, match="receipt fields are malformed"):
+        if operation == "upload":
+            transfer.upload(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                content=content,
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+        else:
+            transfer.download(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+
