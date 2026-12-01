@@ -458,6 +458,7 @@ def health():
 
         healthy = audit_valid and evidence_status["valid"]
         payload = {"status": "ok" if healthy else "degraded", "version": __version__,
+                   "commit": (os.environ.get("RENDER_GIT_COMMIT") or "")[:40] or None,
                    "sources_present": config.SOURCES.is_dir(), "audit_chain_valid": audit_valid,
                    "evidence_ledger": evidence_status, "assistant_configured": assistant.provider_status()["status"] == "configured"}
         status_code = 200 if healthy else 503

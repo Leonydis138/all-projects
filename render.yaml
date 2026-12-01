@@ -25,4 +25,4 @@ services:
       - key: OMNIS_API_KEY_PEPPER
         sync: false
       - key: OMNIS_CORS_ORIGINS
-        value: ""
+        sync: false

@@ -286,17 +286,19 @@ def test_console_uses_safe_text_rendering_for_remote_results():
     assert "redirect:'error'" in body
 
 
-def test_assistant_provider_uses_free_local_runtime_without_paid_key(monkeypatch):
-    monkeypatch.setattr(config, "OLLAMA_MODEL", "qwen2.5:3b")
+def test_assistant_provider_reports_hosted_openrouter_without_exposing_key(monkeypatch):
+    monkeypatch.setattr(config, "OPENROUTER_API_KEY", "sk-test-not-real")
+    monkeypatch.setattr(config, "OPENROUTER_MODEL", "openrouter/free")
     response = c.get("/v1/assistant/provider")
     assert response.status_code == 200
     assert response.json() == {
-        "provider": "ollama",
-        "model": "qwen2.5:3b",
-        "mode": "self_hosted",
-        "billing": "no hosted inference API",
+        "provider": "openrouter",
+        "model": "openrouter/free",
+        "mode": "hosted_api",
+        "billing": "OpenRouter model pricing and free-tier limits apply",
         "status": "configured",
     }
+    assert "sk-test-not-real" not in response.text
 
 
 def test_token_auth(monkeypatch):
@@ -431,3 +433,15 @@ def test_completion_audit_failure_is_explicit_without_replaying_action(monkeypat
     assert response.headers["X-OMNIS-Audit-Status"] == "incomplete"
 
 
+
+
+
+def test_health_reports_deployed_commit_without_leaking_secrets(monkeypatch):
+    from omnis import api
+
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "fe57cf3c65e22dbd0fd756df0d54bdf00ee37da9")
+    api._health_cache["response"] = None
+    h = c.get("/health").json()
+    assert h["commit"] == "fe57cf3c65e22dbd0fd756df0d54bdf00ee37da9"
+    assert "DATABASE" not in str(h).upper()
+    api._health_cache["response"] = None

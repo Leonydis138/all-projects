@@ -70,7 +70,7 @@
 </section>
 <section class="view" id="connection">
  <div class="eyebrow">CONFIGURATION / API TRANSPORT</div><h1 class="heading">Connection settings</h1><p class="lead">Configure the OMNIS API endpoint and legacy API token. Credentials are held only in memory and cleared when this page is reloaded or disconnected.</p>
- <div class="card full"><div class="field"><label for="apiBase">OMNIS API base URL</label><input id="apiBase" placeholder="https://omnis.example.com"></div><div class="field"><label for="apiToken">Legacy API token (for catalog and model metadata)</label><input id="apiToken" type="password" autocomplete="off" placeholder="Bearer token value"></div><div class="actions"><button class="primary" id="testConnection">Test and connect</button><button class="ghost" id="clearConnection">Clear credentials</button></div><div id="connectionStatus" class="statusline">Default endpoint is this origin when served by OMNIS; local development defaults to http://127.0.0.1:8080.</div></div>
+ <div class="card full"><div class="field"><label for="apiBase">OMNIS API base URL</label><input id="apiBase" placeholder="https://omnis.example.com"></div><div class="field"><label for="apiToken">Legacy API token (for catalog and model metadata)</label><input id="apiToken" type="password" autocomplete="off" placeholder="Bearer token value"></div><div class="actions"><button class="primary" id="testConnection">Test and connect</button><button class="ghost" id="clearConnection">Clear credentials</button></div><div id="connectionStatus" class="statusline">Default endpoint is this origin when served by OMNIS, or the Render API when opened from a Vercel host; local development defaults to http://127.0.0.1:8080.</div></div>
  <div class="notice">Security: remote credentials are sent only over HTTPS. Requests omit browser cookies, reject redirects, avoid URL query parameters, and do not persist tokens in browser storage or cookies. Never enter production credentials on an untrusted device.</div>
 </section>
 </main>
@@ -80,7 +80,7 @@
 <script>
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
-const state={base:location.protocol==='http:'||location.protocol==='https:'?location.origin:'http://127.0.0.1:8080',token:'',tenantToken:'',tenantId:'',tenantBase:'',tenantEpoch:0,permissions:[],identity:null,catalog:null,jobs:[]};
+const defaultBase=()=>{if(location.protocol!=='http:'&&location.protocol!=='https:')return 'http://127.0.0.1:8080';if(location.hostname.endsWith('.vercel.app'))return 'https://omnis-api-p51m.onrender.com';return location.origin};const state={base:defaultBase(),token:'',tenantToken:'',tenantId:'',tenantBase:'',tenantEpoch:0,permissions:[],identity:null,catalog:null,jobs:[]};
 $('apiBase').value=state.base;
 function endpoint(path){const base=state.base.trim().replace(/\/+$/,'');if(!base)throw Error('API base URL is required');const u=new URL(base);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('API base URL must be HTTP(S) without credentials, query or fragment');return new URL(path.replace(/^\//,''),u.href.replace(/\/$/,'')+'/').href}
 function secure(url,credential){const u=new URL(url);if(credential&&u.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(u.hostname))throw Error('Credentials require HTTPS except for local development');return u.href}

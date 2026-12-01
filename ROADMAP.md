@@ -155,3 +155,13 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [ ] Create a pull request only; never push to a protected branch or auto-merge.
 
 **Exit criteria:** a proposal cannot execute code or write a repository; approval is tenant-scoped, attributable, digest-bound, one-way, and auditable.
+
+
+## 9. Deployment truth and live probing (added 2026-12-01)
+
+- `/health` now reports the deployed commit (`RENDER_GIT_COMMIT`), so deployment lag is observable instead of inferred.
+- `scripts/omnis_live_probe.py` (`make probe`) and the `live-probe` workflow check the real deployed API: health, deployed commit vs. main, CORS preflight for the real frontend origin, CORS rejection of unlisted origins, and unauthenticated refusal. They report PASS/FAIL/SKIP with evidence and make no claim beyond what they observe.
+- `render.yaml` no longer sets `OMNIS_CORS_ORIGINS` to an empty value; a Blueprint sync cannot blank the live allowlist.
+- Fixed: the validation consumer runtime passed a public key to `public_key_bytes`, which would have crashed any correctly provisioned worker at startup.
+- Test suite repaired against current code (migration 029 manifests, SECURITY DEFINER credential lookup, OpenRouter provider contract). Result at this commit: 441 passed, 65 skipped (skips need a live PostgreSQL).
+- Still open: Vercel build-rate limit, Render redeploy of main, issuing the owner credential, and the authenticated end-to-end tenant run.
