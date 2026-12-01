@@ -39,7 +39,7 @@ All entries below have a provisional owner of **Juan-Louw Greyling (repository s
 
 ## Duplicate and historical source policy
 
-The Git tree contains both maintained-looking paths under `apps/` and imported counterparts under `merged/sources/apps/`, including web projects such as Quantum Flow OS and Site Mirror Studio. This is a duplicate-path signal, not proof that the files are identical or safe to remove.
+The Git tree comparison found **4,334 matching file paths** between `apps/` and `merged/sources/apps/`: **4,271 have identical Git blob hashes and 63 differ**. Divergent project roots are `apps/mobile/synapse-os`, `apps/web/codeevolve-ai`, `apps/web/neural-sovereign`, `apps/web/omnigpt-web`, `apps/web/project-genesis`, `apps/web/quantum-flow-os`, `apps/web/site-mirror-studio`, and `apps/web/vantage-ars`. Identical blobs are strong evidence of duplication; the 63 differing blobs require a three-way comparison before consolidation. This comparison does not establish which copy is newer or canonical.
 
 Canonical rule for project names represented in both namespaces:
 
