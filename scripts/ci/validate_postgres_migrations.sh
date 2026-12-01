@@ -10,6 +10,27 @@ command -v psql >/dev/null 2>&1 || {
   exit 127
 }
 
+# Create isolated, non-login runtime roles so migration grants are tested
+# without creating or storing deployment credentials in CI.
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_app') THEN
+    CREATE ROLE omnis_app NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_scheduler') THEN
+    CREATE ROLE omnis_validation_scheduler NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_collector') THEN
+    CREATE ROLE omnis_validation_collector NOLOGIN;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_queue_consumer') THEN
+    CREATE ROLE omnis_validation_queue_consumer NOLOGIN;
+  END IF;
+END
+$$;
+SQL
+
 migration_dir="merged/platform/migrations"
 mapfile -t migrations < <(find "$migration_dir" -maxdepth 1 -type f -name '[0-9][0-9][0-9]_*.sql' -print | sort)
 if (("${#migrations[@]}" == 0)); then
@@ -65,6 +86,29 @@ BEGIN
      AND idx.relname = 'evidence_idempotency_key_uq';
   IF idempotency_index_valid IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'concurrent evidence idempotency index is missing or invalid';
+  END IF;
+
+  -- Dedicated worker roles receive only the capabilities their adapters use.
+  IF NOT has_table_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_dispatch', 'SELECT')
+     OR NOT has_table_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_dispatch', 'INSERT')
+     OR NOT has_table_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_dispatch', 'UPDATE')
+     OR NOT has_table_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_dispatch_queue', 'INSERT')
+     OR NOT has_column_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_dispatch_queue', 'acked_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'scheduler runtime grants are incomplete';
+  END IF;
+  IF NOT has_table_privilege('omnis_validation_collector', 'omnis.tenant_validation_dispatch', 'SELECT')
+     OR NOT has_column_privilege('omnis_validation_collector', 'omnis.tenant_validation_dispatch', 'state', 'UPDATE')
+     OR has_table_privilege('omnis_validation_collector', 'omnis.tenant_validation_dispatch', 'INSERT') THEN
+    RAISE EXCEPTION 'collector runtime grants are incomplete or excessive';
+  END IF;
+  IF NOT has_table_privilege('omnis_validation_queue_consumer', 'omnis.tenant_validation_dispatch_queue', 'SELECT')
+     OR NOT has_column_privilege('omnis_validation_queue_consumer', 'omnis.tenant_validation_dispatch_queue', 'lease_token', 'UPDATE')
+     OR has_table_privilege('omnis_validation_queue_consumer', 'omnis.tenant_validation_dispatch', 'UPDATE') THEN
+    RAISE EXCEPTION 'queue-consumer runtime grants are incomplete or excessive';
+  END IF;
+  IF has_table_privilege('omnis_app', 'omnis.tenant_validation_dispatch', 'SELECT')
+     OR has_table_privilege('omnis_app', 'omnis.tenant_validation_dispatch_queue', 'SELECT') THEN
+    RAISE EXCEPTION 'tenant-facing API role must not access worker-control tables';
   END IF;
 END
 $$;
