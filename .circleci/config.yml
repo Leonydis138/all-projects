@@ -4,6 +4,9 @@ parameters:
   run_omnis_worker_vm_acceptance:
     type: boolean
     default: false
+  run_omnis_digitalocean_worker_acceptance:
+    type: boolean
+    default: false
 
 jobs:
   omnis-worker-vm-acceptance:
@@ -92,6 +95,34 @@ jobs:
       - store_artifacts:
           path: /tmp/omnis-worker-acceptance
           destination: omnis-worker-vm-acceptance
+
+  omnis-digitalocean-worker-acceptance:
+    machine:
+      image: ubuntu-2204:current
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Validate opt-in DigitalOcean acceptance prerequisites
+          command: |
+            set -euo pipefail
+            test -n "${DIGITALOCEAN_TOKEN:-}" || { echo "DIGITALOCEAN_TOKEN is required through the protected CircleCI context" >&2; exit 2; }
+            bash -n scripts/ci/omnis_digitalocean_worker_acceptance.sh
+            command -v jq
+            command -v ssh
+            command -v ssh-keyscan
+            command -v timeout
+            mkdir -p /tmp/omnis-digitalocean-acceptance
+      - run:
+          name: Provision, test, collect evidence, and destroy one disposable Frankfurt VM
+          no_output_timeout: 45m
+          command: |
+            set -euo pipefail
+            timeout --signal=TERM --kill-after=30s 40m \
+              bash scripts/ci/omnis_digitalocean_worker_acceptance.sh
+      - store_artifacts:
+          path: /tmp/omnis-digitalocean-acceptance
+          destination: omnis-digitalocean-worker-acceptance
 
   turborepo-toolchain:
     docker:
@@ -271,6 +302,7 @@ jobs:
           command: |
             set -euo pipefail
             bash -n scripts/projects.sh
+            bash -n scripts/ci/omnis_digitalocean_worker_acceptance.sh
             python -m unittest discover -s scripts/tests -p 'test_*.py' -v
             bash scripts/projects.sh list
 
@@ -367,6 +399,11 @@ workflows:
     when: << pipeline.parameters.run_omnis_worker_vm_acceptance >>
     jobs:
       - omnis-worker-vm-acceptance
+  omnis-digitalocean-worker-acceptance:
+    when: << pipeline.parameters.run_omnis_digitalocean_worker_acceptance >>
+    jobs:
+      - omnis-digitalocean-worker-acceptance:
+          context: digitalocean-worker-acceptance
   omnIs-platform:
     jobs:
       - turborepo-toolchain
