@@ -1,0 +1,19 @@
+name: live-probe
+# Probes the REAL deployed OMNIS API (health, deployed commit, CORS, auth refusal).
+# No secrets are used. A failing run means production does not match main.
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe deployed API
+        env:
+          OMNIS_EXPECTED_COMMIT: ${{ github.sha }}
+        run: python3 scripts/omnis_live_probe.py

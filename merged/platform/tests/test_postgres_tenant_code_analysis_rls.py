@@ -33,6 +33,7 @@ MIGRATIONS = (
     "026_postgres_validation_queue.sql",
     "027_approval_requires_passed_validation.sql",
     "028_tenant_code_analysis.sql",
+    "029_tenant_api_key_auth_lookup.sql",
 )
 
 

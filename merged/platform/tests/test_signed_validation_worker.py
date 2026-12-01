@@ -44,6 +44,7 @@ class FakeRunner:
     def run(
         self, snapshot, patch, policy, *,
         expected_patch_sha256=None, expected_source_tree_sha256=None,
+        cancel_event=None,
     ):
         actual_patch_digest = hashlib.sha256(patch.encode("utf-8")).hexdigest()
         if expected_patch_sha256 is not None and actual_patch_digest != expected_patch_sha256:

@@ -178,11 +178,16 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
             state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
             raise ValidationConsumerRuntimeConfigurationError(f"consumer settings are present while the consumer is {state}")
         return None
+    dsn = env.get(_DSN, "").strip()
+    parsed_dsn = urlsplit(dsn)
+    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_consumer":
+        raise ValidationConsumerRuntimeConfigurationError(
+            f"{_DSN} must authenticate directly as the non-owner omnis_validation_consumer role"
+        )
+
     missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
     if missing:
         raise ValidationConsumerRuntimeConfigurationError("consumer settings are missing: " + ", ".join(missing))
-
-    dsn = env[_DSN].strip()
     parsed_dsn = urlsplit(dsn)
     if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_consumer":
         raise ValidationConsumerRuntimeConfigurationError(
@@ -214,7 +219,7 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
         raise ValidationConsumerRuntimeConfigurationError("worker result key-ID mapping is invalid")
 
     from .validation_protocol import key_id_for_public_key, public_key_bytes
-    signing_key_id = key_id_for_public_key(public_key_bytes(signing_key.public_key()))
+    signing_key_id = key_id_for_public_key(public_key_bytes(signing_key))
     if worker_key_map.get(signing_key_id) != worker_id:
         raise ValidationConsumerRuntimeConfigurationError(
             "worker result signing key is not provisioned for this worker identity"

@@ -38,7 +38,7 @@ test("switching API endpoints clears the existing tenant session first", () => {
 test("disconnect clears tenant credentials, permissions, identity and endpoint binding", () => {
   assert.match(
     script,
-    /function clearTenant\(\)\{state\.tenantToken='';state\.tenantId='';state\.tenantBase='';state\.permissions=\[\];state\.identity=null/
+    /function clearTenant\(\)\{state\.tenantEpoch\+=1;state\.tenantToken='';state\.tenantId='';state\.tenantBase='';state\.permissions=\[\];state\.identity=null/
   );
 });
 

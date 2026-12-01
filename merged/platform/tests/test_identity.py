@@ -736,12 +736,12 @@ def test_database_authentication_cannot_reuse_credential_in_another_tenant():
         def execute(self, query, params):
             normalized = " ".join(query.split())
             statements.append((normalized, params))
-            if "FROM omnis.api_credential" in normalized:
+            if "omnis.authenticate_api_credential" in normalized:
                 current_lookup["params"] = params
 
         def fetchone(self):
             params = current_lookup["params"]
-            if params and params[1] == tenant_a and params[2] == tenant_a:
+            if params and params[1] == tenant_a:
                 return {
                     "tenant_id": tenant_a,
                     "principal_id": "1a2b3c4d-5e6f-4789-8abc-123456789abc",
@@ -774,13 +774,9 @@ def test_database_authentication_cannot_reuse_credential_in_another_tenant():
             connect_factory=Connection,
         )
 
-    assert statements[-2] == (
-        "SELECT set_config('omnis.tenant_id', %s, true)", (tenant_b,)
-    )
     lookup_sql, lookup_params = statements[-1]
-    assert "c.tenant_id = %s" in lookup_sql
-    assert "t.tenant_id = %s" in lookup_sql
-    assert lookup_params == (digest_api_key(TOKEN, PEPPER), tenant_b, tenant_b, TOKEN[:32])
+    assert "omnis.authenticate_api_credential(%s, %s, %s)" in lookup_sql
+    assert lookup_params == (digest_api_key(TOKEN, PEPPER), tenant_b, TOKEN[:32])
     assert tenant_a not in lookup_params
 
 

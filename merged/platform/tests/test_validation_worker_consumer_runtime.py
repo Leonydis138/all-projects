@@ -49,9 +49,9 @@ def test_consumer_runtime_rejects_general_application_database_role():
 def test_consumer_runtime_rejects_noncanonical_worker_key_mapping():
     key = Ed25519PrivateKey.generate()
     from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
-    key_id = key_id_for_public_key(public_key_bytes(key.public_key()))
+    key_id = key_id_for_public_key(public_key_bytes(key))
     scheduler_key = Ed25519PrivateKey.generate()
-    scheduler_public = public_key_bytes(scheduler_key.public_key())
+    scheduler_public = public_key_bytes(scheduler_key)
     scheduler_id = key_id_for_public_key(scheduler_public)
     image_digest = "sha256:" + "a" * 64
     commands = [["python", "-m", "pytest", "-q"]]
