@@ -7,6 +7,9 @@ parameters:
   run_omnis_digitalocean_worker_acceptance:
     type: boolean
     default: false
+  run_omnis_improvement_inspection:
+    type: boolean
+    default: false
 
 jobs:
   omnis-worker-vm-acceptance:
@@ -95,6 +98,21 @@ jobs:
       - store_artifacts:
           path: /tmp/omnis-worker-acceptance
           destination: omnis-worker-vm-acceptance
+
+  omnis-improvement-inspection:
+    docker:
+      - image: cimg/python:3.12
+    resource_class: small
+    steps:
+      - checkout
+      - run:
+          name: Inspect OMNIS backlog and repository state (read-only)
+          command: |
+            set -euo pipefail
+            timeout --signal=TERM --kill-after=10s 150s python scripts/ci/omnis_improvement_inspection.py
+      - store_artifacts:
+          path: /tmp/omnis-improvement-inspection
+          destination: omnis-improvement-inspection
 
   omnis-digitalocean-worker-acceptance:
     machine:
@@ -395,6 +413,12 @@ jobs:
           destination: vantage-sentinel-worker
 
 workflows:
+  omnis-improvement-inspection-workflow:
+    when: << pipeline.parameters.run_omnis_improvement_inspection >>
+    jobs:
+      - omnis-improvement-inspection:
+          serial-group: << pipeline.project.slug >>/omnis-improvement-inspection
+
   omnis-worker-vm-acceptance:
     when: << pipeline.parameters.run_omnis_worker_vm_acceptance >>
     jobs:
