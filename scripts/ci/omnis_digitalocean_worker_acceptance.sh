@@ -217,21 +217,22 @@ ssh -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
   -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "root@$DROPLET_IP" \\
   'mkdir -p /opt/omnis-worker-acceptance'
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
-  -o UserKnownHostsFile="$KNOWN_HOSTS" scripts/ci/omnis_worker_vm_acceptance.sh \\
+  -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 scripts/ci/omnis_worker_vm_acceptance.sh \\
   "root@$DROPLET_IP:/opt/omnis-worker-acceptance/acceptance.sh"
 ssh -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
-  -o UserKnownHostsFile="$KNOWN_HOSTS" "root@$DROPLET_IP" \\
+  -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \\
+  -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "root@$DROPLET_IP" \\
   'chmod 700 /opt/omnis-worker-acceptance/acceptance.sh && OMNIS_ACCEPTANCE_ARTIFACT_DIR=/opt/omnis-worker-acceptance/artifacts bash /opt/omnis-worker-acceptance/acceptance.sh'
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
   -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \\
   "root@$DROPLET_IP:/opt/omnis-worker-acceptance/artifacts/worker-vm-isolation-evidence.json" \\
   "$ARTIFACT_DIR/digitalocean-host-isolation-evidence.json"
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
-  -o UserKnownHostsFile="$KNOWN_HOSTS" \\
+  -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \\
   "root@$DROPLET_IP:/opt/omnis-worker-acceptance/artifacts/container-inspect.json" \\
   "$ARTIFACT_DIR/container-inspect.json"
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
-  -o UserKnownHostsFile="$KNOWN_HOSTS" \\
+  -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \\
   "root@$DROPLET_IP:/opt/omnis-worker-acceptance/artifacts/container-probe.json" \\
   "$ARTIFACT_DIR/container-probe.json"
 
