@@ -80,13 +80,13 @@ cleanup() {
   fi
   # Retain the firewall if droplet deletion cannot be verified: this keeps
   # inbound access closed while an operator investigates the orphan.
-  if [[ -n "$FIREWALL_ID" && "$DROPLET_DELETE" == "verified_absent" ]]; then
+  if [[ -n "$FIREWALL_ID" && ( "$DROPLET_DELETE" == "verified_absent" || "$DROPLET_DELETE" == "not_created" ) ]]; then
     delete_and_verify "firewalls" "$FIREWALL_ID" FIREWALL_DELETE || original=1
   elif [[ -n "$FIREWALL_ID" ]]; then
     FIREWALL_DELETE="retained_due_to_unverified_droplet_deletion"
     original=1
   fi
-  if [[ -n "$SSH_KEY_ID" && "$DROPLET_DELETE" == "verified_absent" ]]; then
+  if [[ -n "$SSH_KEY_ID" && ( "$DROPLET_DELETE" == "verified_absent" || "$DROPLET_DELETE" == "not_created" ) ]]; then
     delete_and_verify "account/keys" "$SSH_KEY_ID" SSH_KEY_DELETE || original=1
   elif [[ -n "$SSH_KEY_ID" ]]; then
     SSH_KEY_DELETE="retained_due_to_unverified_droplet_deletion"
@@ -202,7 +202,7 @@ for attempt in $(seq 1 60); do
   ssh-keyscan -T 5 -H "$DROPLET_IP" >> "$KNOWN_HOSTS" 2>/dev/null || true
   if [[ -s "$KNOWN_HOSTS" ]] && ssh -i "$KEY_FILE" -o BatchMode=yes \\
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN_HOSTS" \\
-    -o ConnectTimeout=5 "root@$DROPLET_IP" \\
+    -o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "root@$DROPLET_IP" \\
     'cloud-init status --wait >/dev/null 2>&1 && docker info >/dev/null 2>&1'; then
     break
   fi
@@ -213,7 +213,8 @@ HOST_KEY_FINGERPRINT="$(awk 'NR==1 {print $2}' "$ARTIFACT_DIR/host-ssh-key-finge
 [[ -n "$HOST_KEY_FINGERPRINT" ]] || { echo "Could not record droplet host-key fingerprint" >&2; exit 1; }
 
 ssh -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
-  -o UserKnownHostsFile="$KNOWN_HOSTS" "root@$DROPLET_IP" \\
+  -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \\
+  -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "root@$DROPLET_IP" \\
   'mkdir -p /opt/omnis-worker-acceptance'
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
   -o UserKnownHostsFile="$KNOWN_HOSTS" scripts/ci/omnis_worker_vm_acceptance.sh \\
@@ -222,7 +223,7 @@ ssh -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
   -o UserKnownHostsFile="$KNOWN_HOSTS" "root@$DROPLET_IP" \\
   'chmod 700 /opt/omnis-worker-acceptance/acceptance.sh && OMNIS_ACCEPTANCE_ARTIFACT_DIR=/opt/omnis-worker-acceptance/artifacts bash /opt/omnis-worker-acceptance/acceptance.sh'
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
-  -o UserKnownHostsFile="$KNOWN_HOSTS" \\
+  -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=10 \\
   "root@$DROPLET_IP:/opt/omnis-worker-acceptance/artifacts/worker-vm-isolation-evidence.json" \\
   "$ARTIFACT_DIR/digitalocean-host-isolation-evidence.json"
 scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
