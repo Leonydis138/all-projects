@@ -13,7 +13,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve production main SHA
+        id: main
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
       - name: Probe deployed API
         env:
-          OMNIS_EXPECTED_COMMIT: ${{ github.sha }}
+          OMNIS_EXPECTED_COMMIT: ${{ steps.main.outputs.sha }}
         run: python3 scripts/omnis_live_probe.py
