@@ -70,11 +70,15 @@ jobs:
             const openPulls = pulls.data;
             const latest = commits.data[0];
             // Treat repository-controlled titles as untrusted Markdown content.
-            const summaryText = value => String(value ?? '')
-              .replace(/[\\r\\n\\t]+/g, ' ')
-              .replace(/[\\\\`*_{}\\[\\]()#+.!|>~-]/g, '\\\\            const latest = commits.data[0];
-            const lines = [')
-              .slice(0, 160);
+            const summaryText = value => {
+              let text = String(value ?? '')
+                .replaceAll(String.fromCharCode(13), ' ')
+                .replaceAll(String.fromCharCode(10), ' ')
+                .replaceAll(String.fromCharCode(9), ' ')
+                .slice(0, 160);
+              const markdownPunctuation = new Set([92, 96, 42, 95, 123, 125, 91, 93, 40, 41, 35, 43, 46, 33, 124, 62, 126, 45]);
+              return [...text].map(char => markdownPunctuation.has(char.codePointAt(0)) ? String.fromCharCode(92) + char : char).join('');
+            };
             const lines = [
               '## OMNIS continuous-improvement inspection',
               '',
