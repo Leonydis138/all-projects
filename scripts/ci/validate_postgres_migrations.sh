@@ -13,7 +13,7 @@ command -v psql >/dev/null 2>&1 || {
 # Create isolated, non-login runtime roles so migration grants are tested
 # without creating or storing deployment credentials in CI.
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
-DO $
+DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_app') THEN
     CREATE ROLE omnis_app NOLOGIN;
@@ -28,7 +28,7 @@ BEGIN
     CREATE ROLE omnis_validation_queue_consumer NOLOGIN;
   END IF;
 END
-$;
+$$;
 SQL
 
 migration_dir="merged/platform/migrations"
