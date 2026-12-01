@@ -225,3 +225,68 @@ A production acceptance packet must include:
 
 Do not mark this checklist accepted based solely on a unit test, mocked database
 adapter, successful status context, or a configuration flag.
+
+
+## Opt-in DigitalOcean host acceptance
+
+The repository includes a separate, manually opted-in CircleCI workflow for a
+single disposable DigitalOcean host. It is deliberately excluded from normal
+CI and scheduled validation. It exercises the existing Docker isolation probe
+on a real Ubuntu 24.04 droplet; it does **not** claim to complete queue,
+scheduler, signed-result collector, tenant-authenticated, or per-attempt
+remote-worker acceptance.
+
+### One-time CircleCI setup
+
+1. Create a restricted CircleCI context named
+   `digitalocean-worker-acceptance`.
+2. Add `DIGITALOCEAN_TOKEN` to that context as a masked secret. The token must
+   be able to create/delete droplets, firewalls, and account SSH keys. Do not
+   put it in repository variables, source files, command arguments, or logs.
+3. Restrict context access to the maintainers authorized to incur the
+   approved test spend. Do not attach this context to the normal
+   `omnIs-platform` or nightly workflows.
+4. Confirm the DigitalOcean account has capacity for a
+   `fra1` / `s-2vcpu-4gb` Ubuntu 24.04 droplet.
+
+### Manual execution
+
+Trigger the CircleCI pipeline on the reviewed branch with the boolean
+parameter `run_omnis_digitalocean_worker_acceptance=true`. The dedicated job
+uses the protected context, creates a one-use Ed25519 SSH key, and creates a
+firewall allowing SSH only from the CircleCI runner's observed public IPv4.
+The droplet is tagged `omnis-worker-acceptance`; no SSH key or API token is
+committed to the repository.
+
+The job has a 40-minute command deadline (inside a 45-minute no-output
+threshold). It records the provider resource ID, public address, SSH host-key
+fingerprint, remote isolation evidence, and cleanup outcomes as CircleCI
+artifacts. The script's EXIT/INT/TERM cleanup deletes the droplet, verifies
+that the provider no longer returns it, then deletes the firewall and
+temporary SSH key. If droplet deletion cannot be verified, it deliberately
+retains the firewall and SSH key for operator investigation rather than
+removing the inbound guard.
+
+### Important cleanup and cost limitation
+
+DigitalOcean droplets do not receive a provider-enforced auto-delete TTL from
+this workflow. Cleanup is performed by the CircleCI runner. A forced runner
+termination, infrastructure outage, or loss of API connectivity can prevent
+the cleanup trap from completing and leave a billable droplet. The 40-minute
+command deadline is not a provider-side spending cap or guaranteed deletion
+timer. An operator must inspect the lifecycle artifact and DigitalOcean
+resource inventory after every run; delete any orphaned resource manually.
+Do not treat this workflow as production-safe unattended provisioning until
+an independent provider-side janitor/reaper is deployed and tested.
+
+The droplet firewall restricts inbound access to SSH from the runner. Outbound
+traffic is allowed for cloud-init package installation and Docker image pulls;
+the actual acceptance container is run with Docker `--network none`,
+read-only root filesystem, dropped capabilities, no-new-privileges, and
+resource limits.
+
+A successful run proves a real DigitalOcean host booted, ran the bounded
+Docker isolation probe, and was deleted with provider-side absence verified.
+It does not prove that OMNIS's queue consumer, control-plane transport,
+artifact handoff, workload identity, PostgreSQL roles, or signed result
+collection are deployed and operational.
