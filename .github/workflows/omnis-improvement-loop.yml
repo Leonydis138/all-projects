@@ -69,6 +69,12 @@ jobs:
             const backlog = issues.data.filter(item => !item.pull_request);
             const openPulls = pulls.data;
             const latest = commits.data[0];
+            // Treat repository-controlled titles as untrusted Markdown content.
+            const summaryText = value => String(value ?? '')
+              .replace(/[\\r\\n\\t]+/g, ' ')
+              .replace(/[\\\\`*_{}\\[\\]()#+.!|>~-]/g, '\\\\            const latest = commits.data[0];
+            const lines = [')
+              .slice(0, 160);
             const lines = [
               '## OMNIS continuous-improvement inspection',
               '',
@@ -86,12 +92,12 @@ jobs:
               lines.push('- No open issue with the `omnis-improvement` label. No task was selected.');
             } else {
               for (const issue of backlog.slice(0, 10)) {
-                lines.push(`- #${issue.number} — ${issue.title} (${issue.html_url})`);
+                lines.push(`- #${issue.number} — ${summaryText(issue.title)} (${issue.html_url})`);
               }
             }
             lines.push('', '### Existing open pull requests');
             for (const pr of openPulls.slice(0, 15)) {
-              lines.push(`- #${pr.number} ${pr.draft ? '[draft] ' : ''}${pr.title} — ${pr.head.sha}`);
+              lines.push(`- #${pr.number} ${pr.draft ? '[draft] ' : ''}${summaryText(pr.title)} — ${pr.head.sha}`);
             }
             lines.push(
               '',
