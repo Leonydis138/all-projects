@@ -127,7 +127,7 @@ Set hard per-run and daily model-call budgets, maximum patch size, maximum execu
 - Verify a manual CircleCI run and the schedule trigger with model calls disabled.
 
 ### Phase B — proposal-only mode
-- Configure the model secret through GitHub repository settings.
+- Configure the model secret through a restricted CircleCI context.
 - Enable structured planning and diff generation.
 - Validate patch constraints and tests without publishing PRs.
 
