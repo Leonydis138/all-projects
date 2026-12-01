@@ -110,6 +110,25 @@ BEGIN
      OR has_table_privilege('omnis_app', 'omnis.tenant_validation_dispatch_queue', 'SELECT') THEN
     RAISE EXCEPTION 'tenant-facing API role must not access worker-control tables';
   END IF;
+
+  IF NOT has_table_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_nonce', 'SELECT')
+     OR NOT has_table_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_nonce', 'INSERT')
+     OR NOT has_column_privilege('omnis_validation_scheduler', 'omnis.tenant_validation_nonce', 'consumed_at', 'UPDATE')
+     OR NOT has_function_privilege('omnis_validation_scheduler', 'omnis.consume_tenant_validation_nonce(uuid,uuid,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'scheduler nonce runtime grants are incomplete';
+  END IF;
+  IF NOT has_table_privilege('omnis_validation_collector', 'omnis.tenant_engineering_validation', 'SELECT')
+     OR NOT has_table_privilege('omnis_validation_collector', 'omnis.tenant_engineering_validation', 'INSERT')
+     OR NOT has_table_privilege('omnis_validation_collector', 'omnis.audit_event', 'SELECT')
+     OR NOT has_table_privilege('omnis_validation_collector', 'omnis.audit_event', 'INSERT')
+     OR NOT has_sequence_privilege('omnis_validation_collector', 'omnis.audit_event_sequence_seq', 'USAGE') THEN
+    RAISE EXCEPTION 'collector evidence/audit runtime grants are incomplete';
+  END IF;
+  IF has_table_privilege('omnis_app', 'omnis.tenant_validation_nonce', 'SELECT')
+     OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'SELECT')
+     OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'INSERT') THEN
+    RAISE EXCEPTION 'tenant-facing API role must not access nonce or validation evidence tables';
+  END IF;
 END
 $$;
 SQL
