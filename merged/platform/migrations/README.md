@@ -31,7 +31,8 @@ Apply migrations in numeric order using a database-owner or migration role befor
 27. `027_approval_requires_passed_validation.sql` requires passed evidence for the exact proposal and patch and no active dispatch before human approval; rejection remains available without validation.
 28. `028_tenant_code_analysis.sql` adds append-only, tenant-scoped CodeEvolve analysis records containing deterministic findings and a source digest, but never the submitted source text.
 29. `029_tenant_api_key_auth_lookup.sql` adds the scoped SECURITY DEFINER credential lookup required by the non-owner runtime role under forced RLS.
-30. `030_worker_runtime_least_privilege_grants.sql` applies column- and table-scoped grants to separately provisioned scheduler, collector, and queue-consumer roles; it never grants worker-control access to `omnis_app`.
+30. `030_worker_runtime_least_privilege_grants.sql` applies column- and table-scoped dispatch/queue grants to separately provisioned scheduler, collector, and queue-consumer roles; it never grants worker-control access to `omnis_app`.
+31. `031_worker_nonce_and_evidence_grants.sql` grants the scheduler its tenant-scoped one-time nonce capabilities and the collector its append-only validation-evidence and audit-chain capabilities.
 
 Example:
 
@@ -66,13 +67,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 027_approval_requires_passed_va
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 030_worker_runtime_least_privilege_grants.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 031_worker_nonce_and_evidence_grants.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all thirty migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all thirty-one migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -278,7 +280,7 @@ required and the database rejects evidence insertion once the job is no longer
 in proposed state.
 
 
-Migration 023 intentionally creates no login roles or passwords. Provision separate non-owner `omnis_validation_scheduler` and `omnis_validation_collector` roles through the deployment's secret and role-management process. Migration 030 grants the scheduler `SELECT, INSERT, UPDATE` on `omnis.tenant_validation_dispatch` and the collector `SELECT` plus column-level `UPDATE (state, completed_at)` on that table. The scheduler also receives the queue-publisher/reaper privileges described below. Both roles need SELECT on tenant, principal, membership, and engineering-job identity relations, plus their existing nonce, validation-evidence, and audit permissions. Both must set transaction-local `omnis.tenant_id` and `omnis.principal_id` so forced RLS can verify active membership. Do not grant dispatch-table access to the worker VM or tenant-facing API role, and do not grant either role ownership, BYPASSRLS, or superuser privileges.
+Migration 023 intentionally creates no login roles or passwords. Provision separate non-owner `omnis_validation_scheduler` and `omnis_validation_collector` roles through the deployment's secret and role-management process. Migration 030 grants the scheduler `SELECT, INSERT, UPDATE` on `omnis.tenant_validation_dispatch` and the collector `SELECT` plus column-level `UPDATE (state, completed_at)` on that table. The scheduler also receives the queue-publisher/reaper privileges described below. Both roles need SELECT on tenant, principal, membership, and engineering-job identity relations. Migration 031 grants the scheduler nonce registration/consumption permissions and the collector validation-evidence and audit-chain permissions. Both must set transaction-local `omnis.tenant_id` and `omnis.principal_id` so forced RLS can verify active membership. Do not grant dispatch-table access to the worker VM or tenant-facing API role, and do not grant either role ownership, BYPASSRLS, or superuser privileges.
 
 Migration 024 takes a parent-row `FOR SHARE` lock while creating a dispatch, requires the engineering job to remain `proposed`, and checks that the signed manifest tenant/job/attempt/worker audience and proposal/patch digests match the persisted job. This serializes dispatch creation against the one-way human decision transition; decided jobs cannot start new validation attempts.
 
@@ -334,7 +336,7 @@ its own active tenant service principal to lease messages, forward the opaque
 envelope over the authenticated worker transport, maintain the lease during
 execution, and acknowledge only after terminal result collection.
 
-Provision the non-owner `omnis_validation_queue_consumer` role separately; migration 030 does not create roles, login attributes, or passwords. When that role exists, migration 030 grants `USAGE` on schema `omnis`, `SELECT` on tenant/principal/membership and the dispatch ledger, `SELECT` on `tenant_validation_dispatch_queue`, and column-level queue `UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at)` to lease, release, renew, and acknowledge messages. The scheduler receives the same bounded queue-update columns plus `SELECT, INSERT` on the queue and `SELECT, INSERT, UPDATE` on the dispatch ledger so it can publish and reap expired leases. The collector receives only `SELECT` and column-level `UPDATE (state, completed_at)` on the dispatch ledger. Both scheduler and queue consumer must have active tenant membership and transaction-local tenant/principal context for forced RLS. Do not grant table ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or superuser privileges.
+Provision the non-owner `omnis_validation_queue_consumer` role separately; migration 030 does not create roles, login attributes, or passwords. When that role exists, migration 030 grants `USAGE` on schema `omnis`, `SELECT` on tenant/principal/membership and the dispatch ledger, `SELECT` on `tenant_validation_dispatch_queue`, and column-level queue `UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at)` to lease, release, renew, and acknowledge messages. The scheduler receives the same bounded queue-update columns plus `SELECT, INSERT` on the queue and `SELECT, INSERT, UPDATE` on the dispatch ledger so it can publish and reap expired leases. The collector receives only `SELECT` and column-level `UPDATE (state, completed_at)` on the dispatch ledger, plus `SELECT, INSERT` on the immutable validation-evidence and audit-event tables and sequence access for the audit event identity. Both scheduler and queue consumer must have active tenant membership and transaction-local tenant/principal context for forced RLS. Do not grant table ownership, DELETE, TRUNCATE, schema CREATE, BYPASSRLS, or superuser privileges.
 
 
 ## Tenant CodeEvolve analysis
@@ -347,7 +349,7 @@ on this table and active tenant membership; no UPDATE, DELETE, TRUNCATE,
 ownership, BYPASSRLS, or schema CREATE privileges are required. The table uses
 forced RLS and a database trigger rejects updates and deletes.
 
-Apply migration 028 after 027, then apply migrations 029 and 030. Add the following least-privilege grant to the
+Apply migration 028 after 027, then apply migrations 029, 030, and 031. Add the following least-privilege grant to the
 existing application-role provisioning step:
 
 ```sql
