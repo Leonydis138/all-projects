@@ -199,6 +199,16 @@ itself, a per-attempt VM provisioner. The provider-neutral lifecycle manager
 must be connected to a concrete provisioner/remote execution adapter before
 the per-attempt VM requirement is accepted.
 
+### Per-attempt VM teardown regression tests
+
+Run the focused lifecycle contract suite with:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_validation_vm_lifecycle.py
+```
+
+The lifecycle guard always performs an independent provider existence lookup after a destroy attempt, including when the destroy request raises. A destroy error is recorded separately from the verification result. Only an exact lookup returning `False` proves removal; a still-present VM or a failed lookup leaves teardown unverified and fails closed.
+
 ## Lease and failure semantics
 
 | Condition | Required behavior |
@@ -210,7 +220,7 @@ the per-attempt VM requirement is accepted.
 | Signed result accepted | Acknowledge with the exact current lease token |
 | Result submission timeout | Do not acknowledge; collector idempotency and scheduler reaper reconcile |
 | Acknowledgement failure after result commit | Reaper observes terminal state and acknowledges |
-| VM destroy failure | Fail acceptance, retain evidence, and alert operator |
+| VM destroy request fails | Independently query the exact VM ID; accept teardown only if the provider confirms absence, otherwise fail acceptance and alert operator |
 | SIGTERM/SIGINT before claim | Release the unclaimed lease and stop polling |
 | SIGTERM/SIGINT after claim | Signal the runner, kill/remove the sandbox, submit a signed blocked result, then acknowledge only after collector acceptance |
 | Evidence sink unavailable | Fail closed; do not report cleanup accepted |
