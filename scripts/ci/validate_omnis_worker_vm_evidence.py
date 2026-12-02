@@ -14,6 +14,7 @@ from uuid import UUID
 
 
 EXPECTED_JOB = "omnis-worker-vm-acceptance"
+EXPECTED_PROJECT = "Leonydis138/all-projects"
 PROBE_KEYS = {
     "capabilities_dropped",
     "no_new_privileges",
@@ -85,6 +86,7 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
         "circleci_build_url",
         "circleci_workflow_id",
         "circleci_job",
+        "circleci_project",
         "circleci_build_num",
         "circleci_sha",
         "hostname",
@@ -102,6 +104,8 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
         raise ValueError("machine execution evidence does not identify a machine executor")
     if machine["circleci_job"] != EXPECTED_JOB:
         raise ValueError("machine execution evidence belongs to an unexpected CircleCI job")
+    if machine["circleci_project"] != EXPECTED_PROJECT:
+        raise ValueError("machine execution evidence belongs to an unexpected CircleCI project")
 
     circleci = evidence.get("circleci")
     outer_vm = evidence.get("outer_vm")
@@ -117,6 +121,7 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
         (machine, "circleci_build_url", circleci, "build_url"),
         (machine, "circleci_workflow_id", circleci, "workflow_id"),
         (machine, "circleci_job", circleci, "job"),
+        (machine, "circleci_project", circleci, "project"),
         (machine, "circleci_build_num", circleci, "build_num"),
         (machine, "circleci_sha", circleci, "git_sha"),
         (machine, "hostname", outer_vm, "hostname"),

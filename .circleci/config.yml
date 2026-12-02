@@ -67,6 +67,10 @@ jobs:
                 "circleci_job": os.environ.get("CIRCLE_JOB"),
                 "circleci_build_num": os.environ.get("CIRCLE_BUILD_NUM"),
                 "circleci_sha": os.environ.get("CIRCLE_SHA1"),
+                "circleci_project": "/".join(filter(None, (
+                    os.environ.get("CIRCLE_PROJECT_USERNAME"),
+                    os.environ.get("CIRCLE_PROJECT_REPONAME"),
+                ))),
                 "hostname": platform.node(),
                 "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
                 "kernel": platform.release(),

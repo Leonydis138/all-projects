@@ -25,6 +25,7 @@ def valid_documents():
         ),
         "circleci_workflow_id": "eb5c9349-b446-4f86-a2bc-df7e61d4617a",
         "circleci_job": "omnis-worker-vm-acceptance",
+        "circleci_project": "Leonydis138/all-projects",
         "circleci_build_num": "7426",
         "circleci_sha": "a" * 40,
         "hostname": "machine-123",
@@ -37,6 +38,7 @@ def valid_documents():
             "build_url": machine["circleci_build_url"],
             "workflow_id": machine["circleci_workflow_id"],
             "job": machine["circleci_job"],
+            "project": machine["circleci_project"],
             "build_num": machine["circleci_build_num"],
             "git_sha": machine["circleci_sha"],
         },
@@ -64,6 +66,21 @@ def valid_documents():
 
 def test_accepts_matching_machine_vm_and_container_evidence(valid_documents):
     MODULE.validate_evidence(*valid_documents)
+
+
+def test_rejects_machine_evidence_from_another_circleci_project(valid_documents):
+    machine, evidence, probe = valid_documents
+    machine["circleci_project"] = "Leonydis137/Omni"
+    evidence["circleci"]["project"] = "Leonydis137/Omni"
+    with pytest.raises(ValueError, match="unexpected CircleCI project"):
+        MODULE.validate_evidence(machine, evidence, probe)
+
+
+def test_rejects_circleci_project_mismatch_between_evidence_records(valid_documents):
+    machine, evidence, probe = valid_documents
+    evidence["circleci"]["project"] = "Leonydis137/Omni"
+    with pytest.raises(ValueError, match="disagree on circleci_project"):
+        MODULE.validate_evidence(machine, evidence, probe)
 
 
 @pytest.mark.parametrize(

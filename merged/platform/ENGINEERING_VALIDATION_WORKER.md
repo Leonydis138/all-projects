@@ -641,3 +641,8 @@ artifact packet must contain `machine-job-execution.json` identifying the
 expected machine job and must pass
 `validate_omnis_worker_vm_evidence.py` for the same CircleCI build. If the
 workflow is not requested, no machine execution is claimed.
+
+
+## CircleCI project provenance binding
+
+The machine execution record and worker VM isolation evidence both capture the CircleCI project slug from `CIRCLE_PROJECT_USERNAME` and `CIRCLE_PROJECT_REPONAME`. The evidence validator requires both records to agree and requires the exact target `Leonydis138/all-projects`. A matching commit SHA or workflow URL alone is not sufficient to establish repository provenance. Runs from another CircleCI project (including a project with the same commit SHA) are rejected before the artifact packet can be accepted. This is a consistency check over CircleCI-provided metadata, not a cryptographic attestation of the CI provider.
