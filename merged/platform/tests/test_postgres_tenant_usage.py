@@ -54,6 +54,9 @@ MIGRATIONS = (
     "027_approval_requires_passed_validation.sql",
     "028_tenant_code_analysis.sql",
     "029_tenant_api_key_auth_lookup.sql",
+    "030_worker_runtime_least_privilege_grants.sql",
+    "031_worker_nonce_and_evidence_grants.sql",
+    "032_circleci_attempt_pipeline_dispatch.sql",
 )
 
 
