@@ -39,7 +39,7 @@ class FakeLedger:
 
 
 class FakeCircleCI:
-    def __init__(self, *, job_name="omnis-worker-vm-acceptance", job_status="running"):
+    def __init__(self, *, job_name="omnis-validation-worker", job_status="running"):
         self.calls = []
         self.job_name = job_name
         self.job_status = job_status
@@ -66,7 +66,7 @@ def build(ledger=None, api=None):
         tenant_id=TENANT,
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
-        expected_job_name="omnis-worker-vm-acceptance",
+        expected_job_name="omnis-validation-worker",
     )
 
 
@@ -105,7 +105,7 @@ def test_rejects_attempt_assigned_to_a_different_worker_before_circleci_lookup()
         tenant_id=TENANT,
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
-        expected_job_name="omnis-worker-vm-acceptance",
+        expected_job_name="omnis-validation-worker",
     )
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
 
@@ -124,7 +124,7 @@ def test_rejects_pipeline_lineage_mismatch():
     authorize = PostgresCircleCIAttemptAuthorizer(
         ledger=FakeLedger(), get_json=WrongPipeline(), tenant_id=TENANT,
         principal_id=PRINCIPAL, worker_id="trusted-worker",
-        expected_job_name="omnis-worker-vm-acceptance",
+        expected_job_name="omnis-validation-worker",
     )
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
     with pytest.raises(CircleCIAttemptAuthorizationError, match="lineage"):
