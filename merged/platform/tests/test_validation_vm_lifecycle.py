@@ -18,6 +18,7 @@ class FakeProvisioner:
         self.created = []
         self.destroyed = []
         self.ready = []
+        self.exists_checks = []
 
     def create(self, *, attempt_id, ttl_seconds):
         vm_id = "vm-" + attempt_id
@@ -33,6 +34,7 @@ class FakeProvisioner:
             raise RuntimeError("destroy failed")
 
     def exists(self, *, vm_id):
+        self.exists_checks.append(vm_id)
         return self.remains
 
 
@@ -154,3 +156,37 @@ def test_noncanonical_attempt_id_is_rejected_before_provisioning():
         lifecycle.run(attempt_id="NOT-A-UUID", execute=lambda vm: None)
 
     assert provisioner.created == []
+
+
+
+@pytest.mark.parametrize(
+    ("remains", "expected_teardown", "should_raise"),
+    [
+        (False, "verified_removed", False),
+        (True, "verification_failed", True),
+    ],
+)
+def test_destroy_error_is_reconciled_with_independent_existence_check(
+    remains, expected_teardown, should_raise
+):
+    provisioner = FakeProvisioner(remains=remains, fail_destroy=True)
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+    attempt = str(uuid4())
+
+    if should_raise:
+        with pytest.raises(ValidationVMLifecycleError, match="teardown was not verified"):
+            lifecycle.run(attempt_id=attempt, execute=lambda vm: "ok")
+    else:
+        outcome = lifecycle.run(attempt_id=attempt, execute=lambda vm: "ok")
+        assert outcome.state == "completed"
+
+    vm_id = f"vm-{attempt}"
+    assert provisioner.destroyed == [vm_id]
+    assert provisioner.exists_checks == [vm_id]
+    assert evidence[0]["destroy_error"] == "RuntimeError"
+    assert evidence[0]["teardown_verification_error"] is None
+    assert evidence[0]["teardown"] == expected_teardown
