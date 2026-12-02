@@ -8,6 +8,7 @@ API v2 and return decoded JSON objects.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 from uuid import UUID
@@ -50,6 +51,14 @@ def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 def _reject_json_constant(_value: str) -> None:
     """Reject NaN and Infinity tokens, which are not valid RFC 8259 JSON."""
     raise ValueError("nonstandard_json_constant")
+
+
+def _finite_json_float(value: str) -> float:
+    """Reject valid JSON number lexemes that overflow Python's float range."""
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("nonfinite_json_number")
+    return parsed
 
 
 class CircleCIAPIv2Reader:
@@ -128,6 +137,7 @@ class CircleCIAPIv2Reader:
                 raw.decode("utf-8"),
                 object_pairs_hook=_unique_json_object,
                 parse_constant=_reject_json_constant,
+                parse_float=_finite_json_float,
             )
             return _object(value, "read API")
         except CircleCILineageError:
