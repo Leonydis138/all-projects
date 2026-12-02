@@ -248,6 +248,13 @@ Do not mark this checklist accepted based solely on a unit test, mocked database
 adapter, successful status context, or a configuration flag.
 
 
+The CircleCI machine/Docker acceptance workflow runs only for an API
+trigger with `run_omnis_worker_vm_acceptance=true` and
+`confirm_omnis_worker_vm_costs=I_CONFIRMED_CIRCLECI_FREE_CREDITS`. The
+confirmation is an enum whose default is `not-confirmed`. Set it only after
+verifying machine-executor eligibility and remaining free credits; never use a
+paid fallback or top up credits for this acceptance.
+
 ## Opt-in DigitalOcean host acceptance
 
 The repository includes a separate, manually opted-in CircleCI workflow for a
@@ -272,10 +279,15 @@ remote-worker acceptance.
 
 ### Manual execution
 
-Trigger the CircleCI pipeline on the reviewed branch with the boolean
-parameter `run_omnis_digitalocean_worker_acceptance=true`. The dedicated job
-uses the protected context, creates a one-use Ed25519 SSH key, and creates a
-firewall allowing SSH only from the CircleCI runner's observed public IPv4.
+Trigger the CircleCI pipeline through the API on the reviewed branch
+with `run_omnis_digitalocean_worker_acceptance=true` and
+`confirm_omnis_digitalocean_worker_costs=I_APPROVE_DIGITALOCEAN_TEST_SPEND`.
+The confirmation enum defaults to `not-confirmed`, and the workflow also
+requires `pipeline.trigger.type=api`. An automatic GitHub/webhook pipeline
+cannot provision the billable droplet even if it receives the run flag. The
+dedicated job uses the protected context, creates a one-use Ed25519 SSH key,
+and creates a firewall allowing SSH only from the CircleCI runner's observed
+public IPv4.
 The droplet is tagged `omnis-worker-acceptance`; no SSH key or API token is
 committed to the repository.
 
