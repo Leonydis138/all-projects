@@ -252,3 +252,64 @@ def test_download_sanitizes_unexpected_backend_exceptions():
         )
     assert "do-not-leak" not in str(error.value)
     assert error.value.__cause__ is None
+
+
+
+class ExplodingUploadBackend:
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        raise RuntimeError("upstream credential=do-not-leak")
+
+    def get(self, *, attempt_id, artifact_name, bearer_token):
+        raise AssertionError("download is not part of this test")
+
+
+def test_upload_sanitizes_unexpected_backend_exceptions():
+    content = b"patch"
+    transfer = VerifiedArtifactTransfer(ExplodingUploadBackend())
+    with pytest.raises(ArtifactTransferError, match="backend upload failed") as error:
+        transfer.upload(
+            attempt_id=str(uuid4()),
+            artifact_name="patch.diff",
+            content=content,
+            bearer_token="short-lived-token",
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+        )
+    assert "do-not-leak" not in str(error.value)
+    assert error.value.__cause__ is None
+
+
+class RejectedUploadBackend(ExplodingUploadBackend):
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        raise ArtifactTransferError("remote upload policy rejected artifact")
+
+
+def test_upload_preserves_typed_backend_transfer_errors():
+    content = b"patch"
+    transfer = VerifiedArtifactTransfer(RejectedUploadBackend())
+    with pytest.raises(ArtifactTransferError, match="remote upload policy rejected artifact") as error:
+        transfer.upload(
+            attempt_id=str(uuid4()),
+            artifact_name="patch.diff",
+            content=content,
+            bearer_token="short-lived-token",
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+        )
+    assert str(error.value) == "remote upload policy rejected artifact"
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, SystemExit])
+def test_upload_does_not_swallow_process_level_interruptions(interruption):
+    class InterruptingUploadBackend(ExplodingUploadBackend):
+        def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+            raise interruption()
+
+    content = b"patch"
+    transfer = VerifiedArtifactTransfer(InterruptingUploadBackend())
+    with pytest.raises(interruption):
+        transfer.upload(
+            attempt_id=str(uuid4()),
+            artifact_name="patch.diff",
+            content=content,
+            bearer_token="short-lived-token",
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+        )
