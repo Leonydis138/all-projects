@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
 
 
 EXPECTED_JOB = "omnis-worker-vm-acceptance"
@@ -24,6 +27,49 @@ def _required_text(document: Mapping[str, Any], key: str, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{label}.{key} must be a non-empty string")
     return value
+
+
+def _is_canonical_uuid(value: str) -> bool:
+    try:
+        parsed = UUID(value)
+    except (ValueError, AttributeError):
+        return False
+    return str(parsed) == value.lower()
+
+
+def _validate_circleci_identity(machine: Mapping[str, Any]) -> None:
+    """Validate the syntax and internal consistency of CircleCI run identifiers."""
+    build_num = machine["circleci_build_num"]
+    if re.fullmatch(r"[1-9][0-9]*", build_num) is None:
+        raise ValueError("machine.circleci_build_num must be a positive decimal string")
+
+    workflow_id = machine["circleci_workflow_id"]
+    if not _is_canonical_uuid(workflow_id):
+        raise ValueError("machine.circleci_workflow_id must be a canonical UUID")
+
+    commit_sha = machine["circleci_sha"]
+    if re.fullmatch(r"[0-9a-fA-F]{40}", commit_sha) is None:
+        raise ValueError("machine.circleci_sha must be a 40-character hexadecimal commit SHA")
+
+    build_url = machine["circleci_build_url"]
+    parsed = urlsplit(build_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc != "app.circleci.com"
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise ValueError("machine.circleci_build_url must be a canonical HTTPS CircleCI job URL")
+
+    path_parts = parsed.path.strip("/").split("/")
+    if len(path_parts) != 5 or path_parts[:2] != ["jobs", "circleci"]:
+        raise ValueError("machine.circleci_build_url must identify a CircleCI job")
+    if path_parts[-1] != build_num:
+        raise ValueError("machine.circleci_build_url build number does not match circleci_build_num")
+    if any(not _is_canonical_uuid(part) for part in path_parts[2:4]):
+        raise ValueError("machine.circleci_build_url must contain canonical organization and project UUIDs")
 
 
 def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
@@ -47,6 +93,8 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
     )
     for field in machine_fields:
         _required_text(machine, field, "machine")
+
+    _validate_circleci_identity(machine)
 
     if machine.get("machine_executor") is not True:
         raise ValueError("machine execution evidence does not identify a machine executor")
