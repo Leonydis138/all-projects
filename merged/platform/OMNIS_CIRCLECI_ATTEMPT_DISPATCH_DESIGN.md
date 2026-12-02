@@ -1,6 +1,6 @@
 # OMNIS CircleCI per-attempt dispatch design
 
-**Status:** design proposal; not implemented or operationally accepted.
+**Status:** partially implemented in migrations 032 and the one-shot trigger/ledger adapters with fake-transport contract tests. OIDC pipeline/job lineage authorization, live CircleCI execution, and operational acceptance remain unimplemented.
 
 **Scope:** define the missing CircleCI-specific dispatch layer between the existing OMNIS validation scheduler and CircleCI's GitHub App pipeline-run API. This document deliberately does not replace the existing tenant validation dispatch ledger or PostgreSQL queue.
 
@@ -16,7 +16,7 @@ The repository already has these distinct components:
 
 The missing component is not another generic validation-attempt ledger. It is a **CircleCI pipeline dispatch record** that maps exactly one existing OMNIS attempt to exactly one CircleCI pipeline invocation, records the external pipeline identity, and provides authoritative state for OIDC authorization.
 
-Migration 032 should add that provider-specific record only after the schema and recovery contract below have been reviewed. Do not overload `tenant_validation_dispatch` with CircleCI-specific fields, and do not treat the generic queue row as proof that a CircleCI pipeline was created.
+Migration 032 adds that provider-specific record while preserving the generic validation dispatch ledger and queue. Do not overload `tenant_validation_dispatch` with CircleCI-specific fields, and do not treat the generic queue row as proof that a CircleCI pipeline was created.
 
 ## 2. Proposed migration 032 contract
 
@@ -24,7 +24,7 @@ Proposed filename: `032_circleci_attempt_pipeline_dispatch.sql`.
 
 Proposed table: `omnis.tenant_circleci_pipeline_dispatch`.
 
-The migration should be additive and preserve the existing dispatch ledger. It must not create login roles, passwords, API tokens, or deployment credentials.
+The migration is additive and preserves the existing dispatch ledger. It does not create login roles, passwords, API tokens, or deployment credentials.
 
 ### Identity and immutable request fields
 
@@ -65,7 +65,7 @@ A row in `triggered` requires a valid CircleCI pipeline UUID and acknowledgement
 
 ## 3. Trigger adapter contract
 
-Add a separate scheduler-side adapter, for example `omnis/circleci_pipeline_trigger.py`.
+Implemented as `omnis/circleci_pipeline_trigger.py` with a PostgreSQL adapter in `omnis/postgres_circleci_pipeline_dispatch.py`. The adapter is not yet wired into the scheduler service or enabled in any deployment.
 
 Responsibilities:
 
@@ -101,7 +101,7 @@ The CircleCI read API credential is scheduler/control-plane-only. Never trust a 
 
 ## 5. Transactional reservation and duplicate suppression
 
-The scheduler must reserve the CircleCI dispatch row in the same PostgreSQL transaction that records the authoritative intent to launch the existing validation attempt. A unique tenant/attempt constraint is the final duplicate barrier.
+The current adapter prepares a CircleCI dispatch row against an already persisted attempt. A future scheduler integration must reserve this row in the same PostgreSQL transaction that records authoritative intent to launch the validation attempt. A unique tenant/attempt constraint is the final duplicate barrier.
 
 Because the external CircleCI call cannot participate in the PostgreSQL transaction:
 
@@ -167,3 +167,16 @@ Operational acceptance remains separate: a passing unit or migration test is not
 ## 9. Explicit non-goals
 
 This change must not trigger CircleCI, create cloud resources, enable production worker execution, install secrets, change billing, alter existing dispatch/queue semantics, or create/merge repository changes automatically. The PR is for human review only.
+
+
+## 10. Implemented trigger adapter boundary
+
+The current implementation consists of:
+
+- `PostgresCircleCIPipelineDispatchLedger`: tenant-scoped prepare/read/transition methods for migration 032.
+- `CircleCIPipelineTrigger`: operator-pinned project/definition/source/ref configuration, exact request fingerprint check, committed triggering reservation, one injected HTTPS transport call, and fail-closed triggered/rejected/uncertain persistence.
+- `tests/test_circleci_pipeline_trigger.py`: fake-transport tests for success, definitive rejection, timeout ambiguity, malformed acknowledgements, pinned-config mismatch, and acknowledgement persistence failure.
+
+The trigger adapter accepts only a persisted prepared record and the three approved non-secret parameters (attempt UUID, snapshot digest, patch digest). The API token is supplied only as an in-memory constructor secret and is used only in the Authorization header. The production transport enforces TLS verification, disables redirects, uses a bounded timeout and response body, and performs no retry.
+
+This adapter is not yet invoked by the scheduler runtime. There is no automatic or live CircleCI trigger. The authenticated read-side lineage proof (pipeline → workflow → job) and OIDC attempt authorizer remain outstanding. Fake-transport tests are not operational acceptance.
