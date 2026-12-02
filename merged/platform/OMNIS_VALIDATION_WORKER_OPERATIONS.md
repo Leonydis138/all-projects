@@ -248,6 +248,12 @@ Do not mark this checklist accepted based solely on a unit test, mocked database
 adapter, successful status context, or a configuration flag.
 
 
+The CircleCI machine/Docker acceptance workflow also requires both
+`run_omnis_worker_vm_acceptance=true` and
+`confirm_omnis_worker_vm_costs=true`. Both default to `false`. Set the
+confirmation only after verifying machine-executor eligibility and remaining
+free credits; never use a paid fallback or top up credits for this acceptance.
+
 ## Opt-in DigitalOcean host acceptance
 
 The repository includes a separate, manually opted-in CircleCI workflow for a
@@ -272,8 +278,11 @@ remote-worker acceptance.
 
 ### Manual execution
 
-Trigger the CircleCI pipeline on the reviewed branch with the boolean
-parameter `run_omnis_digitalocean_worker_acceptance=true`. The dedicated job
+Trigger the CircleCI pipeline on the reviewed branch with both boolean
+parameters `run_omnis_digitalocean_worker_acceptance=true` and
+`confirm_omnis_digitalocean_worker_costs=true`. Both parameters default to
+`false`; the second is an independent cost acknowledgement so a trigger that
+only sets the run flag cannot provision a billable droplet. The dedicated job
 uses the protected context, creates a one-use Ed25519 SSH key, and creates a
 firewall allowing SSH only from the CircleCI runner's observed public IPv4.
 The droplet is tagged `omnis-worker-acceptance`; no SSH key or API token is
