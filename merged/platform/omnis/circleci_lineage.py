@@ -220,4 +220,9 @@ class CircleCIPipelineLineageVerifier:
         matching_jobs = [item for item in jobs if item.get("id") == job_id]
         if len(matching_jobs) != 1:
             raise CircleCILineageError("OIDC job is not uniquely present in the verified workflow")
+        job = matching_jobs[0]
+        if self.expected_job_name is not None and job.get("name") != self.expected_job_name:
+            raise CircleCILineageError("OIDC job name does not match the configured worker job")
+        if self.require_running_job and job.get("status") != "running":
+            raise CircleCILineageError("OIDC job is not currently running")
         return CircleCIPipelineLineage(pipeline, workflow_id, job_id, self.expected_project_slug)
