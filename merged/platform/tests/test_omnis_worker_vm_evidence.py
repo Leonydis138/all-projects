@@ -18,8 +18,12 @@ SPEC.loader.exec_module(MODULE)
 @pytest.fixture
 def valid_documents():
     machine = {
-        "circleci_build_url": "https://circleci.example/build/7426",
-        "circleci_workflow_id": "workflow-123",
+        "circleci_build_url": (
+            "https://app.circleci.com/jobs/circleci/"
+            "c78be641-532b-4c1a-ae5a-ab20185a86a3/"
+            "5a0c0a09-9671-47ea-94b3-13bd7939d4e7/7426"
+        ),
+        "circleci_workflow_id": "eb5c9349-b446-4f86-a2bc-df7e61d4617a",
         "circleci_job": "omnis-worker-vm-acceptance",
         "circleci_build_num": "7426",
         "circleci_sha": "a" * 40,
@@ -79,6 +83,52 @@ def test_rejects_evidence_from_another_build_or_machine(
         MODULE.validate_evidence(machine, evidence, probe)
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("circleci_workflow_id", "workflow-123", "canonical UUID"),
+        ("circleci_build_num", "0", "positive decimal"),
+        ("circleci_build_num", "07426", "positive decimal"),
+        ("circleci_build_num", "7426x", "positive decimal"),
+        ("circleci_sha", "g" * 40, "40-character hexadecimal"),
+        ("circleci_sha", "a" * 39, "40-character hexadecimal"),
+        (
+            "circleci_build_url",
+            "http://app.circleci.com/jobs/circleci/"
+            "c78be641-532b-4c1a-ae5a-ab20185a86a3/"
+            "5a0c0a09-9671-47ea-94b3-13bd7939d4e7/7426",
+            "canonical HTTPS",
+        ),
+        (
+            "circleci_build_url",
+            "https://example.com/jobs/circleci/"
+            "c78be641-532b-4c1a-ae5a-ab20185a86a3/"
+            "5a0c0a09-9671-47ea-94b3-13bd7939d4e7/7426",
+            "canonical HTTPS",
+        ),
+        (
+            "circleci_build_url",
+            "https://app.circleci.com/jobs/circleci/"
+            "c78be641-532b-4c1a-ae5a-ab20185a86a3/"
+            "5a0c0a09-9671-47ea-94b3-13bd7939d4e7/7427",
+            "build number does not match",
+        ),
+        (
+            "circleci_build_url",
+            "https://app.circleci.com/jobs/circleci/"
+            "c78be641-532b-4c1a-ae5a-ab20185a86a3/"
+            "5a0c0a09-9671-47ea-94b3-13bd7939d4e7/7426?other=run",
+            "canonical HTTPS",
+        ),
+    ],
+)
+def test_rejects_malformed_circleci_run_identity(valid_documents, field, value, message):
+    machine, evidence, probe = valid_documents
+    machine[field] = value
+    with pytest.raises(ValueError, match=message):
+        MODULE.validate_evidence(machine, evidence, probe)
+
+
 def test_rejects_non_machine_executor_evidence(valid_documents):
     machine, evidence, probe = valid_documents
     machine["machine_executor"] = 1
@@ -131,7 +181,6 @@ def test_rejects_unexpected_probe_schema(valid_documents):
         MODULE.validate_evidence(machine, evidence, probe)
 
 
-
 def test_cli_accepts_a_complete_artifact_packet(tmp_path, valid_documents):
     filenames = (
         "machine-job-execution.json",
@@ -155,3 +204,4 @@ def test_cli_fails_closed_when_an_artifact_is_missing(tmp_path, valid_documents,
 
     assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 1
     assert "OMNIS worker VM evidence rejected" in capsys.readouterr().err
+}
