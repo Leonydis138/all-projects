@@ -533,6 +533,15 @@ The validator fails closed unless the machine-executor marker is exactly
 is the integer `0` (not a boolean or string), and the probe contains exactly the
 four required isolation assertions with every value exactly `true`.
 
+Before comparing the records, it also validates CircleCI identity syntax: the
+workflow, organization, and project identifiers must be canonical UUIDs; the
+build number must be a positive decimal string; the commit must be a 40-character
+hexadecimal SHA; and the build URL must be an HTTPS
+`app.circleci.com/jobs/circleci/{organization}/{project}/{build-number}` URL
+whose build number matches the recorded value. These checks reject malformed
+or internally inconsistent identifiers, but they do not cryptographically
+authenticate an artifact or replace the separate worker-signature protocol.
+
 This is an artifact-provenance consistency check for the CircleCI machine/Docker
 smoke test. It does not establish a disposable cloud VM per validation attempt,
 a deployed remote worker, authenticated cross-host transfer, or production
