@@ -626,3 +626,18 @@ Focused configuration-contract tests:
 ```bash
 PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_teardown_config.py
 ```
+
+
+The machine acceptance workflow remains explicitly opt-in: the
+`run_omnis_worker_vm_acceptance` pipeline parameter defaults to `false`, and
+the workflow runs only when that parameter is set to `true`. Keep the default
+disabled; do not add this machine job to ordinary pull-request or nightly
+workflows. Trigger it only after an authorized operator has confirmed that the
+CircleCI machine executor is eligible and remaining free credits are sufficient.
+Do not use a paid fallback.
+
+A green status context alone is not runtime acceptance evidence. The retained
+artifact packet must contain `machine-job-execution.json` identifying the
+expected machine job and must pass
+`validate_omnis_worker_vm_evidence.py` for the same CircleCI build. If the
+workflow is not requested, no machine execution is claimed.
