@@ -24,7 +24,7 @@ def enc(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
-def token_fixture(*, changes=None, version="v2"):
+def token_fixture(*, changes=None, version="v2", audience=None):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     numbers = key.public_key().public_numbers()
     jwk = {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "circleci-test-key",
@@ -37,7 +37,8 @@ def token_fixture(*, changes=None, version="v2"):
             "github.com/Leonydis138/all-projects:checkout-ref:refs/heads/main:"
             "config-source:github.com/Leonydis138/all-projects:config-ref:refs/heads/main"
         ),
-        "aud": PROJECT, "iat": NOW - 5, "nbf": NOW - 5, "exp": NOW + 300,
+        "aud": audience if audience is not None else (ORG if version == "v3" else PROJECT),
+        "iat": NOW - 5, "nbf": NOW - 5, "exp": NOW + 300,
         "oidc.circleci.com/project-id": PROJECT,
         "oidc.circleci.com/workflow-id": WORKFLOW,
         "oidc.circleci.com/job-id": JOB,
@@ -73,13 +74,14 @@ def verifier(jwks):
     )
 
 
-def verifier_v3(jwks):
+def verifier_v3(jwks, *, audience=None):
     return CircleCIOIDCVerifier(
         organization_id=ORG,
         project_id=PROJECT,
         allowed_vcs_origin="https://github.com/Leonydis138/all-projects",
         allowed_vcs_ref_prefix="refs/heads/",
         jwks_provider=lambda: jwks,
+        audience=audience,
         clock=lambda: NOW,
         token_version="v3",
         allowed_checkout_ref="refs/heads/main",
@@ -88,7 +90,7 @@ def verifier_v3(jwks):
     )
 
 
-def test_v3_accepts_exact_checkout_and_config_provenance():
+def test_v3_accepts_exact_checkout_and_config_provenance_with_default_org_audience():
     token, jwks = token_fixture(version="v3")
     identity = verifier_v3(jwks).verify(token)
     assert identity.token_version == "v3"
@@ -109,6 +111,17 @@ def test_v3_accepts_exact_checkout_and_config_provenance():
         ({"oidc.circleci.com/config-ref": None}, "exact ref"),
     ],
 )
+def test_v3_rejects_nonmatching_audience():
+    token, jwks = token_fixture(version="v3", changes={"aud": PROJECT})
+    with pytest.raises(CircleCIOIDCError, match="audience"):
+        verifier_v3(jwks).verify(token)
+
+
+def test_v3_accepts_an_explicit_custom_audience():
+    token, jwks = token_fixture(version="v3", audience=PROJECT)
+    assert verifier_v3(jwks, audience=PROJECT).verify(token).token_version == "v3"
+
+
 def test_v3_rejects_untrusted_checkout_or_config_provenance(changes, match):
     token, jwks = token_fixture(version="v3", changes=changes)
     with pytest.raises(CircleCIOIDCError, match=match):
