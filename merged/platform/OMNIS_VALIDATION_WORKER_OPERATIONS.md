@@ -207,7 +207,7 @@ Run the focused lifecycle contract suite with:
 PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_validation_vm_lifecycle.py
 ```
 
-The lifecycle guard always performs an independent provider existence lookup after a destroy attempt, including when the destroy request raises. A destroy error is recorded separately from the verification result. Only an exact lookup returning `False` proves removal; a still-present VM or a failed lookup leaves teardown unverified and fails closed.
+The lifecycle guard always performs an independent provider existence lookup after a destroy attempt, including when the destroy request raises. Ordinary exceptions and process-level interruptions (`KeyboardInterrupt`, `SystemExit`, or `GeneratorExit`) from destroy/verification callbacks are captured long enough to attempt the lookup and append lifecycle evidence. If destroy is interrupted but the lookup explicitly returns `False`, removal is recorded; the original interruption is then re-raised. If verification is interrupted, teardown remains unverified and fails closed after evidence is attempted. Only an exact lookup returning `False` proves removal; a still-present VM or a failed lookup leaves teardown unverified. An uncatchable process kill or host loss can still prevent in-process evidence recording, which is why provider-enforced TTL and an external janitor remain mandatory.
 
 ## Lease and failure semantics
 
