@@ -111,7 +111,7 @@ class HTTPSArtifactTransferBackend:
                 raise ValueError
         except (TypeError, ValueError, AttributeError):
             raise ArtifactTransferError("attempt_id must be a canonical UUID") from None
-        if artifact_name not in {"snapshot.tar", "patch.diff"}:
+        if not isinstance(artifact_name, str) or artifact_name not in {"snapshot.tar", "patch.diff"}:
             raise ArtifactTransferError("artifact_name is not an allowed artifact")
 
     @staticmethod
