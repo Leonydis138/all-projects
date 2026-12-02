@@ -364,3 +364,98 @@ def test_provider_expiry_must_be_after_creation():
     assert provisioner.destroyed == [f"vm-{attempt}"]
     assert provisioner.exists_checks == [f"vm-{attempt}"]
     assert evidence[0]["created_at"] == evidence[0]["expires_at"]
+
+
+
+def test_provider_expiry_already_elapsed_is_rejected_before_readiness():
+    now = datetime.now(timezone.utc)
+
+    class ExpiredProvisioner(FakeProvisioner):
+        def create(self, *, attempt_id, ttl_seconds):
+            created = super().create(attempt_id=attempt_id, ttl_seconds=ttl_seconds)
+            created["created_at"] = (
+                now - timedelta(seconds=ttl_seconds + 30)
+            ).isoformat()
+            created["expires_at"] = (now - timedelta(seconds=30)).isoformat()
+            return created
+
+    provisioner = ExpiredProvisioner()
+    evidence = []
+    executed = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+        ttl_seconds=60,
+    )
+    attempt = str(uuid4())
+
+    outcome = lifecycle.run(
+        attempt_id=attempt,
+        execute=lambda vm: executed.append(vm),
+    )
+
+    assert outcome.state == "execution_failed"
+    assert outcome.evidence["execution_error"] == "ValidationVMLifecycleError"
+    assert provisioner.ready == []
+    assert executed == []
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert provisioner.exists_checks == [f"vm-{attempt}"]
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+def test_provider_expiry_during_readiness_prevents_worker_execution(monkeypatch):
+    import omnis.validation_vm_lifecycle as lifecycle_module
+
+    clock = [datetime(2030, 1, 1, tzinfo=timezone.utc)]
+
+    class ControlledClock:
+        @staticmethod
+        def now(tz=None):
+            return clock[0] if tz is not None else clock[0].replace(tzinfo=None)
+
+        @staticmethod
+        def fromisoformat(value):
+            return datetime.fromisoformat(value)
+
+    monkeypatch.setattr(lifecycle_module, "datetime", ControlledClock)
+
+    class ExpiringDuringReadinessProvisioner(FakeProvisioner):
+        def create(self, *, attempt_id, ttl_seconds):
+            vm_id = "vm-" + attempt_id
+            self.created.append((vm_id, ttl_seconds))
+            created_at = clock[0] - timedelta(seconds=ttl_seconds)
+            expires_at = clock[0] + timedelta(seconds=ttl_seconds)
+            return {
+                "vm_id": vm_id,
+                "provider": "fake-provider",
+                "created_at": created_at.isoformat(),
+                "expires_at": expires_at.isoformat(),
+            }
+
+        def wait_ready(self, *, vm_id, timeout_seconds):
+            super().wait_ready(vm_id=vm_id, timeout_seconds=timeout_seconds)
+            clock[0] += timedelta(seconds=ttl_seconds_for_test + 1)
+
+    ttl_seconds_for_test = 60
+    provisioner = ExpiringDuringReadinessProvisioner()
+    evidence = []
+    executed = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+        ttl_seconds=ttl_seconds_for_test,
+    )
+    attempt = str(uuid4())
+
+    outcome = lifecycle.run(
+        attempt_id=attempt,
+        execute=lambda vm: executed.append(vm),
+    )
+
+    assert outcome.state == "execution_failed"
+    assert outcome.evidence["execution_error"] == "ValidationVMLifecycleError"
+    assert len(provisioner.ready) == 1
+    assert executed == []
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert provisioner.exists_checks == [f"vm-{attempt}"]
+    assert evidence[0]["teardown"] == "verified_removed"
