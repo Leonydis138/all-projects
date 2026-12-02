@@ -27,6 +27,27 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   contract. A concrete cloud/provider adapter is still required.
 - Consumer health counters expose last poll, last successful result, failure
   streak, processed/acknowledged/uncertain counts, and readiness state.
+- `VerifiedArtifactTransfer` defines an allowlisted, attempt-bound transfer
+  contract with bounded payloads and SHA-256/receipt checks. It is a protocol
+  boundary only; no concrete network backend or consumer integration is
+  configured, so the deployed consumer still reads from the private shared
+  artifact volume.
+
+### Artifact transfer contract validation
+
+Run the focused contract suite with:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_validation_artifact_transfer.py
+```
+
+The in-memory backend tests cover the success path and reject wrong manifest
+digests, cross-attempt reads, unapproved names, noncanonical attempt IDs,
+oversized payload limits, and malformed backend receipts (including boolean
+values masquerading as a one-byte integer size). These tests validate the
+provider-neutral boundary only. They do not prove TLS/authentication for a
+remote backend, a live cross-host transfer, or integration with the queue
+consumer; those remain operational acceptance blockers.
 
 ## Database roles
 

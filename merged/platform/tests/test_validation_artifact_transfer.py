@@ -83,3 +83,121 @@ def test_transfer_rejects_noncanonical_attempt_uuid_and_oversized_payload():
             bearer_token="short-lived-token", expected_sha256=hashlib.sha256(b"x").hexdigest())
     with pytest.raises(ValueError, match="max_bytes"):
         VerifiedArtifactTransfer(MemoryBackend(), max_bytes=128 * 1024 * 1024 + 1)
+
+
+class MalformedReceiptBackend:
+    """Simulates an untrusted backend returning incorrectly typed receipt fields."""
+
+    def __init__(self, field: str, invalid_value: object, content: bytes):
+        self.field = field
+        self.invalid_value = invalid_value
+        self.content = content
+
+    def _receipt(self, attempt_id: str, artifact_name: str, sha256: str):
+        fields = {
+            "attempt_id": attempt_id,
+            "artifact_name": artifact_name,
+            "sha256": sha256,
+            "size_bytes": len(self.content),
+        }
+        fields[self.field] = self.invalid_value
+        return ArtifactTransferReceipt(**fields)
+
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        return self._receipt(attempt_id, artifact_name, sha256)
+
+    def get(self, *, attempt_id, artifact_name, bearer_token):
+        digest = hashlib.sha256(self.content).hexdigest()
+        return self._receipt(attempt_id, artifact_name, digest), self.content
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("attempt_id", 1),
+        ("artifact_name", None),
+        ("sha256", b"0" * 64),
+        ("size_bytes", True),
+        ("size_bytes", 1.0),
+        ("size_bytes", "1"),
+    ],
+)
+@pytest.mark.parametrize("operation", ["upload", "download"])
+def test_transfer_rejects_malformed_backend_receipt_field_types(
+    field, invalid_value, operation
+):
+    content = b"x"
+    digest = hashlib.sha256(content).hexdigest()
+    attempt = str(uuid4())
+    backend = MalformedReceiptBackend(field, invalid_value, content)
+    transfer = VerifiedArtifactTransfer(backend)
+
+    with pytest.raises(ArtifactTransferError, match="receipt fields are malformed"):
+        if operation == "upload":
+            transfer.upload(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                content=content,
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+        else:
+            transfer.download(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+
+
+class WrongReceiptTypeBackend:
+    """Simulates an untrusted backend returning a mapping instead of a receipt."""
+
+    def __init__(self, content: bytes):
+        self.content = content
+
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        return {
+            "attempt_id": attempt_id,
+            "artifact_name": artifact_name,
+            "sha256": sha256,
+            "size_bytes": len(content),
+        }
+
+    def get(self, *, attempt_id, artifact_name, bearer_token):
+        digest = hashlib.sha256(self.content).hexdigest()
+        return (
+            {
+                "attempt_id": attempt_id,
+                "artifact_name": artifact_name,
+                "sha256": digest,
+                "size_bytes": len(self.content),
+            },
+            self.content,
+        )
+
+
+@pytest.mark.parametrize("operation", ["upload", "download"])
+def test_transfer_rejects_backend_result_that_is_not_a_receipt_instance(operation):
+    content = b"x"
+    digest = hashlib.sha256(content).hexdigest()
+    attempt = str(uuid4())
+    transfer = VerifiedArtifactTransfer(WrongReceiptTypeBackend(content))
+
+    with pytest.raises(ArtifactTransferError, match="invalid receipt"):
+        if operation == "upload":
+            transfer.upload(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                content=content,
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+        else:
+            transfer.download(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+
