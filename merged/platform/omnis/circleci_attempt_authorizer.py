@@ -53,9 +53,15 @@ class PostgresCircleCIAttemptAuthorizer:
         self.principal_id = _uuid(principal_id, "principal_id")
         if not isinstance(worker_id, str) or not worker_id or len(worker_id) > 128:
             raise ValueError("worker_id is invalid")
+        if (not isinstance(expected_job_name, str) or not expected_job_name
+                or expected_job_name != expected_job_name.strip()
+                or len(expected_job_name) > 128
+                or any(ord(char) < 32 or ord(char) == 127 for char in expected_job_name)):
+            raise ValueError("expected_job_name is invalid")
         self.ledger = ledger
         self.get_json = get_json
         self.worker_id = worker_id
+        self.expected_job_name = expected_job_name
         self.max_pages = max_pages
 
     def __call__(self, identity: Any, attempt_id: str) -> str | None:
