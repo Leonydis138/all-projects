@@ -53,16 +53,16 @@ case "${1:-}" in
     exit 0
     ;;
   image)
-    printf '%s\\n' 'python@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+    printf '%s\n' 'python@sha256:0000000000000000000000000000000000000000000000000000000000000000'
     ;;
   create)
-    printf '%s\\n' 'container-id-123'
+    printf '%s\n' 'container-id-123'
     ;;
   inspect)
     cat "$DOCKER_INSPECT_JSON"
     ;;
   start)
-    printf '%s\\n' '{"capabilities_dropped":true,"no_new_privileges":true,"root_filesystem_read_only":true,"external_network_unreachable":true}'
+    printf '%s\n' '{"capabilities_dropped":true,"no_new_privileges":true,"root_filesystem_read_only":true,"external_network_unreachable":true}'
     ;;
   ps)
     printf '%s' "${FAKE_DOCKER_PS_OUTPUT:-}"
@@ -87,7 +87,7 @@ esac
     ("ps_exit", "ps_output", "expected_teardown", "expected_exit"),
     [
         (0, "", "verified_removed", 0),
-        (0, f"{CONTAINER_ID}\\n", "failed", 1),
+        (0, f"{CONTAINER_ID}\n", "failed", 1),
         (1, "", "verification_unavailable", 1),
     ],
 )
