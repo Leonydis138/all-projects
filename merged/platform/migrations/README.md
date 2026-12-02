@@ -405,3 +405,8 @@ install credentials. The separately provisioned scheduler receives only
 SELECT/INSERT and column-scoped UPDATE privileges. The table uses forced RLS
 and active tenant/principal membership policies. Do not grant access to
 `omnis_app`, the collector, queue consumer, or worker.
+
+
+### Migration 033 — CircleCI GitHub App project slug compatibility
+
+Migration 033 widens the migration-032 project-slug constraint to accept CircleCI's GitHub App slug form `circleci/{organization UUID}/{project UUID}` while retaining supported legacy VCS slug forms. This is required for the recommended Pipeline Run API on GitHub App projects. It changes no dispatch state, permissions, credentials, or runtime settings.
