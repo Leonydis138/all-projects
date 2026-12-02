@@ -55,10 +55,19 @@ these fixed paths beneath that base URL:
   `X-OMNIS-Artifact-Name`, `X-OMNIS-Artifact-SHA256`, and
   `X-OMNIS-Artifact-Size` response headers.
 
-The service must authenticate the short-lived token, enforce its audience and
-attempt/tenant binding, reject cross-attempt access, make uploaded objects
-immutable for the attempt, and verify the declared digest before acknowledging
-the upload. The client rejects redirects, non-identity content encoding,
+The service must verify worker credentials with the dedicated
+`WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE`
+(`omnis-validation-artifact-transfer`). Claim and result credentials use
+different audiences and must not be accepted by the artifact service. The
+credential binds the worker and attempt; it does not carry tenant or job
+identity. Before either operation, the service must resolve the attempt through
+the authoritative dispatch ledger and confirm that the credential's worker is
+authorized for that active attempt and its tenant. Never trust tenant/job IDs
+supplied by the artifact client as authorization evidence.
+
+The service must reject cross-attempt access, make uploaded objects immutable
+for the attempt, and verify the declared digest before acknowledging the
+upload. The client rejects redirects, non-identity content encoding,
 oversized or truncated responses, malformed receipts, and non-HTTPS URLs.
 
 The endpoint contract is not a deployed server or proof of cross-host transfer.
