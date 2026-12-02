@@ -593,3 +593,36 @@ in-container probe assertions. It is still not a cryptographic signature over
 the artifact packet and does not prove a disposable cloud VM or deployed worker
 lifecycle. The focused validator suite is
 `PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_evidence.py`.
+
+
+## CircleCI machine-acceptance evidence retention on cancellation and timeout
+
+The first machine-acceptance run step registers a CircleCI `teardown` block before
+the Docker probe and machine-identity steps. The teardown validates whatever
+evidence exists, writes `evidence-validation.log` and
+`evidence-validation-status.txt`, and then attempts to store the complete
+`/tmp/omnis-worker-acceptance` directory as a CircleCI artifact. The artifact
+store is part of the teardown rather than an ordinary trailing job step, so it
+is attempted after success, failure, cancellation, and job runtime timeout.
+An invalid or incomplete evidence packet remains a failed acceptance; artifact
+retention does not turn partial evidence into a pass.
+
+Docker CLI and daemon checks are deliberately left to
+`omnis_worker_vm_acceptance.sh`, after that script installs its EXIT evidence
+trap. The earlier CI preflight only creates the artifact directory and checks
+shell syntax, so it cannot short-circuit the script's Docker failure recording.
+
+CircleCI allows a total of ten minutes for teardown steps. A checkout failure
+before the first run step starts cannot register this teardown, and hard
+termination outside CircleCI's supported cancellation/timeout lifecycle cannot
+be guaranteed. If cancellation interrupts the probe before its EXIT trap
+writes the normal evidence packet, the uploaded packet may be partial; the
+teardown validator records that condition as a failure. This mechanism retains
+diagnostics but does not prove a cloud-provider VM lifecycle or production
+worker acceptance. Production worker execution remains disabled.
+
+Focused configuration-contract tests:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_teardown_config.py
+```
