@@ -238,8 +238,8 @@ def test_failed_pipeline_id_persistence_is_uncertain_and_not_retried():
         "refs/heads/trailing.",
         "refs/heads/name.lock",
         "refs/heads/a/name.LOCK",
-        "refs/heads/with\\tcontrol",
-        "refs/tags/release\\x7f",
+        "refs/heads/with" + chr(9) + "control",
+        "refs/tags/release" + chr(127),
     ],
 )
 def test_ref_rejects_git_forbidden_components_before_triggering(value):
