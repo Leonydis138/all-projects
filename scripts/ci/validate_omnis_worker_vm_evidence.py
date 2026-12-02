@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Validate that OMNIS machine and container evidence belongs to one CircleCI VM run."""
+"""Validate CircleCI worker evidence and its exact Docker isolation contract.
+
+The acceptance container may expose only its bounded /tmp tmpfs. Host binds,
+Docker-managed volumes, extra mounts, and extra tmpfs paths are rejected.
+"""
 from __future__ import annotations
 
 import argparse
@@ -198,10 +202,29 @@ def validate_container_inspect(evidence: Any, inspect_document: Any) -> None:
         if isinstance(tmpfs, Mapping) and isinstance(tmpfs.get("/tmp"), str)
         else set()
     )
+    mounts = inspected.get("Mounts")
+    only_bounded_tmpfs = (
+        isinstance(mounts, list)
+        and (
+            not mounts
+            or (
+                len(mounts) == 1
+                and isinstance(mounts[0], Mapping)
+                and mounts[0].get("Type") == "tmpfs"
+                and mounts[0].get("Destination") == "/tmp"
+                and mounts[0].get("RW") is True
+            )
+        )
+    )
+    binds = host.get("Binds")
+    host_mounts = host.get("Mounts")
     cap_drop = host.get("CapDrop")
     cap_add = host.get("CapAdd")
     security_opt = host.get("SecurityOpt")
     checks = {
+        "no_host_bind_mounts": binds is None or binds == [],
+        "no_host_mount_definitions": host_mounts is None or host_mounts == [],
+        "no_unapproved_container_mounts": only_bounded_tmpfs,
         "network_none": host.get("NetworkMode") == "none",
         "readonly_rootfs": host.get("ReadonlyRootfs") is True,
         "all_capabilities_dropped": (
@@ -222,7 +245,11 @@ def validate_container_inspect(evidence: Any, inspect_document: Any) -> None:
         "memory_limit_1g": host.get("Memory") == 1073741824,
         "memory_swap_limit_1g": host.get("MemorySwap") == 1073741824,
         "cpu_limit_1_core": host.get("NanoCpus") == 1000000000,
-        "tmpfs_is_bounded": tmpfs_options == {"rw", "noexec", "nosuid", "size=16m"},
+        "tmpfs_is_bounded": (
+            isinstance(tmpfs, Mapping)
+            and set(tmpfs) == {"/tmp"}
+            and tmpfs_options == {"rw", "noexec", "nosuid", "size=16m"}
+        ),
     }
     failed = [name for name, passed in checks.items() if not passed]
     if failed:
