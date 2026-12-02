@@ -575,3 +575,21 @@ Focused regression command:
 PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_acceptance_script.py
 ```
 
+
+
+## Independent Docker inspect artifact validation
+
+The machine acceptance packet includes `container-inspect.json`, captured from
+the exact container ID returned by `docker create`. The evidence validator
+requires exactly one inspect record and binds its Docker ID, container name,
+and configured image to the worker evidence. It independently checks the
+recorded HostConfig for `--network none`, a read-only root filesystem,
+capability drop with no added capabilities, `no-new-privileges`, non-privileged
+mode, bounded PID/memory/swap/CPU limits, and the restricted `/tmp` tmpfs
+options. Missing, ambiguous, mismatched, or weakened inspect records fail closed.
+
+This validates the preserved Docker configuration record in addition to the
+in-container probe assertions. It is still not a cryptographic signature over
+the artifact packet and does not prove a disposable cloud VM or deployed worker
+lifecycle. The focused validator suite is
+`PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_evidence.py`.
