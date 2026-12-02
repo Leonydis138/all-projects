@@ -86,10 +86,10 @@ supplied the pipeline configuration. Production callers should pin all four.
 
     def __init__(self, *, organization_id: str, project_id: str,
                  allowed_vcs_origin: str, allowed_vcs_ref_prefix: str,
-                 audience: str | None = None,
                  jwks_provider: Callable[[], Mapping[str, Any]],
                  clock: Callable[[], float] = time.time, clock_skew_seconds: int = 30,
-                 token_version: str = "v2", allowed_config_source: str | None = None,
+                 audience: str | None = None, token_version: str = "v2",
+                 allowed_config_source: str | None = None,
                  allowed_config_ref: str | None = None,
                  allowed_checkout_ref: str | None = None):
         self.organization_id = _canonical_uuid(organization_id, "organization_id")
