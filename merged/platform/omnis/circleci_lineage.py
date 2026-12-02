@@ -135,7 +135,9 @@ class CircleCIPipelineLineageVerifier:
     """
 
     def __init__(self, *, get_json: Callable[..., Mapping[str, Any]],
-                 expected_project_slug: str, max_pages: int = 10) -> None:
+                 expected_project_slug: str, max_pages: int = 10,
+                 expected_job_name: str | None = None,
+                 require_running_job: bool = False) -> None:
         if not callable(get_json):
             raise ValueError("CircleCI API reader must be callable")
         if (not isinstance(expected_project_slug, str) or not expected_project_slug
@@ -144,9 +146,23 @@ class CircleCIPipelineLineageVerifier:
             raise ValueError("expected_project_slug is invalid")
         if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 20:
             raise ValueError("max_pages must be between 1 and 20")
+        if expected_job_name is not None and (
+            not isinstance(expected_job_name, str)
+            or not expected_job_name
+            or expected_job_name != expected_job_name.strip()
+            or len(expected_job_name) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in expected_job_name)
+        ):
+            raise ValueError("expected_job_name is invalid")
+        if not isinstance(require_running_job, bool):
+            raise ValueError("require_running_job must be a boolean")
+        if require_running_job and expected_job_name is None:
+            raise ValueError("a running-job check requires an expected job name")
         self.get_json = get_json
         self.expected_project_slug = expected_project_slug
         self.max_pages = max_pages
+        self.expected_job_name = expected_job_name
+        self.require_running_job = require_running_job
 
     def _items(self, path: str) -> list[Mapping[str, Any]]:
         items: list[Mapping[str, Any]] = []
