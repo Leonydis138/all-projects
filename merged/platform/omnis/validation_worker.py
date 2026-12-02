@@ -249,6 +249,28 @@ class DockerValidationRunner:
             "/bin/sh", "-lc", self._script(policy),
         ]
 
+    def _verify_container_absent(self, container_id: str) -> None:
+        """Independently confirm Docker no longer has the exact container ID."""
+        try:
+            inspected = subprocess.run(
+                [self.docker_binary, "container", "inspect", "--format", "{{.Id}}", container_id],
+                capture_output=True, text=True, timeout=self.create_timeout_seconds,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValidationWorkerError(
+                "unable to independently verify validation container removal"
+            ) from exc
+        expected_error = f"Error: No such object: {container_id}"
+        if (
+            inspected.returncode != 1
+            or inspected.stdout.strip()
+            or inspected.stderr.strip() != expected_error
+        ):
+            raise ValidationWorkerError(
+                "Docker could not independently verify validation container removal"
+            )
+
     def run(
         self, repository_snapshot: str | Path, patch: str, policy: ValidationPolicy,
         *, expected_patch_sha256: str | None = None,
@@ -398,6 +420,7 @@ class DockerValidationRunner:
                         raise ValidationWorkerError("unable to remove validation container") from exc
                     if removed.returncode != 0:
                         raise ValidationWorkerError("Docker could not remove validation container")
+                    self._verify_container_absent(container_id)
 
         completed = datetime.now(timezone.utc)
         report = {
@@ -411,6 +434,7 @@ class DockerValidationRunner:
             "timed_out": timed_out,
             "output_limited": output_limited,
             "cancelled": cancelled,
+            "cleanup_verified": True,
             "duration_ms": round((time.monotonic() - started_clock) * 1000),
             "stdout": stdout,
             "stderr": stderr,
