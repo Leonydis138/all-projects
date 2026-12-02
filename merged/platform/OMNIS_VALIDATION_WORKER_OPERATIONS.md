@@ -40,7 +40,9 @@ mode. V3 mode requires an exact checkout source, checkout ref, config source,
 and config ref, in addition to the signed issuer, audience, project, workflow,
 and job identity checks. This prevents a valid job token from a different
 repository or a different pipeline-config repository/ref from being accepted
-as the intended worker identity.
+as the intended worker identity. The verifier also rejects RSA JWKS signing
+keys smaller than 2048 bits; signature verification must use a sufficiently
+strong key even when the JWKS endpoint is otherwise trusted.
 
 For new CircleCI worker jobs, use `CIRCLE_OIDC_TOKEN_V3`. CircleCI's
 default token audience is the organization UUID; the V3 verifier uses that
