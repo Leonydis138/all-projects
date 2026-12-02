@@ -32,8 +32,9 @@ class PostgresCircleCIAttemptAuthorizer:
     """Authorize one verified identity against one fixed tenant/principal scope.
 
     The caller must construct this object in the trusted credential-exchange
-    service with tenant/principal IDs from authenticated server-side context.
-    It must not derive either value from request fields or OIDC claims.
+    service with tenant/principal IDs and the expected worker job name from
+    authenticated server-side context. It must not derive these values from
+    request fields or OIDC claims.
     """
 
     def __init__(
