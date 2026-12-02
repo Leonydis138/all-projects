@@ -18,7 +18,7 @@ SPEC.loader.exec_module(MODULE)
     ("value", "expected"),
     [
         ("alpha\r\nbeta\tgamma", "alpha beta gamma"),
-        ("alpha\x00beta\x7f", "alphabeta"),
+        ("alpha\x00beta\x7f\x9bgamma", "alphabetagamma"),
         ("left\u202eright\u2066hidden\u2069", "leftrighthidden"),
     ],
 )
