@@ -43,3 +43,29 @@ def test_markdown_title_escapes_sanitized_markdown_syntax():
     assert MODULE.markdown_title("issue [bad] *title*") == (
         r"issue \[bad\] \*title\*"
     )
+
+REPO_ROOT = SCRIPT.parents[2]
+CIRCLECI_CONFIG = REPO_ROOT / ".circleci" / "config.yml"
+
+
+def test_inspection_failure_log_is_in_artifacts_before_failure_enforcement():
+    config = CIRCLECI_CONFIG.read_text(encoding="utf-8")
+    start = config.index("  omnis-improvement-inspection:")
+    end = config.find("\\n  omnis-digitalocean-worker-acceptance:", start)
+    job = config[start:end if end >= 0 else None]
+
+    assert "inspection_log=/tmp/omnis-improvement-inspection/inspection.log" in job
+    assert (
+        'python scripts/ci/omnis_improvement_inspection.py '
+        '>"$inspection_log" 2>&1'
+    ) in job
+    assert 'cat "$inspection_log"' in job
+    assert '"output_log": "inspection.log"' in job
+    assert '"output_log_present": Path(' in job
+
+    manifest = job.index("Build inspection artifact manifest")
+    artifact_upload = job.index("store_artifacts:")
+    enforcement = job.index("Enforce inspection success after evidence upload")
+    assert manifest < artifact_upload < enforcement
+    assert "path: /tmp/omnis-improvement-inspection" in job
+    assert "destination: omnis-improvement-inspection" in job
