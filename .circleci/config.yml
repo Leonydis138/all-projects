@@ -73,13 +73,113 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Inspect OMNIS backlog and repository state (read-only)
+          name: Prepare inspection evidence directory
           command: |
             set -euo pipefail
+            mkdir -p /tmp/omnis-improvement-inspection
+            python - <<'PY'
+            import json
+            import os
+            from pathlib import Path
+            record = {
+                "circleci_build_url": os.environ.get("CIRCLE_BUILD_URL"),
+                "circleci_workflow_id": os.environ.get("CIRCLE_WORKFLOW_ID"),
+                "circleci_job": os.environ.get("CIRCLE_JOB"),
+                "circleci_build_num": os.environ.get("CIRCLE_BUILD_NUM"),
+                "circleci_project": "/".join(filter(None, (
+                    os.environ.get("CIRCLE_PROJECT_USERNAME"),
+                    os.environ.get("CIRCLE_PROJECT_REPONAME"),
+                ))),
+                "circleci_sha": os.environ.get("CIRCLE_SHA1"),
+                "artifact_collection": "initialized",
+            }
+            Path("/tmp/omnis-improvement-inspection/run-metadata.json").write_text(
+                json.dumps(record, indent=2, sort_keys=True) + "\\n",
+                encoding="utf-8",
+            )
+            PY
+      - run:
+          name: Inspect OMNIS backlog and repository state (read-only)
+          command: |
+            set +e
             timeout --signal=TERM --kill-after=10s 150s python scripts/ci/omnis_improvement_inspection.py
+            inspection_status=$?
+            python - "$inspection_status" <<'PY'
+            import json
+            import sys
+            from pathlib import Path
+            status = int(sys.argv[1])
+            record = {
+                "exit_code": status,
+                "success": status == 0,
+            }
+            Path("/tmp/omnis-improvement-inspection/run-status.json").write_text(
+                json.dumps(record, indent=2, sort_keys=True) + "\\n",
+                encoding="utf-8",
+            )
+            PY
+            exit 0
+      - run:
+          name: Build inspection artifact manifest
+          command: |
+            set -euo pipefail
+            python - <<'PY'
+            import hashlib
+            import json
+            from pathlib import Path
+            root = Path("/tmp/omnis-improvement-inspection")
+            files = []
+            for path in sorted(root.rglob("*")):
+                if path.is_file() and path.name != "artifact-manifest.json":
+                    data = path.read_bytes()
+                    files.append({
+                        "path": str(path.relative_to(root)),
+                        "size_bytes": len(data),
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                    })
+            manifest = {
+                "artifact_directory": str(root),
+                "file_count": len(files),
+                "files": files,
+                "expected_files": {
+                    "inspection.json": (root / "inspection.json").is_file(),
+                    "summary.md": (root / "summary.md").is_file(),
+                },
+            }
+            (root / "artifact-manifest.json").write_text(
+                json.dumps(manifest, indent=2, sort_keys=True) + "\\n",
+                encoding="utf-8",
+            )
+            print(json.dumps(manifest, indent=2, sort_keys=True))
+            PY
       - store_artifacts:
           path: /tmp/omnis-improvement-inspection
           destination: omnis-improvement-inspection
+      - run:
+          name: Enforce inspection success after evidence upload
+          command: |
+            set -euo pipefail
+            python - <<'PY'
+            import json
+            from pathlib import Path
+            root = Path("/tmp/omnis-improvement-inspection")
+            status_path = root / "run-status.json"
+            if not status_path.is_file():
+                raise SystemExit("Inspection status evidence is missing")
+            status = json.loads(status_path.read_text(encoding="utf-8"))
+            missing = [
+                name for name in ("inspection.json", "summary.md")
+                if not (root / name).is_file()
+            ]
+            if missing:
+                raise SystemExit("Inspection outputs missing: " + ", ".join(missing))
+            if status.get("exit_code") != 0:
+                raise SystemExit(
+                    "Inspection failed with exit code "
+                    + str(status.get("exit_code"))
+                    + "; evidence was uploaded before this failure."
+                )
+            PY
 
   omnis-digitalocean-worker-acceptance:
     machine:
