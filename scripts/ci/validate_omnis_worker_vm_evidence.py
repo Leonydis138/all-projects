@@ -193,12 +193,25 @@ def validate_container_inspect(evidence: Any, inspect_document: Any) -> None:
         if isinstance(tmpfs, Mapping) and isinstance(tmpfs.get("/tmp"), str)
         else set()
     )
+    cap_drop = host.get("CapDrop")
+    cap_add = host.get("CapAdd")
+    security_opt = host.get("SecurityOpt")
     checks = {
         "network_none": host.get("NetworkMode") == "none",
         "readonly_rootfs": host.get("ReadonlyRootfs") is True,
-        "all_capabilities_dropped": "ALL" in (host.get("CapDrop") or []),
-        "no_capabilities_added": not host.get("CapAdd"),
-        "no_new_privileges": "no-new-privileges:true" in (host.get("SecurityOpt") or []),
+        "all_capabilities_dropped": (
+            isinstance(cap_drop, list)
+            and all(isinstance(item, str) for item in cap_drop)
+            and "ALL" in cap_drop
+        ),
+        "no_capabilities_added": (
+            cap_add is None or (isinstance(cap_add, list) and not cap_add)
+        ),
+        "no_new_privileges": (
+            isinstance(security_opt, list)
+            and all(isinstance(item, str) for item in security_opt)
+            and "no-new-privileges:true" in security_opt
+        ),
         "not_privileged": host.get("Privileged") is False,
         "pids_limit_128": host.get("PidsLimit") == 128,
         "memory_limit_1g": host.get("Memory") == 1073741824,
