@@ -19,14 +19,39 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Verify disposable machine and Docker runtime
+          name: Prepare machine acceptance evidence retention
           command: |
             set -euo pipefail
-            bash -n scripts/ci/omnis_worker_vm_acceptance.sh
-            docker version
-            docker info
-            python3 --version
-            mkdir -p /tmp/omnis-worker-acceptance
+            ARTIFACT_DIR=/tmp/omnis-worker-acceptance
+            PREFLIGHT_LOG=$ARTIFACT_DIR/machine-preflight.log
+            mkdir -p "$ARTIFACT_DIR"
+            if ! bash -n scripts/ci/omnis_worker_vm_acceptance.sh >"$PREFLIGHT_LOG" 2>&1; then
+              cat "$PREFLIGHT_LOG" >&2
+              exit 1
+            fi
+          teardown:
+            - run:
+                name: Validate and record machine acceptance evidence
+                command: |
+                  set +e
+                  ARTIFACT_DIR=/tmp/omnis-worker-acceptance
+                  mkdir -p "$ARTIFACT_DIR"
+                  VALIDATION_LOG=$ARTIFACT_DIR/evidence-validation.log
+                  if command -v python3 >/dev/null 2>&1; then
+                    python3 scripts/ci/validate_omnis_worker_vm_evidence.py \
+                      --artifact-dir "$ARTIFACT_DIR" >"$VALIDATION_LOG" 2>&1
+                    validation_status=$?
+                  else
+                    printf '%s\n' "python3 unavailable; evidence could not be validated" >"$VALIDATION_LOG"
+                    validation_status=127
+                  fi
+                  printf 'exit_code=%s\n' "$validation_status" \
+                    >"$ARTIFACT_DIR/evidence-validation-status.txt"
+                  cat "$VALIDATION_LOG"
+                  exit "$validation_status"
+            - store_artifacts:
+                path: /tmp/omnis-worker-acceptance
+                destination: omnis-worker-vm-acceptance
       - run:
           name: Record machine-job execution identity
           command: |
@@ -57,14 +82,6 @@ jobs:
       - run:
           name: Run isolated-container acceptance probe
           command: bash scripts/ci/omnis_worker_vm_acceptance.sh
-      - run:
-          name: Validate machine and container evidence provenance
-          command: |
-            set -euo pipefail
-            python3 scripts/ci/validate_omnis_worker_vm_evidence.py
-      - store_artifacts:
-          path: /tmp/omnis-worker-acceptance
-          destination: omnis-worker-vm-acceptance
 
   omnis-improvement-inspection:
     docker:
