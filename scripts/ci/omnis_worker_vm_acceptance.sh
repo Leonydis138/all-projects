@@ -73,12 +73,19 @@ cleanup() {
   EXIT_CODE=$?
   set +e
   if [[ -n "$CONTAINER_ID" ]]; then
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1
-    if docker inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
-      TEARDOWN="failed"
-      EXIT_CODE=1
+    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    if docker ps -a --no-trunc --filter "id=$CONTAINER_ID" \
+      --format '{{.ID}}' > "$ARTIFACT_DIR/container-removal-verification.txt" \
+      2> "$ARTIFACT_DIR/container-removal-verification.stderr"; then
+      if [[ -s "$ARTIFACT_DIR/container-removal-verification.txt" ]]; then
+        TEARDOWN="failed"
+        EXIT_CODE=1
+      else
+        TEARDOWN="verified_removed"
+      fi
     else
-      TEARDOWN="verified_removed"
+      TEARDOWN="verification_unavailable"
+      EXIT_CODE=1
     fi
   else
     TEARDOWN="container_not_created"
