@@ -82,12 +82,12 @@ PY
   echo "Acceptance evidence written to $EVIDENCE"
   exit "$EXIT_CODE"
 }
+command -v python3 >/dev/null 2>&1 || fail "python3 is required for evidence validation"
+
 trap cleanup EXIT
 
 command -v docker >/dev/null 2>&1 || fail "Docker CLI is unavailable on the CircleCI machine image"
 docker info >/dev/null 2>&1 || fail "Docker daemon is unavailable"
-
-command -v python3 >/dev/null 2>&1 || fail "python3 is required for evidence validation"
 
 # Resolve a mutable upstream tag once, then execute only the immutable digest reference.
 docker pull python:3.12-slim
