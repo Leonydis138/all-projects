@@ -61,7 +61,11 @@ record = {
         "workflow_id": os.environ.get("CIRCLE_WORKFLOW_ID"),
         "job": os.environ.get("CIRCLE_JOB"),
         "build_num": os.environ.get("CIRCLE_BUILD_NUM"),
-        "git_sha": os.environ.get("CIRCLE_SHA1")
+        "git_sha": os.environ.get("CIRCLE_SHA1"),
+        "project": "/".join(filter(None, (
+            os.environ.get("CIRCLE_PROJECT_USERNAME"),
+            os.environ.get("CIRCLE_PROJECT_REPONAME"),
+        )))
     },
     "outer_vm": {
         "hostname": platform.node(),
