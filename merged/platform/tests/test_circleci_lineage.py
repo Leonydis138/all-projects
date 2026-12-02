@@ -20,7 +20,7 @@ PROJECT_SLUG = "gh/Leonydis138/all-projects"
 
 class FakeCircleCI:
     def __init__(self, *, project_slug=PROJECT_SLUG, workflow_pipeline=PIPELINE,
-                 include_workflow=True, include_job=True, job_name="omnis-worker-vm-acceptance",
+                 include_workflow=True, include_job=True, job_name="omnis-validation-worker",
                  job_status="running", pages=None):
         self.calls = []
         self.project_slug = project_slug
@@ -102,7 +102,7 @@ def test_rejects_job_name_that_is_not_pinned_for_credential_exchange():
     verifier = CircleCIPipelineLineageVerifier(
         get_json=api,
         expected_project_slug=PROJECT_SLUG,
-        expected_job_name="omnis-worker-vm-acceptance",
+        expected_job_name="omnis-validation-worker",
         require_running_job=True,
     )
     with pytest.raises(CircleCILineageError, match="job name"):
@@ -114,7 +114,7 @@ def test_rejects_completed_job_for_credential_exchange():
     verifier = CircleCIPipelineLineageVerifier(
         get_json=api,
         expected_project_slug=PROJECT_SLUG,
-        expected_job_name="omnis-worker-vm-acceptance",
+        expected_job_name="omnis-validation-worker",
         require_running_job=True,
     )
     with pytest.raises(CircleCILineageError, match="not currently running"):
