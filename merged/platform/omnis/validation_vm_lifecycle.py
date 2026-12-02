@@ -39,7 +39,8 @@ class DisposableAttemptVMLifecycle:
     """Provision, run, and verify teardown for exactly one attempt.
 
     The provisioner contract is:
-      create(attempt_id=..., ttl_seconds=...) -> mapping with vm_id/provider
+      create(attempt_id=..., ttl_seconds=...) -> mapping with vm_id, provider,
+        and provider-reported, timezone-aware created_at/expires_at timestamps
       wait_ready(vm_id=..., timeout_seconds=...)
       destroy(vm_id=...)
       exists(vm_id=...) -> bool
@@ -81,11 +82,24 @@ class DisposableAttemptVMLifecycle:
             raise ValidationVMLifecycleError("attempt_id must be a canonical UUID")
         return canonical
 
+    @staticmethod
+    def _provider_timestamp(value: Any, name: str) -> datetime:
+        if not isinstance(value, str) or not value:
+            raise ValidationVMLifecycleError(f"VM provisioner must return provider-reported {name}")
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValidationVMLifecycleError(f"VM provisioner returned an invalid {name}") from exc
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValidationVMLifecycleError(f"VM provisioner returned a timezone-naive {name}")
+        return parsed.astimezone(timezone.utc)
     def run(self, *, attempt_id: str, execute: Callable[[AttemptVM], Any]) -> AttemptVMOutcome:
         attempt = self._attempt_id(attempt_id)
         if not callable(execute):
             raise ValueError("execute callback must be callable")
         started = datetime.now(timezone.utc)
+        provider_created_at = None
+        provider_expires_at = None
         vm_id = None
         provider = "unknown"
         result = None
@@ -107,17 +121,23 @@ class DisposableAttemptVMLifecycle:
                 raise ValidationVMLifecycleError("VM provisioner returned an invalid VM identity")
             if not isinstance(provider, str) or not 1 <= len(provider) <= 80:
                 raise ValidationVMLifecycleError("VM provider identity is invalid")
+            provider_created_at = self._provider_timestamp(created.get("created_at"), "created_at")
+            provider_expires_at = self._provider_timestamp(created.get("expires_at"), "expires_at")
+            provider_ttl = (provider_expires_at - provider_created_at).total_seconds()
+            if abs(provider_ttl - self.ttl_seconds) > 60:
+                raise ValidationVMLifecycleError(
+                    "provider-reported VM expiry does not match the requested TTL within 60 seconds"
+                )
             self.provisioner.wait_ready(
                 vm_id=vm_id, timeout_seconds=self.ready_timeout_seconds
             )
             ready = True
-            expires = started.timestamp() + self.ttl_seconds
             vm = AttemptVM(
                 vm_id=vm_id,
                 attempt_id=attempt,
                 provider=provider,
-                created_at=started.isoformat(),
-                expires_at=datetime.fromtimestamp(expires, timezone.utc).isoformat(),
+                created_at=provider_created_at.isoformat(),
+                expires_at=provider_expires_at.isoformat(),
             )
             result = execute(vm)
         except Exception as exc:
@@ -152,11 +172,13 @@ class DisposableAttemptVMLifecycle:
 
         completed = datetime.now(timezone.utc)
         evidence = {
-            "schema": "omnis.validation-attempt-vm-lifecycle.v1",
+            "schema": "omnis.validation-attempt-vm-lifecycle.v2",
             "attempt_id": attempt,
             "provider": provider,
             "vm_id": vm_id,
-            "created_at": started.isoformat(),
+            "provisioning_started_at": started.isoformat(),
+            "created_at": provider_created_at.isoformat() if provider_created_at else None,
+            "expires_at": provider_expires_at.isoformat() if provider_expires_at else None,
             "completed_at": completed.isoformat(),
             "ttl_seconds": self.ttl_seconds,
             "ready": ready,
