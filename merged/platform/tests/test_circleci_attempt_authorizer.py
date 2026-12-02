@@ -25,6 +25,7 @@ class FakeLedger:
             "attempt_id": ATTEMPT,
             "circleci_project_id": PROJECT,
             "circleci_project_slug": SLUG,
+            "worker_id": "trusted-worker",
             "state": "triggered",
             "circleci_pipeline_id": PIPELINE,
         }
@@ -37,7 +38,11 @@ class FakeLedger:
 
 
 class FakeCircleCI:
+    def __init__(self):
+        self.calls = []
+
     def __call__(self, path, *, params=None):
+        self.calls.append((path, params))
         if path == f"/pipeline/{PIPELINE}":
             return {"id": PIPELINE, "project_slug": SLUG}
         if path == f"/pipeline/{PIPELINE}/workflow":
@@ -84,6 +89,23 @@ def test_rejects_project_mismatch_before_circleci_api_lookup():
     identity = SimpleNamespace(project_id=str(uuid4()), workflow_id=WORKFLOW, job_id=JOB)
     with pytest.raises(CircleCIAttemptAuthorizationError, match="project"):
         authorize(identity, ATTEMPT)
+
+
+def test_rejects_attempt_assigned_to_a_different_worker_before_circleci_lookup():
+    api = FakeCircleCI()
+    authorize = PostgresCircleCIAttemptAuthorizer(
+        ledger=FakeLedger(worker_id="another-worker"),
+        get_json=api,
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        worker_id="trusted-worker",
+    )
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="worker"):
+        authorize(identity, ATTEMPT)
+
+    assert api.calls == []
 
 
 def test_rejects_pipeline_lineage_mismatch():
