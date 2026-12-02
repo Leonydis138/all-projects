@@ -59,3 +59,20 @@ def test_docker_runtime_preflight_is_owned_by_the_trapped_probe_script() -> None
     trap_position = probe.index("trap cleanup EXIT")
     assert trap_position < probe.index("command -v docker")
     assert trap_position < probe.index("docker info")
+
+
+def test_machine_acceptance_requires_explicit_opt_in() -> None:
+    config = CONFIG.read_text(encoding="utf-8")
+
+    assert re.search(
+        r"(?m)^  run_omnis_worker_vm_acceptance:\\n    type: boolean\\n    default: false$",
+        config,
+    ), "machine acceptance must remain disabled unless explicitly requested"
+
+    assert re.search(
+        r"(?m)^  omnis-worker-vm-acceptance:\\n"
+        r"    when: << pipeline.parameters.run_omnis_worker_vm_acceptance >>\\n"
+        r"    jobs:\\n"
+        r"      - omnis-worker-vm-acceptance$",
+        config,
+    ), "machine acceptance workflow must be gated by the explicit opt-in parameter"
