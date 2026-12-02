@@ -56,7 +56,7 @@ def _ref(value: Any, field: str) -> tuple[str, str]:
     # Match Git ref-format safety rules before this value reaches CircleCI.
     # Validate each path component because refs are hierarchical.
     components = branch.split("/")
-    forbidden = ("\\\\", " ", "~", "^", ":", "?", "*", "[", "]")
+    forbidden = ("\\", " ", "~", "^", ":", "?", "*", "[", "]")
     if (
         not branch
         or branch == "@"
