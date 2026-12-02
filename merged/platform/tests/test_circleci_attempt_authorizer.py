@@ -1,0 +1,117 @@
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from merged.platform.omnis.circleci_attempt_authorizer import (
+    CircleCIAttemptAuthorizationError,
+    PostgresCircleCIAttemptAuthorizer,
+)
+
+TENANT = str(uuid4())
+PRINCIPAL = str(uuid4())
+ATTEMPT = str(uuid4())
+PROJECT = str(uuid4())
+PIPELINE = str(uuid4())
+WORKFLOW = str(uuid4())
+JOB = str(uuid4())
+SLUG = "circleci/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002"
+
+
+class FakeLedger:
+    def __init__(self, **overrides):
+        self.row = {
+            "tenant_id": TENANT,
+            "attempt_id": ATTEMPT,
+            "circleci_project_id": PROJECT,
+            "circleci_project_slug": SLUG,
+            "state": "triggered",
+            "circleci_pipeline_id": PIPELINE,
+        }
+        self.row.update(overrides)
+        self.calls = []
+
+    def get(self, **kwargs):
+        self.calls.append(kwargs)
+        return dict(self.row)
+
+
+class FakeCircleCI:
+    def __call__(self, path, *, params=None):
+        if path == f"/pipeline/{PIPELINE}":
+            return {"id": PIPELINE, "project_slug": SLUG}
+        if path == f"/pipeline/{PIPELINE}/workflow":
+            return {"items": [{"id": WORKFLOW, "pipeline_id": PIPELINE}], "next_page_token": None}
+        if path == f"/workflow/{WORKFLOW}":
+            return {"id": WORKFLOW, "pipeline_id": PIPELINE}
+        if path == f"/workflow/{WORKFLOW}/job":
+            return {"items": [{"id": JOB}], "next_page_token": None}
+        raise AssertionError(path)
+
+
+def build(ledger=None):
+    return PostgresCircleCIAttemptAuthorizer(
+        ledger=ledger or FakeLedger(),
+        get_json=FakeCircleCI(),
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        worker_id="trusted-worker",
+    )
+
+
+def test_authorizes_only_confirmed_tenant_scoped_pipeline_lineage():
+    ledger = FakeLedger()
+    authorize = build(ledger)
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    assert authorize(identity, ATTEMPT) == "trusted-worker"
+    assert ledger.calls == [{
+        "tenant_id": TENANT,
+        "principal_id": PRINCIPAL,
+        "attempt_id": ATTEMPT,
+    }]
+
+
+@pytest.mark.parametrize("state", ["prepared", "triggering", "rejected", "uncertain"])
+def test_rejects_dispatch_without_confirmed_trigger(state):
+    authorize = build(FakeLedger(state=state))
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="no confirmed"):
+        authorize(identity, ATTEMPT)
+
+
+def test_rejects_project_mismatch_before_circleci_api_lookup():
+    authorize = build()
+    identity = SimpleNamespace(project_id=str(uuid4()), workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="project"):
+        authorize(identity, ATTEMPT)
+
+
+def test_rejects_pipeline_lineage_mismatch():
+    class WrongPipeline(FakeCircleCI):
+        def __call__(self, path, *, params=None):
+            if path == f"/pipeline/{PIPELINE}/workflow":
+                return {"items": [{"id": str(uuid4()), "pipeline_id": PIPELINE}], "next_page_token": None}
+            return super().__call__(path, params=params)
+    authorize = PostgresCircleCIAttemptAuthorizer(
+        ledger=FakeLedger(), get_json=WrongPipeline(), tenant_id=TENANT,
+        principal_id=PRINCIPAL, worker_id="trusted-worker",
+    )
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="lineage"):
+        authorize(identity, ATTEMPT)
+
+
+def test_rejects_malformed_attempt_before_database_lookup():
+    ledger = FakeLedger()
+    authorize = build(ledger)
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="canonical UUID"):
+        authorize(identity, "not-a-uuid")
+    assert ledger.calls == []
+
+
+def test_rejects_row_scope_mismatch():
+    authorize = build(FakeLedger(tenant_id=str(uuid4())))
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="scope"):
+        authorize(identity, ATTEMPT)
