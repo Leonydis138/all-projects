@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -128,3 +129,29 @@ def test_rejects_unexpected_probe_schema(valid_documents):
     probe["unreviewed_field"] = True
     with pytest.raises(ValueError, match="unexpected schema"):
         MODULE.validate_evidence(machine, evidence, probe)
+
+
+
+def test_cli_accepts_a_complete_artifact_packet(tmp_path, valid_documents):
+    filenames = (
+        "machine-job-execution.json",
+        "worker-vm-isolation-evidence.json",
+        "container-probe.json",
+    )
+    for filename, document in zip(filenames, valid_documents):
+        (tmp_path / filename).write_text(json.dumps(document), encoding="utf-8")
+
+    assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 0
+
+
+def test_cli_fails_closed_when_an_artifact_is_missing(tmp_path, valid_documents, capsys):
+    machine, evidence, _probe = valid_documents
+    (tmp_path / "machine-job-execution.json").write_text(
+        json.dumps(machine), encoding="utf-8"
+    )
+    (tmp_path / "worker-vm-isolation-evidence.json").write_text(
+        json.dumps(evidence), encoding="utf-8"
+    )
+
+    assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 1
+    assert "OMNIS worker VM evidence rejected" in capsys.readouterr().err
