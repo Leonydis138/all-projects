@@ -7,6 +7,7 @@ from omnis.circleci_attempt_authorizer import (
     CircleCIAttemptAuthorizationError,
     PostgresCircleCIAttemptAuthorizer,
 )
+from omnis.postgres_circleci_pipeline_dispatch import PostgresCircleCIPipelineDispatchLedger
 
 TENANT = str(uuid4())
 PRINCIPAL = str(uuid4())
@@ -137,3 +138,43 @@ def test_rejects_row_scope_mismatch():
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
     with pytest.raises(CircleCIAttemptAuthorizationError, match="scope"):
         authorize(identity, ATTEMPT)
+
+
+
+def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
+    statements = []
+    row = {"tenant_id": TENANT, "attempt_id": ATTEMPT, "worker_id": "trusted-worker"}
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, statement, params=None):
+            statements.append(statement)
+
+        def fetchone(self):
+            return dict(row)
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return Cursor()
+
+    ledger = PostgresCircleCIPipelineDispatchLedger(
+        "postgresql://unused",
+        connect_factory=Connection,
+    )
+    result = ledger.get(tenant_id=TENANT, principal_id=PRINCIPAL, attempt_id=ATTEMPT)
+
+    select = next(statement for statement in statements if "SELECT dispatch.dispatch_id" in statement)
+    assert "JOIN omnis.tenant_validation_dispatch AS parent" in select
+    assert "parent.worker_id" in select
+    assert result["worker_id"] == "trusted-worker"
