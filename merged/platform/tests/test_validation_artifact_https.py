@@ -95,7 +95,7 @@ def test_https_put_sends_attempt_bound_raw_bytes_and_validates_receipt(monkeypat
     assert request.data == content
     assert request.get_header("Authorization") == "Bearer short-lived-token"
     assert request.get_header("Content-type") == "application/octet-stream"
-    assert request.get_header("X-omnis-artifact-sha256") == payload["sha256"]
+    assert request.get_header("X-Omnis-Artifact-Sha256") == payload["sha256"]
     assert timeout == 9
     assert len(handlers) == 2
     assert isinstance(handlers[0], transport._NoRedirectHandler)
