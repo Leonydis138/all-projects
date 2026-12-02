@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -23,7 +24,14 @@ class FakeProvisioner:
     def create(self, *, attempt_id, ttl_seconds):
         vm_id = "vm-" + attempt_id
         self.created.append((vm_id, ttl_seconds))
-        return {"vm_id": vm_id, "provider": "fake-provider"}
+        created_at = datetime.now(timezone.utc)
+        expires_at = created_at + timedelta(seconds=ttl_seconds)
+        return {
+            "vm_id": vm_id,
+            "provider": "fake-provider",
+            "created_at": created_at.isoformat(),
+            "expires_at": expires_at.isoformat(),
+        }
 
     def wait_ready(self, *, vm_id, timeout_seconds):
         self.ready.append((vm_id, timeout_seconds))
@@ -239,3 +247,93 @@ def test_provider_existence_interrupt_records_unverified_teardown(interrupt):
     assert len(provisioner.exists_checks) == 1
     assert evidence[0]["teardown_verification_error"] == interrupt.__name__
     assert evidence[0]["teardown"] == "verification_failed"
+
+
+@pytest.mark.parametrize(
+    "timestamp_changes",
+    [
+        {"created_at": None},
+        {"expires_at": "not-a-timestamp"},
+        {"created_at": "2026-12-02T10:00:00"},
+        {"expires_at": "2026-12-02T10:15:00"},
+    ],
+)
+def test_provider_timestamps_are_required_and_timezone_aware(timestamp_changes):
+    class InvalidTimestampProvisioner(FakeProvisioner):
+        def create(self, *, attempt_id, ttl_seconds):
+            created = super().create(attempt_id=attempt_id, ttl_seconds=ttl_seconds)
+            created.update(timestamp_changes)
+            return created
+
+    provisioner = InvalidTimestampProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+    attempt = str(uuid4())
+
+    with pytest.raises(ValidationVMLifecycleError, match="provider-reported|invalid|timezone-naive"):
+        lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
+
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert provisioner.exists_checks == [f"vm-{attempt}"]
+    if "created_at" in timestamp_changes:
+        assert evidence[0]["created_at"] is None
+    else:
+        assert evidence[0]["created_at"] is not None
+    if "expires_at" in timestamp_changes:
+        assert evidence[0]["expires_at"] is None
+    assert evidence[0]["provisioning_started_at"]
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+def test_provider_expiry_must_match_requested_ttl():
+    class WrongTTLProvisioner(FakeProvisioner):
+        def create(self, *, attempt_id, ttl_seconds):
+            created = super().create(attempt_id=attempt_id, ttl_seconds=ttl_seconds)
+            created["expires_at"] = (
+                datetime.fromisoformat(created["created_at"]) + timedelta(seconds=ttl_seconds + 600)
+            ).isoformat()
+            return created
+
+    provisioner = WrongTTLProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+        ttl_seconds=600,
+    )
+    attempt = str(uuid4())
+
+    with pytest.raises(ValidationVMLifecycleError, match="does not match the requested TTL"):
+        lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
+
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert provisioner.exists_checks == [f"vm-{attempt}"]
+    assert evidence[0]["expires_at"] is not None
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+def test_attempt_vm_uses_provider_reported_lifecycle_timestamps():
+    provisioner = FakeProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+        ttl_seconds=600,
+    )
+    observed = {}
+
+    def execute(vm):
+        observed["created_at"] = vm.created_at
+        observed["expires_at"] = vm.expires_at
+        return "ok"
+
+    outcome = lifecycle.run(attempt_id=str(uuid4()), execute=execute)
+
+    assert outcome.state == "completed"
+    assert observed["created_at"] == evidence[0]["created_at"]
+    assert observed["expires_at"] == evidence[0]["expires_at"]
+    assert evidence[0]["schema"] == "omnis.validation-attempt-vm-lifecycle.v2"
+    assert evidence[0]["provisioning_started_at"]
