@@ -68,8 +68,8 @@ def test_machine_acceptance_requires_run_and_cost_confirmation() -> None:
     assert (
         "  confirm_omnis_worker_vm_costs:\\n"
         "    type: enum\\n"
-        "    enum: [\\"not-confirmed\\", \\"I_CONFIRMED_CIRCLECI_FREE_CREDITS\\"]\\n"
-        "    default: \\"not-confirmed\\""
+        "    enum: [not-confirmed, I_CONFIRMED_CIRCLECI_FREE_CREDITS]\\n"
+        "    default: not-confirmed"
     ) in config
     assert (
         "when:\\n      and:\\n"
@@ -86,8 +86,8 @@ def test_digitalocean_acceptance_requires_run_and_cost_confirmation() -> None:
     assert (
         "  confirm_omnis_digitalocean_worker_costs:\\n"
         "    type: enum\\n"
-        "    enum: [\\"not-confirmed\\", \\"I_APPROVE_DIGITALOCEAN_TEST_SPEND\\"]\\n"
-        "    default: \\"not-confirmed\\""
+        "    enum: [not-confirmed, I_APPROVE_DIGITALOCEAN_TEST_SPEND]\\n"
+        "    default: not-confirmed"
     ) in config
     assert (
         "when:\\n      and:\\n"
