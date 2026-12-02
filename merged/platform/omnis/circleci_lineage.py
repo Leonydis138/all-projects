@@ -38,6 +38,15 @@ def _object(value: Any, field: str) -> Mapping[str, Any]:
     return value
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate keys at every level of an untrusted JSON response."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_object_key")
+        result[key] = value
+    return result
+
 
 class CircleCIAPIv2Reader:
     """Small read-only CircleCI API v2 client with bounded HTTPS responses.
@@ -111,7 +120,7 @@ class CircleCIAPIv2Reader:
                 raise ValueError("response_too_large")
             if status != 200:
                 raise CircleCILineageError(f"CircleCI read API returned HTTP {status}")
-            value = json.loads(raw.decode("utf-8"))
+            value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
             return _object(value, "read API")
         except CircleCILineageError:
             raise
