@@ -53,9 +53,28 @@ def _ref(value: Any, field: str) -> tuple[str, str]:
         kind = "tag"
     else:
         raise ValueError(f"{field} must be a refs/heads or refs/tags ref")
-    if not branch or branch.startswith("/") or branch.endswith("/") or ".." in branch:
-        raise ValueError(f"{field} is invalid")
-    if any(ch in branch for ch in ("\\", " ", "~", "^", ":", "?", "*", "[", "]")):
+    # Match Git ref-format safety rules before this value reaches CircleCI.
+    # Validate each path component because refs are hierarchical.
+    components = branch.split("/")
+    forbidden = ("\\\\", " ", "~", "^", ":", "?", "*", "[", "]")
+    if (
+        not branch
+        or branch == "@"
+        or branch.startswith("/")
+        or branch.endswith(("/", "."))
+        or "//" in branch
+        or ".." in branch
+        or "@{" in branch
+        or any(ord(ch) < 32 or ord(ch) == 127 for ch in branch)
+        or any(ch in branch for ch in forbidden)
+        or any(
+            not component
+            or component.startswith(".")
+            or component.endswith(".")
+            or component.lower().endswith(".lock")
+            for component in components
+        )
+    ):
         raise ValueError(f"{field} is invalid")
     return kind, branch
 
