@@ -13,7 +13,9 @@ PROBE_SCRIPT = ROOT / "scripts" / "ci" / "omnis_worker_vm_acceptance.sh"
 def _machine_acceptance_job() -> str:
     config = CONFIG.read_text(encoding="utf-8")
     start = config.index("  omnis-worker-vm-acceptance:")
-    end = config.index("\n  omnis-improvement-inspection:", start)
+    end = config.find("\n  omnis-improvement-inspection:", start)
+    if end < 0:
+        end = len(config)
     return config[start:end]
 
 
