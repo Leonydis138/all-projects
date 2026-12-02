@@ -139,6 +139,22 @@ def test_transport_timeout_marks_uncertain_and_never_retries():
     assert "secret" not in str(caught.value)
 
 
+def test_http_200_without_pipeline_is_a_definitive_non_creation():
+    row = dispatch_row()
+    ledger, transport = FakeLedger(row), FakeTransport(status=200, payload={"message": "pipeline not created"})
+    trigger = build(row, transport, ledger)
+
+    with pytest.raises(CircleCIPipelineTriggerError) as caught:
+        trigger.trigger_prepared(
+            tenant_id=row["tenant_id"], principal_id=str(uuid4()), attempt_id=row["attempt_id"]
+        )
+
+    assert caught.value.outcome_uncertain is False
+    assert ledger.row["state"] == "rejected"
+    assert ledger.row["failure_code"] == "circleci_no_pipeline_created"
+    assert len(transport.calls) == 1
+
+
 def test_definitive_provider_rejection_is_recorded_without_retry():
     row = dispatch_row()
     ledger, transport = FakeLedger(row), FakeTransport(status=401, payload={"message": "sensitive"})
