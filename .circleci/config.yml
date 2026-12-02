@@ -5,14 +5,16 @@ parameters:
     type: boolean
     default: false
   confirm_omnis_worker_vm_costs:
-    type: boolean
-    default: false
+    type: enum
+    enum: ["not-confirmed", "I_CONFIRMED_CIRCLECI_FREE_CREDITS"]
+    default: "not-confirmed"
   run_omnis_digitalocean_worker_acceptance:
     type: boolean
     default: false
   confirm_omnis_digitalocean_worker_costs:
-    type: boolean
-    default: false
+    type: enum
+    enum: ["not-confirmed", "I_APPROVE_DIGITALOCEAN_TEST_SPEND"]
+    default: "not-confirmed"
   run_omnis_improvement_inspection:
     type: boolean
     default: false
@@ -527,16 +529,18 @@ workflows:
     # sets the run flag from consuming machine-executor credits.
     when:
       and:
+        - equal: [ api, << pipeline.trigger.type >> ]
         - << pipeline.parameters.run_omnis_worker_vm_acceptance >>
-        - << pipeline.parameters.confirm_omnis_worker_vm_costs >>
+        - equal: [ I_CONFIRMED_CIRCLECI_FREE_CREDITS, << pipeline.parameters.confirm_omnis_worker_vm_costs >> ]
     jobs:
       - omnis-worker-vm-acceptance
   omnis-digitalocean-worker-acceptance:
     # DigitalOcean provisions a billable droplet; require a second explicit opt-in.
     when:
       and:
+        - equal: [ api, << pipeline.trigger.type >> ]
         - << pipeline.parameters.run_omnis_digitalocean_worker_acceptance >>
-        - << pipeline.parameters.confirm_omnis_digitalocean_worker_costs >>
+        - equal: [ I_APPROVE_DIGITALOCEAN_TEST_SPEND, << pipeline.parameters.confirm_omnis_digitalocean_worker_costs >> ]
     jobs:
       - omnis-digitalocean-worker-acceptance:
           context: digitalocean-worker-acceptance
