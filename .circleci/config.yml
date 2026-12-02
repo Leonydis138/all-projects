@@ -102,8 +102,10 @@ jobs:
           name: Inspect OMNIS backlog and repository state (read-only)
           command: |
             set +e
-            timeout --signal=TERM --kill-after=10s 150s python scripts/ci/omnis_improvement_inspection.py
+            inspection_log=/tmp/omnis-improvement-inspection/inspection.log
+            timeout --signal=TERM --kill-after=10s 150s python scripts/ci/omnis_improvement_inspection.py >"$inspection_log" 2>&1
             inspection_status=$?
+            cat "$inspection_log"
             python - "$inspection_status" <<'PY'
             import json
             import sys
@@ -112,6 +114,8 @@ jobs:
             record = {
                 "exit_code": status,
                 "success": status == 0,
+                "output_log": "inspection.log",
+                "output_log_present": Path("/tmp/omnis-improvement-inspection/inspection.log").is_file(),
             }
             Path("/tmp/omnis-improvement-inspection/run-status.json").write_text(
                 json.dumps(record, indent=2, sort_keys=True) + "\n",
