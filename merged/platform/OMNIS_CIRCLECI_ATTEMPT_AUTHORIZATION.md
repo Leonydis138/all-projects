@@ -9,6 +9,7 @@ PostgresCircleCIAttemptAuthorizer is the credential-exchange authorization callb
 - The authorizer reads the exact tenant/attempt dispatch row through the forced-RLS ledger adapter.
 - Only state=triggered is eligible. prepared, triggering, rejected, and uncertain fail closed.
 - The OIDC project UUID must equal the persisted dispatch project UUID.
+- The configured trusted worker identity must equal the `worker_id` on the referenced tenant validation dispatch; the CircleCI ledger reader obtains that assignment through the existing parent-attempt foreign key.
 - The persisted pipeline UUID, not a token claim, is passed to the read-only CircleCI lineage verifier. The verifier proves workflow and job membership and checks the persisted project slug.
 - Only after all checks succeed does the callback return the configured trusted worker identity.
 
