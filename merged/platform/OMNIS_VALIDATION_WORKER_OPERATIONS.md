@@ -45,8 +45,9 @@ as the intended worker identity.
 For new CircleCI worker jobs, use `CIRCLE_OIDC_TOKEN_V3`. CircleCI's
 default token audience is the organization UUID; the V3 verifier uses that
 default unless an explicit custom `audience` is configured. It separately
-checks the signed project UUID claim. V2 retains the legacy project-UUID
-audience default. The V3 verifier must be configured with the exact expected
+checks the signed project UUID claim. V2 retains this verifier's legacy
+project-UUID audience contract; configure the matching custom audience for
+those tokens. The V3 verifier must be configured with the exact expected
 config source/ref and checkout source/ref. Never send an OIDC token or worker
 credential in pipeline parameters, logs, artifacts, or repository files.
 
