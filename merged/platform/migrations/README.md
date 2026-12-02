@@ -33,6 +33,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 29. `029_tenant_api_key_auth_lookup.sql` adds the scoped SECURITY DEFINER credential lookup required by the non-owner runtime role under forced RLS.
 30. `030_worker_runtime_least_privilege_grants.sql` applies column- and table-scoped dispatch/queue grants to separately provisioned scheduler, collector, and queue-consumer roles; it never grants worker-control access to `omnis_app`.
 31. `031_worker_nonce_and_evidence_grants.sql` grants the scheduler its tenant-scoped one-time nonce capabilities and the collector its append-only validation-evidence and audit-chain capabilities.
+32. `032_circleci_attempt_pipeline_dispatch.sql` adds a forced-RLS, one-reservation-per-attempt ledger mapping an existing OMNIS attempt to a CircleCI pipeline UUID; only the separately provisioned scheduler receives bounded transition privileges.
 
 Example:
 
@@ -68,13 +69,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 030_worker_runtime_least_privilege_grants.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 031_worker_nonce_and_evidence_grants.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 032_circleci_attempt_pipeline_dispatch.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all thirty-one migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all thirty-two migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -382,3 +384,24 @@ Do not grant `BYPASSRLS`, table ownership, or broad credential-table UPDATE
 to the API role. The migration owner and runtime role must remain separate.
 The credential lookup checks the token digest, selected tenant, token prefix,
 expiry, revocation, and active principal/membership/tenant state.
+
+
+### CircleCI per-attempt pipeline dispatch ledger
+
+Migration 032 adds a provider-specific mapping for an existing tenant validation
+attempt. It is separate from the generic dispatch ledger and queue: one tenant/
+attempt pair can reserve only one CircleCI pipeline dispatch. Immutable project,
+pipeline-definition, checkout/config source and ref, snapshot/patch digests, and
+request fingerprint are stored with the reservation. The pipeline UUID is stored
+only after a structurally valid provider acknowledgement or an authenticated
+reconciliation of an uncertain outcome.
+
+The state machine is `prepared -> triggering -> triggered`, with definitive
+rejection recorded as `rejected` and ambiguous outcomes recorded as
+`uncertain`. An uncertain reservation cannot be triggered again; reconciliation
+must prove a unique matching pipeline before it can be marked triggered. The
+migration does not call CircleCI, provision infrastructure, create roles, or
+install credentials. The separately provisioned scheduler receives only
+SELECT/INSERT and column-scoped UPDATE privileges. The table uses forced RLS
+and active tenant/principal membership policies. Do not grant access to
+`omnis_app`, the collector, queue consumer, or worker.
