@@ -57,20 +57,20 @@ def test_accepts_matching_machine_vm_and_container_evidence(valid_documents):
 
 
 @pytest.mark.parametrize(
-    ("section", "machine_key", "evidence_key"),
+    ("section", "evidence_key"),
     [
-        ("circleci", "circleci_build_url", "build_url"),
-        ("circleci", "circleci_workflow_id", "workflow_id"),
-        ("circleci", "circleci_job", "job"),
-        ("circleci", "circleci_build_num", "build_num"),
-        ("circleci", "circleci_sha", "git_sha"),
-        ("outer_vm", "hostname", "hostname"),
-        ("outer_vm", "boot_id", "boot_id"),
-        ("outer_vm", "kernel", "kernel"),
+        ("circleci", "build_url"),
+        ("circleci", "workflow_id"),
+        ("circleci", "job"),
+        ("circleci", "build_num"),
+        ("circleci", "git_sha"),
+        ("outer_vm", "hostname"),
+        ("outer_vm", "boot_id"),
+        ("outer_vm", "kernel"),
     ],
 )
 def test_rejects_evidence_from_another_build_or_machine(
-    valid_documents, section, machine_key, evidence_key
+    valid_documents, section, evidence_key
 ):
     machine, evidence, probe = valid_documents
     evidence[section][evidence_key] = "different-run"
