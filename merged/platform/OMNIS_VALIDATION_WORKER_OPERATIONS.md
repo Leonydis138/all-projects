@@ -28,7 +28,13 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   storage; verifies snapshot and patch digests before use.
 - `DisposableAttemptVMLifecycle`: provider-neutral create/readiness/execute/
   destroy/verify lifecycle guard with evidence callback and provider TTL
-  contract. A concrete cloud/provider adapter is still required.
+  contract. The provider adapter must return timezone-aware `created_at` and
+  `expires_at` values from its resource API; the lifecycle validates that the
+  reported TTL is within 60 seconds of the requested value. Evidence schema
+  v2 separates local `provisioning_started_at` from provider-reported creation
+  and expiry timestamps, and never synthesizes a VM creation time from the
+  start of the provisioning call. A concrete cloud/provider adapter is still
+  required, and the provider TTL policy still needs independent evidence/review.
 - Consumer health counters expose last poll, last successful result, failure
   streak, processed/acknowledged/uncertain counts, and readiness state.
 - `VerifiedArtifactTransfer` defines an allowlisted, attempt-bound transfer
