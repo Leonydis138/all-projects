@@ -339,3 +339,28 @@ def test_attempt_vm_uses_provider_reported_lifecycle_timestamps():
     assert observed["expires_at"] == evidence[0]["expires_at"]
     assert evidence[0]["schema"] == "omnis.validation-attempt-vm-lifecycle.v2"
     assert evidence[0]["provisioning_started_at"]
+
+
+def test_provider_expiry_must_be_after_creation():
+    class ExpiredAtCreationProvisioner(FakeProvisioner):
+        def create(self, *, attempt_id, ttl_seconds):
+            created = super().create(attempt_id=attempt_id, ttl_seconds=ttl_seconds)
+            created["expires_at"] = created["created_at"]
+            return created
+
+    provisioner = ExpiredAtCreationProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+        ttl_seconds=60,
+    )
+    attempt = str(uuid4())
+
+    outcome = lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
+
+    assert outcome.state == "execution_failed"
+    assert outcome.evidence["execution_error"] == "ValidationVMLifecycleError"
+    assert provisioner.destroyed == [f"vm-{attempt}"]
+    assert provisioner.exists_checks == [f"vm-{attempt}"]
+    assert evidence[0]["created_at"] == evidence[0]["expires_at"]
