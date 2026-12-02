@@ -82,8 +82,19 @@ class VerifiedArtifactTransfer:
         digest = hashlib.sha256(content).hexdigest()
         if not isinstance(expected_sha256, str) or not _SHA256.fullmatch(expected_sha256) or digest != expected_sha256:
             raise ArtifactTransferError("upload content digest does not match the signed manifest")
-        receipt = self.backend.put(attempt_id=attempt, artifact_name=name, content=content,
-                                   sha256=digest, bearer_token=token)
+        try:
+            receipt = self.backend.put(
+                attempt_id=attempt,
+                artifact_name=name,
+                content=content,
+                sha256=digest,
+                bearer_token=token,
+            )
+        except ArtifactTransferError:
+            raise
+        except Exception:
+            # Keep provider exception text and credentials out of callers/logs.
+            raise ArtifactTransferError("artifact backend upload failed") from None
         self._validate_receipt(receipt, attempt, name, digest, len(content))
         return receipt
 
