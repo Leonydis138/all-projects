@@ -129,6 +129,19 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
         if expected != actual:
             raise ValueError(f"machine and worker VM evidence disagree on {left_key}")
 
+    container_name = _required_text(container, "name", "container")
+    expected_name = rf"omnis-acceptance-{re.escape(machine['circleci_build_num'])}-[1-9][0-9]*"
+    if re.fullmatch(expected_name, container_name) is None:
+        raise ValueError("container.name must be bound to the CircleCI build number")
+
+    container_id = _required_text(container, "id", "container")
+    if re.fullmatch(r"[0-9a-f]{64}", container_id) is None:
+        raise ValueError("container.id must be a 64-character lowercase Docker ID")
+
+    image_digest_ref = _required_text(container, "image_digest_ref", "container")
+    if re.fullmatch(r"python@sha256:[0-9a-f]{64}", image_digest_ref) is None:
+        raise ValueError("container.image_digest_ref must be a digest-pinned Python image")
+
     if container.get("teardown") != "verified_removed":
         raise ValueError("container teardown is not independently verified")
     exit_code = evidence.get("exit_code")
