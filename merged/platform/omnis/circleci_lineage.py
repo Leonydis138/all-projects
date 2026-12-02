@@ -7,9 +7,13 @@ API v2 and return decoded JSON objects.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 from uuid import UUID
+
+_API_ROOT = "https://circleci.com/api/v2"
+_MAX_RESPONSE_BYTES = 64 * 1024
 
 
 class CircleCILineageError(ValueError):
@@ -33,6 +37,86 @@ def _object(value: Any, field: str) -> Mapping[str, Any]:
         raise CircleCILineageError(f"CircleCI {field} response is not an object")
     return value
 
+
+
+class CircleCIAPIv2Reader:
+    """Small read-only CircleCI API v2 client with bounded HTTPS responses.
+
+    The personal API token is held in memory and sent only as a Bearer header.
+    This client performs GET requests only, never follows redirects, and never
+    retries. A 429 or any non-200 response fails closed for operator review.
+    """
+
+    def __init__(self, *, api_token: str, transport: Callable[..., tuple[int, bytes]] | None = None,
+                 timeout_seconds: float = 10.0) -> None:
+        if not isinstance(api_token, str) or not 1 <= len(api_token) <= 4096 or api_token.strip() != api_token:
+            raise ValueError("CircleCI API token is missing or malformed")
+        if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+                or not 1 <= timeout_seconds <= 30):
+            raise ValueError("timeout_seconds must be between 1 and 30")
+        self.api_token = api_token
+        self.transport = transport or self._https_transport
+        self.timeout_seconds = float(timeout_seconds)
+
+    def _https_transport(self, *, url: str, headers: Mapping[str, str],
+                         params: Mapping[str, str] | None, timeout: float) -> tuple[int, bytes]:
+        try:
+            import httpx
+            with httpx.Client(timeout=timeout, follow_redirects=False, verify=True) as client:
+                with client.stream("GET", url, headers=dict(headers), params=params) as response:
+                    chunks = []
+                    size = 0
+                    for chunk in response.iter_bytes():
+                        size += len(chunk)
+                        if size > _MAX_RESPONSE_BYTES:
+                            raise ValueError("response_too_large")
+                        chunks.append(chunk)
+                    return response.status_code, b"".join(chunks)
+        except Exception:
+            raise RuntimeError("circleci_read_transport_failure") from None
+
+    @staticmethod
+    def _validate_path(path: str) -> str:
+        if not isinstance(path, str) or len(path) > 160 or not path.startswith("/") or "?" in path or "#" in path:
+            raise CircleCILineageError("CircleCI read API path is invalid")
+        parts = path.strip("/").split("/")
+        if len(parts) not in {2, 3}:
+            raise CircleCILineageError("CircleCI read API path is not an allowed resource endpoint")
+        if parts[0] == "pipeline" and len(parts) in {2, 3}:
+            if len(parts) == 3 and parts[2] != "workflow":
+                raise CircleCILineageError("CircleCI read API path is not an allowed pipeline endpoint")
+        elif parts[0] == "workflow" and len(parts) in {2, 3}:
+            if len(parts) == 3 and parts[2] != "job":
+                raise CircleCILineageError("CircleCI read API path is not an allowed workflow endpoint")
+        else:
+            raise CircleCILineageError("CircleCI read API path is not an allowed resource endpoint")
+        _canonical_uuid(parts[1], "CircleCI API resource ID")
+        return path
+
+    def __call__(self, path: str, *, params: Mapping[str, str] | None = None) -> Mapping[str, Any]:
+        safe_path = self._validate_path(path)
+        if params is not None and (not isinstance(params, Mapping) or set(params) != {"page-token"}
+                                   or not isinstance(params.get("page-token"), str)
+                                   or not 1 <= len(params["page-token"]) <= 1024):
+            raise CircleCILineageError("CircleCI read API query parameters are invalid")
+        try:
+            status, raw = self.transport(
+                url=_API_ROOT + safe_path,
+                headers={"Authorization": "Bearer " + self.api_token, "Accept": "application/json"},
+                params=params, timeout=self.timeout_seconds,
+            )
+            if isinstance(status, bool) or not isinstance(status, int) or not isinstance(raw, bytes):
+                raise ValueError("malformed_transport_response")
+            if len(raw) > _MAX_RESPONSE_BYTES:
+                raise ValueError("response_too_large")
+            if status != 200:
+                raise CircleCILineageError(f"CircleCI read API returned HTTP {status}")
+            value = json.loads(raw.decode("utf-8"))
+            return _object(value, "read API")
+        except CircleCILineageError:
+            raise
+        except Exception:
+            raise CircleCILineageError("CircleCI read API request failed or returned malformed JSON") from None
 
 @dataclass(frozen=True, slots=True)
 class CircleCIPipelineLineage:
