@@ -148,6 +148,7 @@ def test_machine_acceptance_requires_successful_independent_teardown_check(
         )
         assert present == ps_output
 
+
 @pytest.mark.parametrize(
     ("failure_env", "expected_message"),
     [
