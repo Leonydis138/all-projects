@@ -517,3 +517,23 @@ and the required production acceptance packet.
 The CircleCI machine acceptance probe does not treat a failed `docker inspect` as proof that a container is absent. After requesting removal, it performs an independent `docker ps -a --no-trunc` query filtered by the exact container ID. Only a successful query with no matching container is recorded as `verified_removed`. A still-present container is recorded as `failed`; a query error is recorded as `verification_unavailable` and fails acceptance. The query's stdout and stderr are retained in the job artifact directory.
 
 This verifies the Docker sandbox only. It does not establish a concrete cloud VM provider lifecycle, remote worker execution, or production worker acceptance; those remain separate gates under issue #263.
+
+
+## CircleCI machine evidence provenance
+
+Before the machine acceptance artifact packet is stored, the CircleCI job runs
+`scripts/ci/validate_omnis_worker_vm_evidence.py`. It requires the machine
+executor record and container evidence to identify the same CircleCI build URL,
+workflow ID, job name, build number, and commit SHA. It also binds the container
+record to the same outer VM hostname, boot ID, and kernel. The expected job name
+is fixed to `omnis-worker-vm-acceptance`.
+
+The validator fails closed unless the machine-executor marker is exactly
+`true`, the container teardown is `verified_removed`, the evidence exit code
+is the integer `0` (not a boolean or string), and the probe contains exactly the
+four required isolation assertions with every value exactly `true`.
+
+This is an artifact-provenance consistency check for the CircleCI machine/Docker
+smoke test. It does not establish a disposable cloud VM per validation attempt,
+a deployed remote worker, authenticated cross-host transfer, or production
+worker acceptance; those remain separate gates under issue #263.
