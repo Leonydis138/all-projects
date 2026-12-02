@@ -33,6 +33,45 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   configured, so the deployed consumer still reads from the private shared
   artifact volume.
 
+### CircleCI OIDC V3 and per-attempt execution direction
+
+`CircleCIOIDCVerifier` supports the legacy V2 claim set and an explicit V3
+mode. V3 mode requires an exact checkout source, checkout ref, config source,
+and config ref, in addition to the signed issuer, audience, project, workflow,
+and job identity checks. This prevents a valid job token from a different
+repository or a different pipeline-config repository/ref from being accepted
+as the intended worker identity.
+
+For new CircleCI worker jobs, use `CIRCLE_OIDC_TOKEN_V3`. CircleCI's
+default token audience is the organization UUID; the V3 verifier uses that
+default unless an explicit custom `audience` is configured. It separately
+checks the signed project UUID claim. V2 retains this verifier's legacy
+project-UUID audience contract; configure the matching custom audience for
+those tokens. The V3 verifier must be configured with the exact expected
+config source/ref and checkout source/ref. Never send an OIDC token or worker
+credential in pipeline parameters, logs, artifacts, or repository files.
+
+A future per-attempt execution design can trigger one CircleCI pipeline/job per
+authorized attempt and use the machine executor for that job. CircleCI
+documents each job as a separate execution environment and the machine
+executor as a dedicated ephemeral VM. Pass only non-secret identifiers such
+as the canonical attempt UUID and immutable artifact digests as pipeline
+parameters; CircleCI documents that pipeline parameters are not secret. The
+job should exchange its OIDC V3 token for a short-lived, attempt-bound
+credential through the existing `CircleCIAttemptCredentialExchange`, with
+authorization checked against the active queue dispatch.
+
+This is an architecture direction, not a deployed integration: no scheduler
+pipeline-trigger client, credential-exchange HTTP endpoint, one-attempt
+machine workflow, or end-to-end result callback is wired yet. Do not mark
+per-attempt VM lifecycle or worker E2E accepted until those pieces are
+implemented and exercised with real attempt evidence.
+
+References:
+- CircleCI OIDC tokens: https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/
+- CircleCI pipeline parameters: https://circleci.com/docs/guides/orchestrate/pipeline-variables/
+- CircleCI execution environments: https://circleci.com/docs/guides/execute/executor-intro/
+
 ### Artifact transfer contract validation
 
 Run the focused contract suite with:
