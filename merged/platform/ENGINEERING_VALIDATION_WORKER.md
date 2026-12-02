@@ -517,3 +517,79 @@ and the required production acceptance packet.
 The CircleCI machine acceptance probe does not treat a failed `docker inspect` as proof that a container is absent. After requesting removal, it performs an independent `docker ps -a --no-trunc` query filtered by the exact container ID. Only a successful query with no matching container is recorded as `verified_removed`. A still-present container is recorded as `failed`; a query error is recorded as `verification_unavailable` and fails acceptance. The query's stdout and stderr are retained in the job artifact directory.
 
 This verifies the Docker sandbox only. It does not establish a concrete cloud VM provider lifecycle, remote worker execution, or production worker acceptance; those remain separate gates under issue #263.
+
+The fake-Docker regression fixture models container presence: `create` marks the exact container ID present, successful `rm -f` removes it, and failed or omitted removal leaves it visible to `ps`. The fake emits an empty result only for the exact `-a --no-trunc --filter id=<container-id> --format {{.ID}}` query. The test also asserts that both the removal request and exact-ID verification command were issued, preventing a permissive stub from producing a false pass.
+
+
+## CircleCI machine evidence provenance
+
+Before the machine acceptance artifact packet is stored, the CircleCI job runs
+`scripts/ci/validate_omnis_worker_vm_evidence.py`. It requires the machine
+executor record and container evidence to identify the same CircleCI build URL,
+workflow ID, job name, build number, and commit SHA. It also binds the container
+record to the same outer VM hostname, boot ID, and kernel. The expected job name
+is fixed to `omnis-worker-vm-acceptance`.
+
+The validator fails closed unless the machine-executor marker is exactly
+`true`, the container teardown is `verified_removed`, the evidence exit code
+is the integer `0` (not a boolean or string), and the probe contains exactly the
+four required isolation assertions with every value exactly `true`.
+
+Before comparing the records, it also validates CircleCI identity syntax: the
+workflow, organization, and project identifiers must be canonical UUIDs; the
+build number must be a positive decimal string; the commit must be a 40-character
+hexadecimal SHA; and the build URL must be an HTTPS
+`app.circleci.com/jobs/circleci/{organization}/{project}/{build-number}` URL
+whose build number matches the recorded value. These checks reject malformed
+or internally inconsistent identifiers, but they do not cryptographically
+authenticate an artifact or replace the separate worker-signature protocol.
+
+The container record must also identify the exact acceptance container: its
+name must include the recorded CircleCI build number, its Docker ID must be a
+64-character lowercase hexadecimal value, and its image reference must be the
+digest-pinned `python@sha256:<digest>` form. Missing container identity or a
+mutable image tag is rejected before the packet can be accepted.
+
+This is an artifact-provenance consistency check for the CircleCI machine/Docker
+smoke test. It does not establish a disposable cloud VM per validation attempt,
+a deployed remote worker, authenticated cross-host transfer, or production
+worker acceptance; those remain separate gates under issue #263.
+
+## Machine acceptance preflight failure evidence
+
+The Docker machine-acceptance script installs its `EXIT` cleanup/evidence trap
+before checking the Docker CLI, daemon, or pulling the pinned probe image.
+Failures in those preflight stages therefore produce
+`worker-vm-isolation-evidence.json` with a non-zero exit code and
+`container_not_created` teardown state. This is diagnostic evidence only;
+it must never be interpreted as a successful isolation run.
+
+The artifact directory must be creatable and Python 3 must be available before
+the trap can write the JSON record. CircleCI cancellation or hard job timeout
+can still prevent ordinary post-step artifact storage, so those cases require
+separate always-run cleanup/retention handling.
+
+Focused regression command:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_acceptance_script.py
+```
+
+
+
+## Independent Docker inspect artifact validation
+
+The machine acceptance packet includes `container-inspect.json`, captured from
+the exact container ID returned by `docker create`. The evidence validator
+requires exactly one inspect record and binds its Docker ID, container name,
+and configured image to the worker evidence. It independently checks the
+recorded HostConfig for `--network none`, a read-only root filesystem,
+capability drop with no added capabilities, `no-new-privileges`, non-privileged
+mode, bounded PID/memory/swap/CPU limits, and the restricted `/tmp` tmpfs
+options. Missing, ambiguous, mismatched, or weakened inspect records fail closed.
+
+This validates the preserved Docker configuration record in addition to the
+in-container probe assertions. It is still not a cryptographic signature over
+the artifact packet and does not prove a disposable cloud VM or deployed worker
+lifecycle. The focused validator suite is
+`PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_evidence.py`.

@@ -20,54 +20,7 @@ fail() {
   exit 1
 }
 
-command -v docker >/dev/null 2>&1 || fail "Docker CLI is unavailable on the CircleCI machine image"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required for evidence validation"
-docker info >/dev/null 2>&1 || fail "Docker daemon is unavailable"
-
-# Resolve a mutable upstream tag once, then execute only the immutable digest reference.
-docker pull python:3.12-slim
-IMAGE_REF="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
-[[ "$IMAGE_REF" =~ ^python@sha256:[0-9a-f]{64}$ ]] || fail "could not resolve python image to a sha256 digest"
-
-PROBE=$(cat <<'PY'
-import json
-import socket
-
-with open("/proc/self/status", encoding="utf-8") as status_file:
-    status = {}
-    for line in status_file:
-        if ":" in line:
-            key, value = line.split(":", 1)
-            status[key] = value.strip()
-
-if status.get("CapEff", "").lower() not in {"0000000000000000", "0"}:
-    raise SystemExit("effective Linux capabilities are not empty")
-if status.get("NoNewPrivs") != "1":
-    raise SystemExit("no_new_privileges is not active")
-
-try:
-    with open("/omnis-readonly-probe", "w", encoding="utf-8") as handle:
-        handle.write("must-not-write")
-except OSError:
-    pass
-else:
-    raise SystemExit("container root filesystem is writable")
-
-try:
-    socket.create_connection(("1.1.1.1", 443), timeout=2).close()
-except OSError:
-    pass
-else:
-    raise SystemExit("container unexpectedly reached an external network address")
-
-print(json.dumps({
-    "capabilities_dropped": True,
-    "no_new_privileges": True,
-    "root_filesystem_read_only": True,
-    "external_network_unreachable": True
-}, sort_keys=True))
-PY
-)
 
 cleanup() {
   EXIT_CODE=$?
@@ -132,6 +85,56 @@ PY
   exit "$EXIT_CODE"
 }
 trap cleanup EXIT
+
+command -v docker >/dev/null 2>&1 || fail "Docker CLI is unavailable on the CircleCI machine image"
+docker info >/dev/null 2>&1 || fail "Docker daemon is unavailable"
+
+command -v python3 >/dev/null 2>&1 || fail "python3 is required for evidence validation"
+
+# Resolve a mutable upstream tag once, then execute only the immutable digest reference.
+docker pull python:3.12-slim
+IMAGE_REF="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
+[[ "$IMAGE_REF" =~ ^python@sha256:[0-9a-f]{64}$ ]] || fail "could not resolve python image to a sha256 digest"
+
+PROBE=$(cat <<'PY'
+import json
+import socket
+
+with open("/proc/self/status", encoding="utf-8") as status_file:
+    status = {}
+    for line in status_file:
+        if ":" in line:
+            key, value = line.split(":", 1)
+            status[key] = value.strip()
+
+if status.get("CapEff", "").lower() not in {"0000000000000000", "0"}:
+    raise SystemExit("effective Linux capabilities are not empty")
+if status.get("NoNewPrivs") != "1":
+    raise SystemExit("no_new_privileges is not active")
+
+try:
+    with open("/omnis-readonly-probe", "w", encoding="utf-8") as handle:
+        handle.write("must-not-write")
+except OSError:
+    pass
+else:
+    raise SystemExit("container root filesystem is writable")
+
+try:
+    socket.create_connection(("1.1.1.1", 443), timeout=2).close()
+except OSError:
+    pass
+else:
+    raise SystemExit("container unexpectedly reached an external network address")
+
+print(json.dumps({
+    "capabilities_dropped": True,
+    "no_new_privileges": True,
+    "root_filesystem_read_only": True,
+    "external_network_unreachable": True
+}, sort_keys=True))
+PY
+)
 
 CONTAINER_ID="$(docker create \
   --name "$CONTAINER_NAME" \

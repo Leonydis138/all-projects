@@ -58,43 +58,10 @@ jobs:
           name: Run isolated-container acceptance probe
           command: bash scripts/ci/omnis_worker_vm_acceptance.sh
       - run:
-          name: Verify complete machine and container evidence
+          name: Validate machine and container evidence provenance
           command: |
             set -euo pipefail
-            python3 - <<'PY'
-            import json
-            from pathlib import Path
-            root = Path("/tmp/omnis-worker-acceptance")
-            required = (
-                "machine-job-execution.json",
-                "container-inspect.json",
-                "container-probe.json",
-                "worker-vm-isolation-evidence.json",
-            )
-            missing = [name for name in required if not (root / name).is_file()]
-            if missing:
-                raise SystemExit("acceptance evidence is incomplete: " + ", ".join(missing))
-            machine = json.loads((root / required[0]).read_text())
-            probe = json.loads((root / required[2]).read_text())
-            evidence = json.loads((root / required[3]).read_text())
-            if machine.get("machine_executor") is not True:
-                raise SystemExit("machine executor evidence is missing")
-            if evidence.get("circleci", {}).get("workflow_id") != machine.get("circleci_workflow_id"):
-                raise SystemExit("machine and container evidence workflow IDs differ")
-            if evidence.get("circleci", {}).get("git_sha") != machine.get("circleci_sha"):
-                raise SystemExit("machine and container evidence commit SHAs differ")
-            if evidence.get("container", {}).get("teardown") != "verified_removed":
-                raise SystemExit("container teardown was not verified")
-            if evidence.get("exit_code") != 0:
-                raise SystemExit("container acceptance evidence reports a failure")
-            expected = {
-                "capabilities_dropped", "no_new_privileges",
-                "root_filesystem_read_only", "external_network_unreachable",
-            }
-            if set(probe) != expected or any(probe[key] is not True for key in expected):
-                raise SystemExit("container runtime assertions are incomplete")
-            print("Verified machine execution, runtime isolation, and teardown evidence.")
-            PY
+            python3 scripts/ci/validate_omnis_worker_vm_evidence.py
       - store_artifacts:
           path: /tmp/omnis-worker-acceptance
           destination: omnis-worker-vm-acceptance
