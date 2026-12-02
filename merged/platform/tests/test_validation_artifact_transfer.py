@@ -149,6 +149,7 @@ def test_transfer_rejects_malformed_backend_receipt_field_types(
                 expected_sha256=digest,
             )
 
+
 class WrongReceiptTypeBackend:
     """Simulates an untrusted backend returning a mapping instead of a receipt."""
 
