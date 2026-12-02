@@ -174,7 +174,7 @@ class ValidationQueueConsumer:
 
     @staticmethod
     def _validate_result_receipt(
-        receipt: Any, message: Mapping[str, str]
+        receipt: Any, message: Mapping[str, str], *, expected_status: str
     ) -> Mapping[str, Any]:
         """Require the collector's durable, attempt-bound acknowledgement receipt."""
         from uuid import UUID
@@ -197,6 +197,8 @@ class ValidationQueueConsumer:
             raise ValidationConsumerError("collector receipt validation_id is invalid") from exc
         if receipt.get("status") not in {"passed", "failed", "blocked"}:
             raise ValidationConsumerError("collector receipt is not terminal")
+        if expected_status not in {"passed", "failed", "blocked"} or receipt.get("status") != expected_status:
+            raise ValidationConsumerError("collector receipt status does not match the signed worker result")
         if not isinstance(receipt.get("idempotent_replay"), bool):
             raise ValidationConsumerError("collector receipt replay marker is invalid")
         return receipt
@@ -277,6 +279,13 @@ class ValidationQueueConsumer:
             if cancel_event is not None:
                 execute_arguments["cancel_event"] = cancel_event
             signed_result = self.signed_worker.execute(**execute_arguments)
+            result_payload = signed_result.get("payload") if isinstance(signed_result, Mapping) else None
+            if (
+                not isinstance(result_payload, Mapping)
+                or result_payload.get("attempt_id") != attempt_id
+                or result_payload.get("status") not in {"passed", "failed", "blocked"}
+            ):
+                raise ValidationConsumerError("signed worker result identity or terminal status is invalid")
             if lease_lost.is_set():
                 return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed before result submission")
 
@@ -296,7 +305,9 @@ class ValidationQueueConsumer:
                 # dispatch state and the collector accepts an identical retry.
                 return ConsumerOutcome(attempt_id, "result_uncertain", "result submission outcome is unknown")
             try:
-                self._validate_result_receipt(accepted, message)
+                self._validate_result_receipt(
+                    accepted, message, expected_status=result_payload["status"]
+                )
             except ValidationConsumerError:
                 return ConsumerOutcome(
                     attempt_id, "result_rejected",

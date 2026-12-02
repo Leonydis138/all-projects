@@ -108,7 +108,10 @@ BYPASSRLS. Migrations intentionally do not create deployment roles or passwords.
 
 The consumer authenticates directly as `omnis_validation_consumer`. It can
 read its tenant's dispatch metadata and queue messages and update only lease
-columns. It cannot publish, change dispatch state, or mutate message identity.
+columns. Before acknowledging a delivery, it requires the collector's durable
+receipt to match the tenant, job, attempt, and terminal status in the signed
+worker result. A status mismatch is rejected and the queue lease is retained
+for reconciliation; a receipt is not accepted merely because it is terminal. It cannot publish, change dispatch state, or mutate message identity.
 
 ```sql
 GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer;
