@@ -39,15 +39,15 @@ def api_get(path: str):
 
 
 _BIDI_CONTROLS = frozenset(
-    "\\u061c\\u200e\\u200f\\u202a\\u202b\\u202c\\u202d\\u202e"
-    "\\u2066\\u2067\\u2068\\u2069"
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
+    "\u2066\u2067\u2068\u2069"
 )
-_MARKDOWN_SPECIAL = re.compile(r"([\\\\\\x60*_{}\\[\\]()#+.!|>~-])")
+_MARKDOWN_SPECIAL = re.compile(r"([\\\x60*_{}\[\]()#+.!|>~-])")
 
 
 def safe_title(value: object) -> str:
     """Normalize untrusted titles before including them in inspection evidence."""
-    normalized = re.sub(r"[\\r\\n\\t]+", " ", str(value or ""))
+    normalized = re.sub(r"[\r\n\t]+", " ", str(value or ""))
     cleaned = []
     for character in normalized:
         if unicodedata.category(character) == "Cc":
@@ -57,12 +57,12 @@ def safe_title(value: object) -> str:
         if character in _BIDI_CONTROLS:
             continue
         cleaned.append(character)
-    return re.sub(r"\\s+", " ", "".join(cleaned)).strip()[:160]
+    return re.sub(r"\s+", " ", "".join(cleaned)).strip()[:160]
 
 
 def markdown_title(value: object) -> str:
     """Escape a sanitized title for the Markdown summary."""
-    return _MARKDOWN_SPECIAL.sub(r"\\\\\\1", safe_title(value))
+    return _MARKDOWN_SPECIAL.sub(r"\\\1", safe_title(value))
 
 
 def main() -> int:
