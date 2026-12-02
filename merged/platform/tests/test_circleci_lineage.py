@@ -214,3 +214,20 @@ def test_read_api_client_fails_closed_on_rate_limit_and_malformed_json():
     malformed = CircleCIAPIv2Reader(api_token="test-api-token", transport=BadJsonTransport())
     with pytest.raises(CircleCILineageError, match="malformed JSON"):
         malformed(f"/pipeline/{PIPELINE}")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"id":"first","id":"second"}',
+        b'{"items":[{"id":"first","id":"second"}]}',
+    ],
+)
+def test_read_api_client_rejects_duplicate_json_object_keys_at_every_level(raw):
+    class RawJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, raw
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=RawJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        reader(f"/pipeline/{PIPELINE}")
