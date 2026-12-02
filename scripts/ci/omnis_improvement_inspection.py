@@ -11,6 +11,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -37,9 +38,31 @@ def api_get(path: str):
         return json.load(response)
 
 
+_BIDI_CONTROLS = frozenset(
+    "\\u061c\\u200e\\u200f\\u202a\\u202b\\u202c\\u202d\\u202e"
+    "\\u2066\\u2067\\u2068\\u2069"
+)
+_MARKDOWN_SPECIAL = re.compile(r"([\\\\\\x60*_{}\\[\\]()#+.!|>~-])")
+
+
 def safe_title(value: object) -> str:
-    text = re.sub(r"[\r\n\t]+", " ", str(value or ""))[:160]
-    return re.sub(r"([\\\x60*_{}\[\]()#+.!|>~-])", r"\\\1", text)
+    """Normalize untrusted titles before including them in inspection evidence."""
+    normalized = re.sub(r"[\\r\\n\\t]+", " ", str(value or ""))
+    cleaned = []
+    for character in normalized:
+        if unicodedata.category(character) == "Cc":
+            if character.isspace():
+                cleaned.append(" ")
+            continue
+        if character in _BIDI_CONTROLS:
+            continue
+        cleaned.append(character)
+    return re.sub(r"\\s+", " ", "".join(cleaned)).strip()[:160]
+
+
+def markdown_title(value: object) -> str:
+    """Escape a sanitized title for the Markdown summary."""
+    return _MARKDOWN_SPECIAL.sub(r"\\\\\\1", safe_title(value))
 
 
 def main() -> int:
@@ -62,12 +85,12 @@ def main() -> int:
             "inspected_at": datetime.now(timezone.utc).isoformat(),
             "default_branch_head": commits[0]["sha"] if commits else None,
             "open_pull_requests": [
-                {"number": p["number"], "title": p["title"], "url": p["html_url"],
+                {"number": p["number"], "title": safe_title(p["title"]), "url": p["html_url"],
                  "draft": p.get("draft", False), "head_sha": p["head"]["sha"]}
                 for p in pulls[:100]
             ],
             "improvement_backlog": [
-                {"number": i["number"], "title": i["title"], "url": i["html_url"]}
+                {"number": i["number"], "title": safe_title(i["title"]), "url": i["html_url"]}
                 for i in backlog[:10]
             ],
             "counts": {"open_pull_requests": len(pulls), "improvement_backlog": len(backlog)},
@@ -102,12 +125,12 @@ def main() -> int:
             lines.append("- No open issue with the `omnis-improvement` label.")
         else:
             for item in backlog[:10]:
-                lines.append(f"- #{item['number']} — {safe_title(item['title'])} ({item['html_url']})")
+                lines.append(f"- #{item['number']} — {markdown_title(item['title'])} ({item['html_url']})")
         lines.extend(["", "## Existing open pull requests"])
         for item in pulls[:15]:
             draft = "[draft] " if item.get("draft") else ""
             lines.append(
-                f"- #{item['number']} {draft}{safe_title(item['title'])} — {item['head']['sha']}"
+                f"- #{item['number']} {draft}{markdown_title(item['title'])} — {item['head']['sha']}"
             )
         lines.extend([
             "",
