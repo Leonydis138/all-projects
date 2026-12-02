@@ -154,9 +154,15 @@ supplied the pipeline configuration. Production callers should pin all four.
         try:
             modulus = int.from_bytes(_b64url(jwk["n"]), "big")
             exponent = int.from_bytes(_b64url(jwk["e"]), "big")
+            if modulus.bit_length() < 2048:
+                raise CircleCIOIDCError(
+                    "OIDC RSA signing key must be at least 2048 bits"
+                )
             public_key = rsa.RSAPublicNumbers(exponent, modulus).public_key()
             public_key.verify(signature, (parts[0] + "." + parts[1]).encode("ascii"),
                               padding.PKCS1v15(), hashes.SHA256())
+        except CircleCIOIDCError:
+            raise
         except Exception as exc:
             raise CircleCIOIDCError("OIDC JWT signature verification failed") from exc
 

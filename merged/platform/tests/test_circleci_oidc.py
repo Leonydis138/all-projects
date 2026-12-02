@@ -24,8 +24,8 @@ def enc(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
-def token_fixture(*, changes=None, version="v2", audience=None):
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+def token_fixture(*, changes=None, version="v2", audience=None, key_size=2048):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
     numbers = key.public_key().public_numbers()
     jwk = {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "circleci-test-key",
            "n": enc(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")),
@@ -177,6 +177,13 @@ def test_v3_identity_can_exchange_only_for_the_authorized_attempt():
         issue_credential=lambda worker, attempt: f"issued:{worker}:{attempt}",
     )
     assert exchange.exchange(oidc_token=token, attempt_id=ATTEMPT) == f"issued:worker-circleci:{ATTEMPT}"
+
+
+
+def test_oidc_verifier_rejects_rsa_signing_keys_smaller_than_2048_bits():
+    token, jwks = token_fixture(key_size=1024)
+    with pytest.raises(CircleCIOIDCError, match="at least 2048 bits"):
+        verifier(jwks).verify(token)
 
 
 def test_signature_tampering_and_unknown_kid_are_rejected():
