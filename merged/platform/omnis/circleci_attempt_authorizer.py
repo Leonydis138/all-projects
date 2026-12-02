@@ -95,6 +95,8 @@ class PostgresCircleCIAttemptAuthorizer:
                 get_json=self.get_json,
                 expected_project_slug=project_slug,
                 max_pages=self.max_pages,
+                expected_job_name=self.expected_job_name,
+                require_running_job=True,
             )
             verifier.verify(pipeline_id=pipeline_id, identity=identity)
             return self.worker_id
