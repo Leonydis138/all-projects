@@ -93,6 +93,7 @@ class DisposableAttemptVMLifecycle:
         if parsed.tzinfo is None or parsed.utcoffset() is None:
             raise ValidationVMLifecycleError(f"VM provisioner returned a timezone-naive {name}")
         return parsed.astimezone(timezone.utc)
+
     def run(self, *, attempt_id: str, execute: Callable[[AttemptVM], Any]) -> AttemptVMOutcome:
         attempt = self._attempt_id(attempt_id)
         if not callable(execute):
