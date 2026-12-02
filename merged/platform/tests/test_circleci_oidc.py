@@ -100,17 +100,6 @@ def test_v3_accepts_exact_checkout_and_config_provenance_with_default_org_audien
     assert identity.config_ref == "refs/heads/main"
 
 
-@pytest.mark.parametrize(
-    "changes,match",
-    [
-        ({"oidc.circleci.com/checkout-source": "github.com/attacker/fork"}, "checkout source"),
-        ({"oidc.circleci.com/checkout-ref": "refs/heads/feature/untrusted"}, "exact ref"),
-        ({"oidc.circleci.com/config-source": "github.com/attacker/config"}, "config source"),
-        ({"oidc.circleci.com/config-ref": "refs/heads/feature/untrusted"}, "exact ref"),
-        ({"oidc.circleci.com/config-source": None}, "config source"),
-        ({"oidc.circleci.com/config-ref": None}, "exact ref"),
-    ],
-)
 def test_v3_rejects_nonmatching_audience():
     token, jwks = token_fixture(version="v3", changes={"aud": PROJECT})
     with pytest.raises(CircleCIOIDCError, match="audience"):
@@ -122,6 +111,17 @@ def test_v3_accepts_an_explicit_custom_audience():
     assert verifier_v3(jwks, audience=PROJECT).verify(token).token_version == "v3"
 
 
+@pytest.mark.parametrize(
+    "changes,match",
+    [
+        ({"oidc.circleci.com/checkout-source": "github.com/attacker/fork"}, "checkout source"),
+        ({"oidc.circleci.com/checkout-ref": "refs/heads/feature/untrusted"}, "exact ref"),
+        ({"oidc.circleci.com/config-source": "github.com/attacker/config"}, "config source"),
+        ({"oidc.circleci.com/config-ref": "refs/heads/feature/untrusted"}, "exact ref"),
+        ({"oidc.circleci.com/config-source": None}, "config source"),
+        ({"oidc.circleci.com/config-ref": None}, "exact ref"),
+    ],
+)
 def test_v3_rejects_untrusted_checkout_or_config_provenance(changes, match):
     token, jwks = token_fixture(version="v3", changes=changes)
     with pytest.raises(CircleCIOIDCError, match=match):
