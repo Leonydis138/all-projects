@@ -78,7 +78,11 @@ class CircleCIIdentity:
 
 
 class CircleCIOIDCVerifier:
-    """Verify RS256 CircleCI JWTs against a caller-supplied trusted JWKS set."""
+    """Verify RS256 CircleCI V2/V3 JWTs against a caller-supplied trusted JWKS set.
+
+V3 mode binds both the checked-out repository/ref and the repository/ref that
+supplied the pipeline configuration. Production callers should pin all four.
+"""
 
     def __init__(self, *, organization_id: str, project_id: str,
                  allowed_vcs_origin: str, allowed_vcs_ref_prefix: str,
