@@ -109,6 +109,7 @@ def test_https_get_returns_metadata_and_bytes_for_verified_wrapper(monkeypatch):
     payload = receipt_payload(attempt, "snapshot.tar", content)
     response = Response(content, {
         "Content-Length": str(len(content)),
+        "Content-Type": "application/octet-stream",
         "X-OMNIS-Attempt-ID": attempt,
         "X-OMNIS-Artifact-Name": "snapshot.tar",
         "X-OMNIS-Artifact-SHA256": payload["sha256"],
@@ -227,4 +228,18 @@ def test_download_rejects_receipt_size_mismatch(monkeypatch):
         "X-OMNIS-Artifact-Size": "4",
     }, 200))
     with pytest.raises(ArtifactTransferError, match="size does not match"):
+        client.get(attempt_id=attempt, artifact_name="patch.diff", bearer_token="token")
+
+
+def test_download_rejects_non_binary_content_type(monkeypatch):
+    attempt = str(uuid4())
+    client, _, _ = backend(monkeypatch, Response(b"x", {
+        "Content-Length": "1",
+        "Content-Type": "text/plain",
+        "X-OMNIS-Attempt-ID": attempt,
+        "X-OMNIS-Artifact-Name": "patch.diff",
+        "X-OMNIS-Artifact-SHA256": hashlib.sha256(b"x").hexdigest(),
+        "X-OMNIS-Artifact-Size": "1",
+    }, 200))
+    with pytest.raises(ArtifactTransferError, match="content type"):
         client.get(attempt_id=attempt, artifact_name="patch.diff", bearer_token="token")
