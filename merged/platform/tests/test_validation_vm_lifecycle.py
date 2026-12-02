@@ -190,3 +190,52 @@ def test_destroy_error_is_reconciled_with_independent_existence_check(
     assert evidence[0]["destroy_error"] == "RuntimeError"
     assert evidence[0]["teardown_verification_error"] is None
     assert evidence[0]["teardown"] == expected_teardown
+
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_provider_destroy_interrupt_still_verifies_and_records_evidence(interrupt):
+    class InterruptingDestroyProvisioner(FakeProvisioner):
+        def destroy(self, *, vm_id):
+            self.destroyed.append(vm_id)
+            raise interrupt("provider cleanup interrupted")
+
+    provisioner = InterruptingDestroyProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+    attempt = str(uuid4())
+
+    with pytest.raises(interrupt, match="provider cleanup interrupted"):
+        lifecycle.run(attempt_id=attempt, execute=lambda vm: "ok")
+
+    vm_id = f"vm-{attempt}"
+    assert provisioner.destroyed == [vm_id]
+    assert provisioner.exists_checks == [vm_id]
+    assert evidence[0]["destroy_error"] == interrupt.__name__
+    assert evidence[0]["teardown"] == "verified_removed"
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit])
+def test_provider_existence_interrupt_records_unverified_teardown(interrupt):
+    class InterruptingExistsProvisioner(FakeProvisioner):
+        def exists(self, *, vm_id):
+            self.exists_checks.append(vm_id)
+            raise interrupt("provider verification interrupted")
+
+    provisioner = InterruptingExistsProvisioner()
+    evidence = []
+    lifecycle = DisposableAttemptVMLifecycle(
+        provisioner=provisioner,
+        record_evidence=evidence.append,
+    )
+
+    with pytest.raises(ValidationVMLifecycleError, match="teardown was not verified") as error:
+        lifecycle.run(attempt_id=str(uuid4()), execute=lambda vm: "ok")
+
+    assert isinstance(error.value.__cause__, interrupt)
+    assert len(provisioner.exists_checks) == 1
+    assert evidence[0]["teardown_verification_error"] == interrupt.__name__
+    assert evidence[0]["teardown"] == "verification_failed"
