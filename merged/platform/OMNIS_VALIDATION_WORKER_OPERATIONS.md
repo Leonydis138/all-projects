@@ -31,11 +31,41 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   contract. A concrete cloud/provider adapter is still required.
 - Consumer health counters expose last poll, last successful result, failure
   streak, processed/acknowledged/uncertain counts, and readiness state.
-- `VerifiedArtifactTransfer` defines an allowlisted, attempt-bound transfer
-  contract with bounded payloads and SHA-256/receipt checks. It is a protocol
-  boundary only; no concrete network backend or consumer integration is
-  configured, so the deployed consumer still reads from the private shared
-  artifact volume.
+- `VerifiedArtifactTransfer` validates allowlisted, attempt-bound artifacts,
+  bounded payloads, SHA-256 digests, and backend receipts.
+- `HTTPSArtifactTransferBackend` is a concrete standard-library HTTPS client
+  for the artifact-transfer protocol. It uses the platform TLS trust store,
+  hostname verification, redirect rejection, bearer authentication, bounded
+  response reads, and strict receipt metadata. Its endpoint contract is
+  documented below. This is client-side transport only: no artifact service
+  deployment or consumer integration is configured, so the deployed consumer
+  still reads from the private shared artifact volume.
+
+### HTTPS artifact-transfer endpoint contract
+
+The client is configured with an operator-supplied HTTPS base URL. It uses
+these fixed paths beneath that base URL:
+
+- `PUT /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: raw artifact
+  bytes, with `X-OMNIS-Artifact-SHA256`; the service returns an
+  `application/json` receipt containing exactly `attempt_id`,
+  `artifact_name`, `sha256`, and `size_bytes`.
+- `GET /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: raw artifact
+  bytes and `X-OMNIS-Attempt-ID`, `X-OMNIS-Artifact-Name`,
+  `X-OMNIS-Artifact-SHA256`, and `X-OMNIS-Artifact-Size` response headers.
+
+The service must authenticate the short-lived token, enforce its audience and
+attempt/tenant binding, reject cross-attempt access, make uploaded objects
+immutable for the attempt, and verify the declared digest before acknowledging
+the upload. The client rejects redirects, non-identity content encoding,
+oversized or truncated responses, malformed receipts, and non-HTTPS URLs.
+
+The endpoint contract is not a deployed server or proof of cross-host transfer.
+Before wiring it into the consumer, implement and independently test the
+service-side authorization and immutable object lifecycle, then run a
+cross-host acceptance test that verifies both artifacts against the signed
+manifest before execution. Until then, retain the private shared-volume path
+and keep production worker execution disabled.
 
 ### CircleCI OIDC V3 and per-attempt execution direction
 
