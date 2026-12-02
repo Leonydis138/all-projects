@@ -91,9 +91,11 @@ remote backend, a live cross-host transfer, or integration with the queue
 consumer; those remain operational acceptance blockers.
 
 The download adapter accepts only an exact two-element `(receipt, bytes)` tuple.
-Malformed response envelopes fail with `ArtifactTransferError`; unexpected
-backend exceptions are converted to a generic transfer error without exposing
-provider exception text. Process-level interruptions are not swallowed.
+Malformed response envelopes fail with `ArtifactTransferError`. Both upload
+and download normalize unexpected backend exceptions to operation-specific
+generic transfer errors without exposing provider exception text; an existing
+`ArtifactTransferError` is preserved unchanged. Process-level interruptions
+are not swallowed.
 
 ## Database roles
 
