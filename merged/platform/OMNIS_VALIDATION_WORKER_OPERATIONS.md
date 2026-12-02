@@ -31,7 +31,9 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   contract. The provider adapter must return timezone-aware `created_at` and
   `expires_at` values from its resource API; the lifecycle validates that the
   reported positive TTL is within 5% of the requested value, capped at 60
-  seconds. Evidence schema
+  seconds. Before readiness and again after readiness, the lifecycle
+  rejects a provider-reported expiry that has already elapsed, preventing
+  worker execution on an expired attempt VM. Evidence schema
   v2 separates local `provisioning_started_at` from provider-reported creation
   and expiry timestamps, and never synthesizes a VM creation time from the
   start of the provisioning call. A concrete cloud/provider adapter is still
