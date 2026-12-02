@@ -92,6 +92,8 @@ class DisposableAttemptVMLifecycle:
         execution_error = None
         fatal_exception: BaseException | None = None
         teardown = "not_created"
+        destroy_error = None
+        teardown_verification_error = None
         ready = False
         try:
             created = self.provisioner.create(
@@ -128,11 +130,19 @@ class DisposableAttemptVMLifecycle:
             fatal_exception = exc
         finally:
             if vm_id is not None:
+                # A failed delete response is ambiguous: the provider may have
+                # completed deletion before the response was lost. Always make
+                # an independent lookup before deciding whether the VM remains.
                 try:
                     self.provisioner.destroy(vm_id=vm_id)
-                    teardown = "verified_removed" if self.provisioner.exists(vm_id=vm_id) is False else "verification_failed"
-                except Exception:
-                    teardown = "destroy_failed"
+                except Exception as exc:
+                    destroy_error = type(exc).__name__
+                try:
+                    still_exists = self.provisioner.exists(vm_id=vm_id)
+                    teardown = "verified_removed" if still_exists is False else "verification_failed"
+                except Exception as exc:
+                    teardown_verification_error = type(exc).__name__
+                    teardown = "verification_failed"
 
         completed = datetime.now(timezone.utc)
         evidence = {
@@ -146,6 +156,8 @@ class DisposableAttemptVMLifecycle:
             "ready": ready,
             "teardown": teardown,
             "execution_error": execution_error,
+            "destroy_error": destroy_error,
+            "teardown_verification_error": teardown_verification_error,
         }
         try:
             self.record_evidence(evidence)
