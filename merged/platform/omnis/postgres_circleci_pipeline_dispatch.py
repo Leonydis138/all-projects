@@ -142,13 +142,20 @@ class PostgresCircleCIPipelineDispatchLedger:
             with db.cursor() as cur:
                 self._scope(cur, tenant, principal)
                 cur.execute(
-                    """SELECT dispatch_id, tenant_id, attempt_id, circleci_project_id,
-                         circleci_project_slug, pipeline_definition_id, checkout_source,
-                         checkout_ref, config_source, config_ref, snapshot_sha256,
-                         patch_sha256, request_fingerprint, state, circleci_pipeline_id,
-                         failure_code, created_at, triggering_at, triggered_at
-                       FROM omnis.tenant_circleci_pipeline_dispatch
-                       WHERE tenant_id=%s AND attempt_id=%s""",
+                    """SELECT dispatch.dispatch_id, dispatch.tenant_id, dispatch.attempt_id,
+                         dispatch.circleci_project_id, dispatch.circleci_project_slug,
+                         dispatch.pipeline_definition_id, dispatch.checkout_source,
+                         dispatch.checkout_ref, dispatch.config_source, dispatch.config_ref,
+                         dispatch.snapshot_sha256, dispatch.patch_sha256,
+                         dispatch.request_fingerprint, dispatch.state,
+                         dispatch.circleci_pipeline_id, dispatch.failure_code,
+                         dispatch.created_at, dispatch.triggering_at, dispatch.triggered_at,
+                         parent.worker_id
+                       FROM omnis.tenant_circleci_pipeline_dispatch AS dispatch
+                       JOIN omnis.tenant_validation_dispatch AS parent
+                         ON parent.tenant_id = dispatch.tenant_id
+                        AND parent.attempt_id = dispatch.attempt_id
+                       WHERE dispatch.tenant_id=%s AND dispatch.attempt_id=%s""",
                     (tenant, attempt),
                 )
                 row = cur.fetchone()

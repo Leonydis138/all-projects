@@ -8,6 +8,7 @@ API v2 and return decoded JSON objects.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 from uuid import UUID
@@ -37,6 +38,27 @@ def _object(value: Any, field: str) -> Mapping[str, Any]:
         raise CircleCILineageError(f"CircleCI {field} response is not an object")
     return value
 
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject duplicate keys at every level of an untrusted JSON response."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate_json_object_key")
+        result[key] = value
+    return result
+
+def _reject_json_constant(_value: str) -> None:
+    """Reject NaN and Infinity tokens, which are not valid RFC 8259 JSON."""
+    raise ValueError("nonstandard_json_constant")
+
+
+def _finite_json_float(value: str) -> float:
+    """Reject valid JSON number lexemes that overflow Python's float range."""
+    parsed = float(value)
+    if not math.isfinite(parsed):
+        raise ValueError("nonfinite_json_number")
+    return parsed
 
 
 class CircleCIAPIv2Reader:
@@ -111,7 +133,12 @@ class CircleCIAPIv2Reader:
                 raise ValueError("response_too_large")
             if status != 200:
                 raise CircleCILineageError(f"CircleCI read API returned HTTP {status}")
-            value = json.loads(raw.decode("utf-8"))
+            value = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant,
+                parse_float=_finite_json_float,
+            )
             return _object(value, "read API")
         except CircleCILineageError:
             raise
@@ -135,7 +162,9 @@ class CircleCIPipelineLineageVerifier:
     """
 
     def __init__(self, *, get_json: Callable[..., Mapping[str, Any]],
-                 expected_project_slug: str, max_pages: int = 10) -> None:
+                 expected_project_slug: str, max_pages: int = 10,
+                 expected_job_name: str | None = None,
+                 require_running_job: bool = False) -> None:
         if not callable(get_json):
             raise ValueError("CircleCI API reader must be callable")
         if (not isinstance(expected_project_slug, str) or not expected_project_slug
@@ -144,9 +173,23 @@ class CircleCIPipelineLineageVerifier:
             raise ValueError("expected_project_slug is invalid")
         if isinstance(max_pages, bool) or not isinstance(max_pages, int) or not 1 <= max_pages <= 20:
             raise ValueError("max_pages must be between 1 and 20")
+        if expected_job_name is not None and (
+            not isinstance(expected_job_name, str)
+            or not expected_job_name
+            or expected_job_name != expected_job_name.strip()
+            or len(expected_job_name) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in expected_job_name)
+        ):
+            raise ValueError("expected_job_name is invalid")
+        if not isinstance(require_running_job, bool):
+            raise ValueError("require_running_job must be a boolean")
+        if require_running_job and expected_job_name is None:
+            raise ValueError("a running-job check requires an expected job name")
         self.get_json = get_json
         self.expected_project_slug = expected_project_slug
         self.max_pages = max_pages
+        self.expected_job_name = expected_job_name
+        self.require_running_job = require_running_job
 
     def _items(self, path: str) -> list[Mapping[str, Any]]:
         items: list[Mapping[str, Any]] = []
@@ -204,4 +247,9 @@ class CircleCIPipelineLineageVerifier:
         matching_jobs = [item for item in jobs if item.get("id") == job_id]
         if len(matching_jobs) != 1:
             raise CircleCILineageError("OIDC job is not uniquely present in the verified workflow")
+        job = matching_jobs[0]
+        if self.expected_job_name is not None and job.get("name") != self.expected_job_name:
+            raise CircleCILineageError("OIDC job name does not match the configured worker job")
+        if self.require_running_job and job.get("status") != "running":
+            raise CircleCILineageError("OIDC job is not currently running")
         return CircleCIPipelineLineage(pipeline, workflow_id, job_id, self.expected_project_slug)

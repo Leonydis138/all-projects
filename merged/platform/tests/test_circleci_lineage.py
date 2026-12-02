@@ -20,12 +20,15 @@ PROJECT_SLUG = "gh/Leonydis138/all-projects"
 
 class FakeCircleCI:
     def __init__(self, *, project_slug=PROJECT_SLUG, workflow_pipeline=PIPELINE,
-                 include_workflow=True, include_job=True, pages=None):
+                 include_workflow=True, include_job=True, job_name="omnis-validation-worker",
+                 job_status="running", pages=None):
         self.calls = []
         self.project_slug = project_slug
         self.workflow_pipeline = workflow_pipeline
         self.include_workflow = include_workflow
         self.include_job = include_job
+        self.job_name = job_name
+        self.job_status = job_status
         self.pages = pages
 
     def __call__(self, path, *, params=None):
@@ -42,7 +45,8 @@ class FakeCircleCI:
         if path == f"/workflow/{WORKFLOW}":
             return {"id": WORKFLOW, "pipeline_id": self.workflow_pipeline}
         if path == f"/workflow/{WORKFLOW}/job":
-            items = [{"id": JOB}] if self.include_job else [{"id": OTHER}]
+            items = ([{"id": JOB, "name": self.job_name, "status": self.job_status}]
+                     if self.include_job else [{"id": OTHER, "name": "other", "status": "running"}])
             return {"items": items, "next_page_token": None}
         raise AssertionError(f"unexpected CircleCI API path: {path}")
 
@@ -91,6 +95,39 @@ def test_rejects_job_not_in_verified_workflow():
     verifier = CircleCIPipelineLineageVerifier(get_json=api, expected_project_slug=PROJECT_SLUG)
     with pytest.raises(CircleCILineageError, match="not uniquely present"):
         verifier.verify(pipeline_id=PIPELINE, identity=identity())
+
+
+def test_rejects_job_name_that_is_not_pinned_for_credential_exchange():
+    api = FakeCircleCI(job_name="unrelated-build")
+    verifier = CircleCIPipelineLineageVerifier(
+        get_json=api,
+        expected_project_slug=PROJECT_SLUG,
+        expected_job_name="omnis-validation-worker",
+        require_running_job=True,
+    )
+    with pytest.raises(CircleCILineageError, match="job name"):
+        verifier.verify(pipeline_id=PIPELINE, identity=identity())
+
+
+def test_rejects_completed_job_for_credential_exchange():
+    api = FakeCircleCI(job_status="success")
+    verifier = CircleCIPipelineLineageVerifier(
+        get_json=api,
+        expected_project_slug=PROJECT_SLUG,
+        expected_job_name="omnis-validation-worker",
+        require_running_job=True,
+    )
+    with pytest.raises(CircleCILineageError, match="not currently running"):
+        verifier.verify(pipeline_id=PIPELINE, identity=identity())
+
+
+def test_running_job_requirement_cannot_be_configured_without_a_name():
+    with pytest.raises(ValueError, match="requires an expected job name"):
+        CircleCIPipelineLineageVerifier(
+            get_json=FakeCircleCI(),
+            expected_project_slug=PROJECT_SLUG,
+            require_running_job=True,
+        )
 
 
 def test_follows_bounded_pagination_and_checks_second_page():
@@ -177,3 +214,61 @@ def test_read_api_client_fails_closed_on_rate_limit_and_malformed_json():
     malformed = CircleCIAPIv2Reader(api_token="test-api-token", transport=BadJsonTransport())
     with pytest.raises(CircleCILineageError, match="malformed JSON"):
         malformed(f"/pipeline/{PIPELINE}")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"id":"first","id":"second"}',
+        b'{"items":[{"id":"first","id":"second"}]}',
+    ],
+)
+def test_read_api_client_rejects_duplicate_json_object_keys_at_every_level(raw):
+    class RawJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, raw
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=RawJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        reader(f"/pipeline/{PIPELINE}")
+
+
+@pytest.mark.parametrize(
+    "constant",
+    [b"NaN", b"Infinity", b"-Infinity"],
+)
+def test_read_api_client_rejects_nonstandard_json_numeric_constants(constant):
+    class NonstandardJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, b'{"id":"' + PIPELINE.encode() + b'","nested":{"value":' + constant + b"}}"
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=NonstandardJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        reader(f"/pipeline/{PIPELINE}")
+
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"nested":{"value":1e999}}',
+        b'{"nested":{"value":-1e999}}',
+    ],
+)
+def test_read_api_client_rejects_exponent_values_that_overflow_to_infinity(raw):
+    class OverflowJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, raw
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=OverflowJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        reader(f"/pipeline/{PIPELINE}")
+
+
+def test_read_api_client_accepts_finite_exponent_values():
+    class FiniteJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, b'{"nested":{"value":1e308}}'
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=FiniteJsonTransport())
+    assert reader(f"/pipeline/{PIPELINE}")["nested"]["value"] == 1e308
