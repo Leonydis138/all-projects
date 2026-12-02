@@ -6,14 +6,14 @@ parameters:
     default: false
   confirm_omnis_worker_vm_costs:
     type: enum
-    enum: ["not-confirmed", "I_CONFIRMED_CIRCLECI_FREE_CREDITS"]
+    enum: [not-confirmed, I_CONFIRMED_CIRCLECI_FREE_CREDITS]
     default: "not-confirmed"
   run_omnis_digitalocean_worker_acceptance:
     type: boolean
     default: false
   confirm_omnis_digitalocean_worker_costs:
     type: enum
-    enum: ["not-confirmed", "I_APPROVE_DIGITALOCEAN_TEST_SPEND"]
+    enum: [not-confirmed, I_APPROVE_DIGITALOCEAN_TEST_SPEND]
     default: "not-confirmed"
   run_omnis_improvement_inspection:
     type: boolean
