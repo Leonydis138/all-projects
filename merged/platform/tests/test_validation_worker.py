@@ -319,3 +319,51 @@ def test_container_teardown_verification_accepts_only_exact_absence(monkeypatch)
         ),
     )
     DockerValidationRunner()._verify_container_absent("container-id")
+
+
+
+def test_successful_create_with_malformed_id_still_cleans_up_by_generated_name(
+    monkeypatch, tmp_path
+):
+    from types import SimpleNamespace
+    import hashlib
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "app.py").write_text("print('safe')\\n", encoding="utf-8")
+    patch = "diff --git a/app.py b/app.py\\n+print('validated')\\n"
+    calls = []
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 1000)
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[1:3] == ["image", "inspect"]:
+            return SimpleNamespace(
+                returncode=0, stdout="sha256:" + "b" * 64, stderr=""
+            )
+        if args[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="malformed-container-id", stderr="")
+        if args[1:3] == ["rm", "--force"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if args[1:3] == ["container", "inspect"]:
+            target = args[-1]
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr="Error: No such object: " + target
+            )
+        raise AssertionError("unexpected Docker command: " + " ".join(args))
+
+    monkeypatch.setattr("omnis.validation_worker.subprocess.run", fake_run)
+
+    with pytest.raises(ValidationWorkerError, match="invalid container identifier"):
+        DockerValidationRunner().run(
+            source,
+            patch,
+            policy(),
+            expected_patch_sha256=hashlib.sha256(patch.encode()).hexdigest(),
+            expected_source_tree_sha256=DockerValidationRunner._snapshot_digest(source),
+        )
+
+    create_args = next(args for args in calls if args[1] == "create")
+    generated_name = create_args[create_args.index("--name") + 1]
+    assert any(args[1:3] == ["rm", "--force"] and args[-1] == generated_name for args in calls)
+    assert any(args[1:3] == ["container", "inspect"] and args[-1] == generated_name for args in calls)
