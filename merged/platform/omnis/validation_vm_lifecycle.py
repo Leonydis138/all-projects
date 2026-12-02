@@ -125,9 +125,10 @@ class DisposableAttemptVMLifecycle:
             provider_created_at = self._provider_timestamp(created.get("created_at"), "created_at")
             provider_expires_at = self._provider_timestamp(created.get("expires_at"), "expires_at")
             provider_ttl = (provider_expires_at - provider_created_at).total_seconds()
-            if abs(provider_ttl - self.ttl_seconds) > 60:
+            ttl_tolerance = min(60, self.ttl_seconds * 0.05)
+            if provider_ttl <= 0 or abs(provider_ttl - self.ttl_seconds) > ttl_tolerance:
                 raise ValidationVMLifecycleError(
-                    "provider-reported VM expiry does not match the requested TTL within 60 seconds"
+                    "provider-reported VM expiry does not match the requested positive TTL"
                 )
             self.provisioner.wait_ready(
                 vm_id=vm_id, timeout_seconds=self.ready_timeout_seconds
