@@ -39,8 +39,10 @@ class FakeLedger:
 
 
 class FakeCircleCI:
-    def __init__(self):
+    def __init__(self, *, job_name="omnis-worker-vm-acceptance", job_status="running"):
         self.calls = []
+        self.job_name = job_name
+        self.job_status = job_status
 
     def __call__(self, path, *, params=None):
         self.calls.append((path, params))
@@ -51,17 +53,20 @@ class FakeCircleCI:
         if path == f"/workflow/{WORKFLOW}":
             return {"id": WORKFLOW, "pipeline_id": PIPELINE}
         if path == f"/workflow/{WORKFLOW}/job":
-            return {"items": [{"id": JOB}], "next_page_token": None}
+            return {"items": [{
+                "id": JOB, "name": self.job_name, "status": self.job_status,
+            }], "next_page_token": None}
         raise AssertionError(path)
 
 
-def build(ledger=None):
+def build(ledger=None, api=None):
     return PostgresCircleCIAttemptAuthorizer(
         ledger=ledger or FakeLedger(),
-        get_json=FakeCircleCI(),
+        get_json=api or FakeCircleCI(),
         tenant_id=TENANT,
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
+        expected_job_name="omnis-worker-vm-acceptance",
     )
 
 
@@ -100,6 +105,7 @@ def test_rejects_attempt_assigned_to_a_different_worker_before_circleci_lookup()
         tenant_id=TENANT,
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
+        expected_job_name="omnis-worker-vm-acceptance",
     )
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
 
@@ -118,9 +124,24 @@ def test_rejects_pipeline_lineage_mismatch():
     authorize = PostgresCircleCIAttemptAuthorizer(
         ledger=FakeLedger(), get_json=WrongPipeline(), tenant_id=TENANT,
         principal_id=PRINCIPAL, worker_id="trusted-worker",
+        expected_job_name="omnis-worker-vm-acceptance",
     )
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
     with pytest.raises(CircleCIAttemptAuthorizationError, match="lineage"):
+        authorize(identity, ATTEMPT)
+
+
+@pytest.mark.parametrize(
+    ("api", "message"),
+    [
+        (FakeCircleCI(job_name="unrelated-build"), "job name"),
+        (FakeCircleCI(job_status="success"), "not currently running"),
+    ],
+)
+def test_rejects_unexpected_or_inactive_circleci_job(api, message):
+    authorize = build(api=api)
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match=message):
         authorize(identity, ATTEMPT)
 
 
