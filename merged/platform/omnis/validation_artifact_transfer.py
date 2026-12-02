@@ -94,8 +94,21 @@ class VerifiedArtifactTransfer:
         token = self._token(bearer_token)
         if not isinstance(expected_sha256, str) or not _SHA256.fullmatch(expected_sha256):
             raise ArtifactTransferError("expected digest must be a lowercase SHA-256 hex value")
-        receipt, content = self.backend.get(attempt_id=attempt, artifact_name=name,
-                                            bearer_token=token)
+        try:
+            response = self.backend.get(
+                attempt_id=attempt, artifact_name=name, bearer_token=token
+            )
+        except ArtifactTransferError:
+            raise
+        except Exception:
+            # Do not expose transport/backend exception text across the
+            # artifact boundary; implementations should log sanitized IDs.
+            raise ArtifactTransferError("artifact backend download failed") from None
+        if not isinstance(response, tuple) or len(response) != 2:
+            raise ArtifactTransferError(
+                "transfer backend returned a malformed download response"
+            )
+        receipt, content = response
         if not isinstance(content, bytes) or not 0 < len(content) <= self.max_bytes:
             raise ArtifactTransferError("downloaded artifact is empty or exceeds the configured limit")
         digest = hashlib.sha256(content).hexdigest()

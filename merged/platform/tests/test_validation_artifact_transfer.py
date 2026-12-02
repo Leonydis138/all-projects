@@ -60,7 +60,7 @@ def test_download_rejects_cross_attempt_and_wrong_expected_digest():
     digest = hashlib.sha256(content).hexdigest()
     transfer.upload(attempt_id=attempt, artifact_name="snapshot.tar", content=content,
                     bearer_token="short-lived-token", expected_sha256=digest)
-    with pytest.raises(KeyError):
+    with pytest.raises(ArtifactTransferError, match="backend download failed"):
         transfer.download(attempt_id=str(uuid4()), artifact_name="snapshot.tar",
                           bearer_token="short-lived-token", expected_sha256=digest)
     with pytest.raises(ArtifactTransferError, match="manifest"):
@@ -201,3 +201,54 @@ def test_transfer_rejects_backend_result_that_is_not_a_receipt_instance(operatio
                 expected_sha256=digest,
             )
 
+
+
+class MalformedDownloadEnvelopeBackend:
+    def __init__(self, response):
+        self.response = response
+
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        raise AssertionError("upload is not part of this test")
+
+    def get(self, *, attempt_id, artifact_name, bearer_token):
+        return self.response
+
+
+@pytest.mark.parametrize("shape", ["none", "list", "one_item", "three_items"])
+def test_download_rejects_malformed_backend_response_envelope(shape):
+    content = b"snapshot"
+    digest = hashlib.sha256(content).hexdigest()
+    attempt = str(uuid4())
+    receipt = ArtifactTransferReceipt(attempt, "snapshot.tar", digest, len(content))
+    responses = {
+        "none": None,
+        "list": [receipt, content],
+        "one_item": (receipt,),
+        "three_items": (receipt, content, b"unexpected"),
+    }
+    transfer = VerifiedArtifactTransfer(MalformedDownloadEnvelopeBackend(responses[shape]))
+
+    with pytest.raises(ArtifactTransferError, match="malformed download response"):
+        transfer.download(
+            attempt_id=attempt,
+            artifact_name="snapshot.tar",
+            bearer_token="short-lived-token",
+            expected_sha256=digest,
+        )
+
+
+def test_download_sanitizes_unexpected_backend_exceptions():
+    class ExplodingBackend(MalformedDownloadEnvelopeBackend):
+        def get(self, *, attempt_id, artifact_name, bearer_token):
+            raise RuntimeError("upstream credential=do-not-leak")
+
+    transfer = VerifiedArtifactTransfer(ExplodingBackend(None))
+    with pytest.raises(ArtifactTransferError, match="backend download failed") as error:
+        transfer.download(
+            attempt_id=str(uuid4()),
+            artifact_name="patch.diff",
+            bearer_token="short-lived-token",
+            expected_sha256=hashlib.sha256(b"patch").hexdigest(),
+        )
+    assert "do-not-leak" not in str(error.value)
+    assert error.value.__cause__ is None
