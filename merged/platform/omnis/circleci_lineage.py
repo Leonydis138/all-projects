@@ -47,6 +47,10 @@ def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         result[key] = value
     return result
 
+def _reject_json_constant(_value: str) -> None:
+    """Reject NaN and Infinity tokens, which are not valid RFC 8259 JSON."""
+    raise ValueError("nonstandard_json_constant")
+
 
 class CircleCIAPIv2Reader:
     """Small read-only CircleCI API v2 client with bounded HTTPS responses.
@@ -120,7 +124,11 @@ class CircleCIAPIv2Reader:
                 raise ValueError("response_too_large")
             if status != 200:
                 raise CircleCILineageError(f"CircleCI read API returned HTTP {status}")
-            value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_object)
+            value = json.loads(
+                raw.decode("utf-8"),
+                object_pairs_hook=_unique_json_object,
+                parse_constant=_reject_json_constant,
+            )
             return _object(value, "read API")
         except CircleCILineageError:
             raise
