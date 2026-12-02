@@ -294,3 +294,21 @@ def test_upload_preserves_typed_backend_transfer_errors():
             expected_sha256=hashlib.sha256(content).hexdigest(),
         )
     assert str(error.value) == "remote upload policy rejected artifact"
+
+
+@pytest.mark.parametrize("interruption", [KeyboardInterrupt, SystemExit])
+def test_upload_does_not_swallow_process_level_interruptions(interruption):
+    class InterruptingUploadBackend(ExplodingUploadBackend):
+        def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+            raise interruption()
+
+    content = b"patch"
+    transfer = VerifiedArtifactTransfer(InterruptingUploadBackend())
+    with pytest.raises(interruption):
+        transfer.upload(
+            attempt_id=str(uuid4()),
+            artifact_name="patch.diff",
+            content=content,
+            bearer_token="short-lived-token",
+            expected_sha256=hashlib.sha256(content).hexdigest(),
+        )
