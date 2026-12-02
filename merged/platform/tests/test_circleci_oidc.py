@@ -33,7 +33,7 @@ def token_fixture(*, changes=None, version="v2"):
     claims = {
         "iss": f"https://oidc.circleci.com/org/{ORG}",
         "sub": f"org/{ORG}/project/{PROJECT}" if version == "v2" else (
-            f"org:{ORG}:project:{PROJECT}:user:test:checkout-source:"
+            f"org:{ORG}:project:{PROJECT}:user:66666666-6666-4666-8666-666666666666:checkout-source:"
             "github.com/Leonydis138/all-projects:checkout-ref:refs/heads/main:"
             "config-source:github.com/Leonydis138/all-projects:config-ref:refs/heads/main"
         ),
