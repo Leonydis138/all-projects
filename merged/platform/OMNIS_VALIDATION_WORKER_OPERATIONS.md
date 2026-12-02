@@ -42,12 +42,13 @@ and job identity checks. This prevents a valid job token from a different
 repository or a different pipeline-config repository/ref from being accepted
 as the intended worker identity.
 
-For new CircleCI worker jobs, use `CIRCLE_OIDC_TOKEN_V3`. Configure the
-CircleCI project token audience to the project UUID expected by the verifier;
-do not assume CircleCI's default audience equals that value. The V3 verifier
-must be configured with the exact expected config source/ref and checkout
-source/ref. Never send an OIDC token or worker credential in pipeline
-parameters, logs, artifacts, or repository files.
+For new CircleCI worker jobs, use `CIRCLE_OIDC_TOKEN_V3`. CircleCI's
+default token audience is the organization UUID; the V3 verifier uses that
+default unless an explicit custom `audience` is configured. It separately
+checks the signed project UUID claim. V2 retains the legacy project-UUID
+audience default. The V3 verifier must be configured with the exact expected
+config source/ref and checkout source/ref. Never send an OIDC token or worker
+credential in pipeline parameters, logs, artifacts, or repository files.
 
 A future per-attempt execution design can trigger one CircleCI pipeline/job per
 authorized attempt and use the machine executor for that job. CircleCI
