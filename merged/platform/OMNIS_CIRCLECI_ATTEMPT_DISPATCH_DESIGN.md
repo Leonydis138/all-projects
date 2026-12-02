@@ -1,6 +1,6 @@
 # OMNIS CircleCI per-attempt dispatch design
 
-**Status:** partially implemented in migrations 032 and the one-shot trigger/ledger adapters with fake-transport contract tests. OIDC pipeline/job lineage authorization, live CircleCI execution, and operational acceptance remain unimplemented.
+**Status:** partially implemented in migrations 032–033, the one-shot trigger/ledger adapters, and an injected-reader CircleCI pipeline/workflow/job lineage verifier with contract tests. Scheduler wiring, OIDC attempt authorization, live CircleCI execution, and operational acceptance remain unimplemented.
 
 **Scope:** define the missing CircleCI-specific dispatch layer between the existing OMNIS validation scheduler and CircleCI's GitHub App pipeline-run API. This document deliberately does not replace the existing tenant validation dispatch ledger or PostgreSQL queue.
 
@@ -179,4 +179,9 @@ The current implementation consists of:
 
 The trigger adapter accepts only a persisted prepared record and the three approved non-secret parameters (attempt UUID, snapshot digest, patch digest). The API token is supplied only as an in-memory constructor secret and is used only in the Authorization header. The production transport enforces TLS verification, disables redirects, uses a bounded timeout and response body, and performs no retry.
 
-This adapter is not yet invoked by the scheduler runtime. There is no automatic or live CircleCI trigger. The authenticated read-side lineage proof (pipeline → workflow → job) and OIDC attempt authorizer remain outstanding. Fake-transport tests are not operational acceptance.
+This adapter is not yet invoked by the scheduler runtime. There is no automatic or live CircleCI trigger. The read-side lineage verifier is implemented in `omnis/circleci_lineage.py` and proves pipeline → workflow → job membership against an injected authenticated API reader. The production API v2 reader is implemented in `omnis/circleci_lineage.py` with bounded HTTPS GETs, TLS verification, redirects disabled, and no retries. Scheduler integration and the OIDC attempt authorizer that joins the verified identity to the tenant-scoped dispatch row remain outstanding. Fake-transport tests are not operational acceptance.
+
+
+## 11. CircleCI GitHub App slug compatibility and lineage verifier
+
+Migration 033 widens the migration-032 slug constraint for CircleCI's GitHub App project slug form (`circleci/{organization UUID}/{project UUID}`), while retaining legacy VCS slug formats. `omnis/circleci_lineage.py` verifies the exact persisted pipeline UUID, configured project slug, OIDC workflow UUID, and OIDC job UUID using CircleCI API v2 read endpoints. It bounds pagination, rejects duplicate resource IDs and repeated cursors, and fails closed on missing or mismatched lineage. The verifier accepts an injected reader; `CircleCIAPIv2Reader` supplies a production-shaped bearer-token HTTPS reader with bounded response handling. Scheduler integration and the OIDC attempt authorizer remain outstanding. Tests use a fake reader and are not live-provider or operational acceptance.
