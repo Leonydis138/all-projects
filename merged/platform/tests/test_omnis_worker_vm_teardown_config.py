@@ -65,21 +65,33 @@ def test_machine_acceptance_requires_run_and_cost_confirmation() -> None:
     config = CONFIG.read_text(encoding="utf-8")
 
     assert "  run_omnis_worker_vm_acceptance:\\n    type: boolean\\n    default: false" in config
-    assert "  confirm_omnis_worker_vm_costs:\\n    type: boolean\\n    default: false" in config
+    assert (
+        "  confirm_omnis_worker_vm_costs:\\n"
+        "    type: enum\\n"
+        "    enum: [\\"not-confirmed\\", \\"I_CONFIRMED_CIRCLECI_FREE_CREDITS\\"]\\n"
+        "    default: \\"not-confirmed\\""
+    ) in config
     assert (
         "when:\\n      and:\\n"
+        "        - equal: [ api, << pipeline.trigger.type >> ]\\n"
         "        - << pipeline.parameters.run_omnis_worker_vm_acceptance >>\\n"
-        "        - << pipeline.parameters.confirm_omnis_worker_vm_costs >>"
-    ) in config, "machine acceptance must require both run opt-in and cost confirmation"
+        "        - equal: [ I_CONFIRMED_CIRCLECI_FREE_CREDITS, << pipeline.parameters.confirm_omnis_worker_vm_costs >> ]"
+    ) in config, "machine acceptance must require an API trigger, run opt-in, and exact free-credit acknowledgement"
 
 
 def test_digitalocean_acceptance_requires_run_and_cost_confirmation() -> None:
     config = CONFIG.read_text(encoding="utf-8")
 
     assert "  run_omnis_digitalocean_worker_acceptance:\\n    type: boolean\\n    default: false" in config
-    assert "  confirm_omnis_digitalocean_worker_costs:\\n    type: boolean\\n    default: false" in config
+    assert (
+        "  confirm_omnis_digitalocean_worker_costs:\\n"
+        "    type: enum\\n"
+        "    enum: [\\"not-confirmed\\", \\"I_APPROVE_DIGITALOCEAN_TEST_SPEND\\"]\\n"
+        "    default: \\"not-confirmed\\""
+    ) in config
     assert (
         "when:\\n      and:\\n"
+        "        - equal: [ api, << pipeline.trigger.type >> ]\\n"
         "        - << pipeline.parameters.run_omnis_digitalocean_worker_acceptance >>\\n"
-        "        - << pipeline.parameters.confirm_omnis_digitalocean_worker_costs >>"
-    ) in config, "DigitalOcean acceptance must require both run opt-in and cost confirmation"
+        "        - equal: [ I_APPROVE_DIGITALOCEAN_TEST_SPEND, << pipeline.parameters.confirm_omnis_digitalocean_worker_costs >> ]"
+    ) in config, "DigitalOcean acceptance must require an API trigger, run opt-in, and exact spend acknowledgement"
