@@ -272,6 +272,22 @@ class CircleCIPipelineTrigger:
                 "CircleCI definitively rejected the pipeline request",
                 attempt_id=attempt, outcome_uncertain=False,
             )
+        if status == 200:
+            # CircleCI documents 200 as a successful response with no pipeline created.
+            try:
+                self.ledger.mark_rejected(
+                    tenant_id=tenant, principal_id=principal, attempt_id=attempt,
+                    failure_code="circleci_no_pipeline_created",
+                )
+            except Exception:
+                raise CircleCIPipelineTriggerError(
+                    "CircleCI did not create a pipeline and rejection persistence failed",
+                    attempt_id=attempt, outcome_uncertain=True,
+                ) from None
+            raise CircleCIPipelineTriggerError(
+                "CircleCI accepted the request but did not create a pipeline",
+                attempt_id=attempt, outcome_uncertain=False,
+            )
         if status != 201:
             try:
                 self.ledger.mark_uncertain(
