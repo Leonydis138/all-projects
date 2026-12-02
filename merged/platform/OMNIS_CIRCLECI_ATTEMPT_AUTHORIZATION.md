@@ -11,6 +11,7 @@ PostgresCircleCIAttemptAuthorizer is the credential-exchange authorization callb
 - The OIDC project UUID must equal the persisted dispatch project UUID.
 - The configured trusted worker identity must equal the `worker_id` on the referenced tenant validation dispatch; the CircleCI ledger reader obtains that assignment through the existing parent-attempt foreign key.
 - The persisted pipeline UUID, not a token claim, is passed to the read-only CircleCI lineage verifier. The verifier proves workflow and job membership and checks the persisted project slug.
+- CircleCI API JSON responses are bounded and reject duplicate object keys at every nesting level, avoiding ambiguous last-key-wins parsing of external evidence.
 - Configure one exact expected CircleCI worker job name in trusted service configuration; never derive it from the request or OIDC token. Credential exchange additionally requires the matching CircleCI API job record to report `status=running`, preventing another job in the same workflow or a completed job from reusing the exchange callback.
 - Only after all checks succeed does the callback return the configured trusted worker identity.
 
