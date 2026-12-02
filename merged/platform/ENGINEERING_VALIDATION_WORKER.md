@@ -511,3 +511,9 @@ are wired in and exercised.
 See `OMNIS_VALIDATION_WORKER_OPERATIONS.md` for least-privilege SQL grants,
 runtime configuration, network controls, recovery semantics, health signals,
 and the required production acceptance packet.
+
+## Docker sandbox teardown verification
+
+The CircleCI machine acceptance probe does not treat a failed `docker inspect` as proof that a container is absent. After requesting removal, it performs an independent `docker ps -a --no-trunc` query filtered by the exact container ID. Only a successful query with no matching container is recorded as `verified_removed`. A still-present container is recorded as `failed`; a query error is recorded as `verification_unavailable` and fails acceptance. The query's stdout and stderr are retained in the job artifact directory.
+
+This verifies the Docker sandbox only. It does not establish a concrete cloud VM provider lifecycle, remote worker execution, or production worker acceptance; those remain separate gates under issue #263.
