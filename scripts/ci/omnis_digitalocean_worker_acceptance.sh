@@ -115,6 +115,10 @@ record = {
         "job": os.environ.get("CIRCLE_JOB"),
         "build_num": os.environ.get("CIRCLE_BUILD_NUM"),
         "git_sha": os.environ.get("CIRCLE_SHA1"),
+        "project": "/".join(filter(None, (
+            os.environ.get("CIRCLE_PROJECT_USERNAME"),
+            os.environ.get("CIRCLE_PROJECT_REPONAME"),
+        ))),
     },
     "droplet": {"id": droplet or None, "ipv4": ip or None,
                 "host_key_fingerprint": host_key or None,
@@ -238,14 +242,39 @@ scp -i "$KEY_FILE" -o BatchMode=yes -o StrictHostKeyChecking=yes \\
 
 # Host evidence binds the real provider ID and public address to the test packet.
 python3 - "$ARTIFACT_DIR/digitalocean-host-evidence.json" "$DROPLET_ID" "$DROPLET_IP" "$FIREWALL_ID" "$HOST_KEY_FINGERPRINT" <<'PY'
-import json, platform, sys
+import hashlib, json, os, platform, sys
 from datetime import datetime, timezone
+from pathlib import Path
 path, droplet, ip, firewall, fingerprint = sys.argv[1:]
+root = Path(path).parent
+artifact_names = (
+    "digitalocean-host-isolation-evidence.json",
+    "container-inspect.json",
+    "container-probe.json",
+)
+artifact_hashes = {}
+for name in artifact_names:
+    artifact = root / name
+    if not artifact.is_file():
+        raise SystemExit("Missing remote acceptance artifact: " + name)
+    artifact_hashes[name] = hashlib.sha256(artifact.read_bytes()).hexdigest()
 record = {
     "schema": "omnis.digitalocean-host-evidence.v1",
     "provider": "digitalocean", "droplet_id": droplet, "ipv4": ip,
     "firewall_id": firewall, "ssh_host_key_fingerprint": fingerprint,
     "hostname": platform.node(), "captured_at": datetime.now(timezone.utc).isoformat(),
+    "circleci": {
+        "build_url": os.environ.get("CIRCLE_BUILD_URL"),
+        "workflow_id": os.environ.get("CIRCLE_WORKFLOW_ID"),
+        "job": os.environ.get("CIRCLE_JOB"),
+        "build_num": os.environ.get("CIRCLE_BUILD_NUM"),
+        "git_sha": os.environ.get("CIRCLE_SHA1"),
+        "project": "/".join(filter(None, (
+            os.environ.get("CIRCLE_PROJECT_USERNAME"),
+            os.environ.get("CIRCLE_PROJECT_REPONAME"),
+        ))),
+    },
+    "remote_artifacts_sha256": artifact_hashes,
     "acceptance_scope": "remote Docker isolation probe on a dedicated DigitalOcean droplet; not full queue/collector E2E",
 }
 with open(path, "w", encoding="utf-8") as out:
