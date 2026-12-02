@@ -24,21 +24,38 @@ def enc(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode().rstrip("=")
 
 
-def token_fixture(*, changes=None):
+def token_fixture(*, changes=None, version="v2"):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     numbers = key.public_key().public_numbers()
     jwk = {"kty": "RSA", "use": "sig", "alg": "RS256", "kid": "circleci-test-key",
            "n": enc(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")),
            "e": enc(numbers.e.to_bytes((numbers.e.bit_length() + 7) // 8, "big"))}
     claims = {
-        "iss": f"https://oidc.circleci.com/org/{ORG}", "sub": f"org/{ORG}/project/{PROJECT}",
+        "iss": f"https://oidc.circleci.com/org/{ORG}",
+        "sub": f"org/{ORG}/project/{PROJECT}" if version == "v2" else (
+            f"org:{ORG}:project:{PROJECT}:user:test:checkout-source:"
+            "github.com/Leonydis138/all-projects:checkout-ref:refs/heads/main:"
+            "config-source:github.com/Leonydis138/all-projects:config-ref:refs/heads/main"
+        ),
         "aud": PROJECT, "iat": NOW - 5, "nbf": NOW - 5, "exp": NOW + 300,
         "oidc.circleci.com/project-id": PROJECT,
         "oidc.circleci.com/workflow-id": WORKFLOW,
         "oidc.circleci.com/job-id": JOB,
-        "oidc.circleci.com/vcs-origin": "https://github.com/Leonydis138/all-projects",
-        "oidc.circleci.com/vcs-ref": "refs/heads/feature/worker",
     }
+    if version == "v2":
+        claims.update({
+            "oidc.circleci.com/vcs-origin": "https://github.com/Leonydis138/all-projects",
+            "oidc.circleci.com/vcs-ref": "refs/heads/feature/worker",
+        })
+    elif version == "v3":
+        claims.update({
+            "oidc.circleci.com/checkout-source": "github.com/Leonydis138/all-projects",
+            "oidc.circleci.com/checkout-ref": "refs/heads/main",
+            "oidc.circleci.com/config-source": "github.com/Leonydis138/all-projects",
+            "oidc.circleci.com/config-ref": "refs/heads/main",
+        })
+    else:
+        raise ValueError("unsupported test token version")
     claims.update(changes or {})
     header = enc(json.dumps({"alg": "RS256", "kid": jwk["kid"], "typ": "JWT"}, separators=(",", ":")).encode())
     payload = enc(json.dumps(claims, separators=(",", ":")).encode())
@@ -54,6 +71,60 @@ def verifier(jwks):
         allowed_vcs_ref_prefix="refs/heads/", jwks_provider=lambda: jwks,
         clock=lambda: NOW,
     )
+
+
+def verifier_v3(jwks):
+    return CircleCIOIDCVerifier(
+        organization_id=ORG,
+        project_id=PROJECT,
+        allowed_vcs_origin="https://github.com/Leonydis138/all-projects",
+        allowed_vcs_ref_prefix="refs/heads/",
+        jwks_provider=lambda: jwks,
+        clock=lambda: NOW,
+        token_version="v3",
+        allowed_checkout_ref="refs/heads/main",
+        allowed_config_source="github.com/Leonydis138/all-projects",
+        allowed_config_ref="refs/heads/main",
+    )
+
+
+def test_v3_accepts_exact_checkout_and_config_provenance():
+    token, jwks = token_fixture(version="v3")
+    identity = verifier_v3(jwks).verify(token)
+    assert identity.token_version == "v3"
+    assert identity.vcs_origin == "https://github.com/Leonydis138/all-projects"
+    assert identity.vcs_ref == "refs/heads/main"
+    assert identity.config_source == "github.com/Leonydis138/all-projects"
+    assert identity.config_ref == "refs/heads/main"
+
+
+@pytest.mark.parametrize(
+    "changes,match",
+    [
+        ({"oidc.circleci.com/checkout-source": "github.com/attacker/fork"}, "checkout source"),
+        ({"oidc.circleci.com/checkout-ref": "refs/heads/feature/untrusted"}, "exact ref"),
+        ({"oidc.circleci.com/config-source": "github.com/attacker/config"}, "config source"),
+        ({"oidc.circleci.com/config-ref": "refs/heads/feature/untrusted"}, "exact ref"),
+        ({"oidc.circleci.com/config-source": None}, "config source"),
+        ({"oidc.circleci.com/config-ref": None}, "exact ref"),
+    ],
+)
+def test_v3_rejects_untrusted_checkout_or_config_provenance(changes, match):
+    token, jwks = token_fixture(version="v3", changes=changes)
+    with pytest.raises(CircleCIOIDCError, match=match):
+        verifier_v3(jwks).verify(token)
+
+
+def test_v3_requires_exact_checkout_and_config_constraints():
+    with pytest.raises(ValueError, match="exact checkout ref"):
+        CircleCIOIDCVerifier(
+            organization_id=ORG, project_id=PROJECT,
+            allowed_vcs_origin="https://github.com/Leonydis138/all-projects",
+            allowed_vcs_ref_prefix="refs/heads/", jwks_provider=lambda: {},
+            token_version="v3",
+            allowed_config_source="github.com/Leonydis138/all-projects",
+            allowed_config_ref="refs/heads/main",
+        )
 
 
 def test_valid_circleci_identity_exchanges_only_for_authorized_attempt():
@@ -81,6 +152,18 @@ def test_invalid_signed_claims_are_rejected(changes, match):
     token, jwks = token_fixture(changes=changes)
     with pytest.raises(CircleCIOIDCError, match=match):
         verifier(jwks).verify(token)
+
+
+def test_v3_identity_can_exchange_only_for_the_authorized_attempt():
+    token, jwks = token_fixture(version="v3")
+    exchange = CircleCIAttemptCredentialExchange(
+        verifier=verifier_v3(jwks),
+        authorize_attempt=lambda identity, attempt: (
+            "worker-circleci" if identity.job_id == JOB and attempt == ATTEMPT else None
+        ),
+        issue_credential=lambda worker, attempt: f"issued:{worker}:{attempt}",
+    )
+    assert exchange.exchange(oidc_token=token, attempt_id=ATTEMPT) == f"issued:worker-circleci:{ATTEMPT}"
 
 
 def test_signature_tampering_and_unknown_kid_are_rejected():
