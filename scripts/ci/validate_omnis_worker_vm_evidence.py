@@ -154,6 +154,66 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
         raise ValueError("container probe evidence does not verify every isolation invariant")
 
 
+
+def validate_container_inspect(evidence: Any, inspect_document: Any) -> None:
+    """Verify the preserved Docker inspect record against the accepted evidence."""
+    if not isinstance(evidence, Mapping):
+        raise ValueError("worker VM evidence must be a JSON object")
+    container = evidence.get("container")
+    if not isinstance(container, Mapping):
+        raise ValueError("worker VM container evidence must be a JSON object")
+    if (
+        not isinstance(inspect_document, list)
+        or len(inspect_document) != 1
+        or not isinstance(inspect_document[0], Mapping)
+    ):
+        raise ValueError("container inspect artifact must contain exactly one JSON object")
+
+    expected_id = _required_text(container, "id", "container")
+    expected_name = _required_text(container, "name", "container")
+    expected_image = _required_text(container, "image_digest_ref", "container")
+    inspected = inspect_document[0]
+
+    if inspected.get("Id") != expected_id:
+        raise ValueError("container inspect ID does not match worker VM evidence")
+    if inspected.get("Name") != f"/{expected_name}":
+        raise ValueError("container inspect name does not match worker VM evidence")
+
+    config = inspected.get("Config")
+    if not isinstance(config, Mapping) or config.get("Image") != expected_image:
+        raise ValueError("container inspect image does not match the digest-pinned evidence")
+
+    host = inspected.get("HostConfig")
+    if not isinstance(host, Mapping):
+        raise ValueError("container inspect HostConfig must be a JSON object")
+
+    tmpfs = host.get("Tmpfs")
+    tmpfs_options = (
+        set(tmpfs.get("/tmp", "").split(","))
+        if isinstance(tmpfs, Mapping) and isinstance(tmpfs.get("/tmp"), str)
+        else set()
+    )
+    checks = {
+        "network_none": host.get("NetworkMode") == "none",
+        "readonly_rootfs": host.get("ReadonlyRootfs") is True,
+        "all_capabilities_dropped": "ALL" in (host.get("CapDrop") or []),
+        "no_capabilities_added": not host.get("CapAdd"),
+        "no_new_privileges": "no-new-privileges:true" in (host.get("SecurityOpt") or []),
+        "not_privileged": host.get("Privileged") is False,
+        "pids_limit_128": host.get("PidsLimit") == 128,
+        "memory_limit_1g": host.get("Memory") == 1073741824,
+        "memory_swap_limit_1g": host.get("MemorySwap") == 1073741824,
+        "cpu_limit_1_core": host.get("NanoCpus") == 1000000000,
+        "tmpfs_is_bounded": tmpfs_options == {"rw", "noexec", "nosuid", "size=16m"},
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    if failed:
+        raise ValueError(
+            "container inspect does not verify the required isolation settings: "
+            + ", ".join(failed)
+        )
+
+
 def _read_json(path: Path) -> Any:
     with path.open(encoding="utf-8") as handle:
         return json.load(handle)
@@ -170,10 +230,15 @@ def main(argv: list[str] | None = None) -> int:
     root = args.artifact_dir
 
     try:
+        evidence = _read_json(root / "worker-vm-isolation-evidence.json")
         validate_evidence(
             _read_json(root / "machine-job-execution.json"),
-            _read_json(root / "worker-vm-isolation-evidence.json"),
+            evidence,
             _read_json(root / "container-probe.json"),
+        )
+        validate_container_inspect(
+            evidence,
+            _read_json(root / "container-inspect.json"),
         )
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"OMNIS worker VM evidence rejected: {exc}", file=sys.stderr)
