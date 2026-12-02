@@ -47,12 +47,13 @@ The client is configured with an operator-supplied HTTPS base URL. It uses
 these fixed paths beneath that base URL:
 
 - `PUT /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: raw artifact
-  bytes, with `X-OMNIS-Artifact-SHA256`; the service returns an
-  `application/json` receipt containing exactly `attempt_id`,
+  bytes, with `X-OMNIS-Artifact-SHA256`; the service returns `201 Created`
+  and an `application/json` receipt containing exactly `attempt_id`,
   `artifact_name`, `sha256`, and `size_bytes`.
-- `GET /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: raw artifact
-  bytes and `X-OMNIS-Attempt-ID`, `X-OMNIS-Artifact-Name`,
-  `X-OMNIS-Artifact-SHA256`, and `X-OMNIS-Artifact-Size` response headers.
+- `GET /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: `200 OK`,
+  `application/octet-stream` bytes, and `X-OMNIS-Attempt-ID`,
+  `X-OMNIS-Artifact-Name`, `X-OMNIS-Artifact-SHA256`, and
+  `X-OMNIS-Artifact-Size` response headers.
 
 The service must authenticate the short-lived token, enforce its audience and
 attempt/tenant binding, reject cross-attempt access, make uploaded objects
