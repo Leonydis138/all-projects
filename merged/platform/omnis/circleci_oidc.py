@@ -86,6 +86,7 @@ supplied the pipeline configuration. Production callers should pin all four.
 
     def __init__(self, *, organization_id: str, project_id: str,
                  allowed_vcs_origin: str, allowed_vcs_ref_prefix: str,
+                 audience: str | None = None,
                  jwks_provider: Callable[[], Mapping[str, Any]],
                  clock: Callable[[], float] = time.time, clock_skew_seconds: int = 30,
                  token_version: str = "v2", allowed_config_source: str | None = None,
@@ -111,6 +112,12 @@ supplied the pipeline configuration. Production callers should pin all four.
         if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or not 0 <= clock_skew_seconds <= 120:
             raise ValueError("clock skew must be between 0 and 120 seconds")
         self.issuer = f"https://oidc.circleci.com/org/{self.organization_id}"
+        self.audience = _canonical_uuid(
+            audience if audience is not None else (
+                self.organization_id if token_version == "v3" else self.project_id
+            ),
+            "audience",
+        )
         self.allowed_vcs_origin = allowed_vcs_origin.rstrip("/")
         self.allowed_vcs_ref_prefix = allowed_vcs_ref_prefix
         self.token_version = token_version
@@ -171,8 +178,10 @@ supplied the pipeline configuration. Production callers should pin all four.
         if claims.get("iss") != self.issuer:
             raise CircleCIOIDCError("OIDC issuer does not match the configured CircleCI organization")
         audience = claims.get("aud")
-        if audience != self.project_id and not (isinstance(audience, list) and self.project_id in audience and len(audience) == 1):
-            raise CircleCIOIDCError("OIDC audience does not match the configured CircleCI project")
+        if audience != self.audience and not (
+            isinstance(audience, list) and self.audience in audience and len(audience) == 1
+        ):
+            raise CircleCIOIDCError("OIDC audience does not match the configured CircleCI audience")
         project_id = claims.get("oidc.circleci.com/project-id")
         workflow_id = claims.get("oidc.circleci.com/workflow-id")
         job_id = claims.get("oidc.circleci.com/job-id")
