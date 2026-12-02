@@ -242,4 +242,4 @@ def test_cli_fails_closed_when_an_artifact_is_missing(tmp_path, valid_documents,
 
     assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 1
     assert "OMNIS worker VM evidence rejected" in capsys.readouterr().err
-}
+
