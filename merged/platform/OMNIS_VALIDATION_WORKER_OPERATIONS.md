@@ -20,6 +20,10 @@ A passing unit test or a CI status is not proof of a deployed control plane.
 - `SignedValidationWorker`: verifies scheduler signature, worker audience,
   attempt, source/patch digests, and the exact locally provisioned image and
   command profile before running the fixed argv policy.
+- `DockerValidationRunner` independently inspects the exact container ID after
+  forced removal. It signs cleanup as verified only when Docker returns the
+  exact no-such-object response; a present container, daemon error, malformed
+  response, or timeout prevents a successful signed result.
 - `FilesystemValidationArtifactStore`: private, attempt-scoped content
   storage; verifies snapshot and patch digests before use.
 - `DisposableAttemptVMLifecycle`: provider-neutral create/readiness/execute/
