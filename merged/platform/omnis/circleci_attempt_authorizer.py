@@ -69,6 +69,11 @@ class PostgresCircleCIAttemptAuthorizer:
                 raise CircleCIAttemptAuthorizationError("dispatch record is malformed")
             if row.get("tenant_id") != self.tenant_id or row.get("attempt_id") != attempt:
                 raise CircleCIAttemptAuthorizationError("dispatch record scope does not match")
+            assigned_worker = row.get("worker_id")
+            if not isinstance(assigned_worker, str) or assigned_worker != self.worker_id:
+                raise CircleCIAttemptAuthorizationError(
+                    "dispatch worker does not match the configured trusted identity"
+                )
             if row.get("state") != "triggered":
                 raise CircleCIAttemptAuthorizationError("attempt has no confirmed CircleCI pipeline")
             project_id = _uuid(row.get("circleci_project_id"), "persisted CircleCI project ID")
