@@ -90,10 +90,13 @@ provider-neutral boundary only. They do not prove TLS/authentication for a
 remote backend, a live cross-host transfer, or integration with the queue
 consumer; those remain operational acceptance blockers.
 
-The download adapter accepts only an exact two-element `(receipt, bytes)` tuple.
-Malformed response envelopes fail with `ArtifactTransferError`; unexpected
-backend exceptions are converted to a generic transfer error without exposing
-provider exception text. Process-level interruptions are not swallowed.
+The upload and download adapters normalize unexpected backend
+exceptions to operation-specific generic `ArtifactTransferError` responses
+without exposing provider exception text. Existing typed
+`ArtifactTransferError` responses are preserved unchanged, and process-level
+interruptions are not swallowed. The download adapter accepts only an exact
+two-element `(receipt, bytes)` tuple; malformed response envelopes fail
+closed.
 
 ## Database roles
 
