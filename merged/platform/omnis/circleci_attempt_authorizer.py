@@ -44,6 +44,7 @@ class PostgresCircleCIAttemptAuthorizer:
         tenant_id: str,
         principal_id: str,
         worker_id: str,
+        expected_job_name: str,
         max_pages: int = 10,
     ) -> None:
         if not callable(getattr(ledger, "get", None)):
