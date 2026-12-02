@@ -28,7 +28,7 @@ def valid_documents():
         "circleci_build_num": "7426",
         "circleci_sha": "a" * 40,
         "hostname": "machine-123",
-        "boot_id": "boot-123",
+        "boot_id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
         "kernel": "6.8.0-test",
         "machine_executor": True,
     }
@@ -87,6 +87,7 @@ def test_rejects_evidence_from_another_build_or_machine(
     ("field", "value", "message"),
     [
         ("circleci_workflow_id", "workflow-123", "canonical UUID"),
+        ("circleci_workflow_id", "EB5C9349-B446-4F86-A2BC-DF7E61D4617A", "canonical UUID"),
         ("circleci_build_num", "0", "positive decimal"),
         ("circleci_build_num", "07426", "positive decimal"),
         ("circleci_build_num", "7426x", "positive decimal"),
@@ -128,6 +129,13 @@ def test_rejects_malformed_circleci_run_identity(valid_documents, field, value, 
     with pytest.raises(ValueError, match=message):
         MODULE.validate_evidence(machine, evidence, probe)
 
+
+def test_rejects_noncanonical_boot_id(valid_documents):
+    machine, evidence, probe = valid_documents
+    machine["boot_id"] = "boot-123"
+    evidence["outer_vm"]["boot_id"] = "boot-123"
+    with pytest.raises(ValueError, match="machine.boot_id must be a canonical UUID"):
+        MODULE.validate_evidence(machine, evidence, probe)
 
 def test_rejects_non_machine_executor_evidence(valid_documents):
     machine, evidence, probe = valid_documents
