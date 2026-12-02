@@ -1,0 +1,169 @@
+# OMNIS CircleCI per-attempt dispatch design
+
+**Status:** design proposal; not implemented or operationally accepted.
+
+**Scope:** define the missing CircleCI-specific dispatch layer between the existing OMNIS validation scheduler and CircleCI's GitHub App pipeline-run API. This document deliberately does not replace the existing tenant validation dispatch ledger or PostgreSQL queue.
+
+## 1. Existing architecture and the actual gap
+
+The repository already has these distinct components:
+
+- Migration 023: `omnis.tenant_validation_dispatch`, the tenant-scoped, single-use signed-manifest attempt ledger.
+- Migration 026: `omnis.tenant_validation_dispatch_queue`, the durable opaque queue for local/consumer delivery.
+- `ValidationDispatchPublisher`: provider-neutral publish boundary with fail-closed ambiguity handling.
+- `CircleCIOIDCVerifier`: V2/V3 JWT verification; V3 pins checkout source/ref and pipeline-config source/ref.
+- `CircleCIAttemptCredentialExchange`: callback-based exchange of a verified CircleCI identity for a short-lived attempt-bound credential.
+
+The missing component is not another generic validation-attempt ledger. It is a **CircleCI pipeline dispatch record** that maps exactly one existing OMNIS attempt to exactly one CircleCI pipeline invocation, records the external pipeline identity, and provides authoritative state for OIDC authorization.
+
+Migration 032 should add that provider-specific record only after the schema and recovery contract below have been reviewed. Do not overload `tenant_validation_dispatch` with CircleCI-specific fields, and do not treat the generic queue row as proof that a CircleCI pipeline was created.
+
+## 2. Proposed migration 032 contract
+
+Proposed filename: `032_circleci_attempt_pipeline_dispatch.sql`.
+
+Proposed table: `omnis.tenant_circleci_pipeline_dispatch`.
+
+The migration should be additive and preserve the existing dispatch ledger. It must not create login roles, passwords, API tokens, or deployment credentials.
+
+### Identity and immutable request fields
+
+Each row should contain:
+
+- Internal row UUID.
+- `tenant_id` and `attempt_id`, referencing the exact existing `tenant_validation_dispatch(tenant_id, attempt_id)` pair.
+- Expected CircleCI project UUID and exact project slug (for this repository, `gh/Leonydis138/all-projects`).
+- Pipeline definition UUID and exact checkout/config source and ref.
+- Immutable snapshot SHA-256 and patch SHA-256.
+- A canonical request fingerprint over the immutable, non-secret trigger request.
+- Trigger state and timestamps.
+- CircleCI pipeline UUID once confirmed.
+- Bounded normalized failure/reconciliation code; never raw HTTP response bodies, bearer tokens, or secrets.
+
+Required constraints:
+
+- Unique `(tenant_id, attempt_id)`: no second CircleCI trigger reservation for the same OMNIS attempt.
+- Unique non-null CircleCI pipeline UUID.
+- Foreign key to the existing tenant-scoped dispatch attempt.
+- Canonical lowercase 64-character SHA-256 checks.
+- Canonical UUID checks through PostgreSQL UUID types.
+- Forced RLS with active tenant/principal membership checks, matching the existing dispatch/queue policy conventions.
+- Immutable request identity and monotonic state transitions enforced by a database trigger.
+- No UPDATE/DELETE/TRUNCATE capability for ordinary `omnis_app` or the worker.
+
+### State machine
+
+Use explicit states:
+
+`prepared → triggering → triggered`
+
+Definitive rejection may transition to `rejected`. A timeout, connection reset after request transmission, malformed response, or lost acknowledgement must transition to `uncertain` (or remain visibly unresolved if the database is unavailable).
+
+Never automatically transition `uncertain → triggering`. CircleCI's trigger endpoint does not provide a documented idempotency key in this design; repeating a request can create duplicate paid machine jobs. Recovery must reconcile the external pipeline before any operator-approved fresh attempt is created.
+
+A row in `triggered` requires a valid CircleCI pipeline UUID and acknowledgement timestamp. A row in `prepared` must not have a trigger timestamp or pipeline UUID. A row in `rejected` must record a bounded normalized rejection code. An `uncertain` row must remain non-retryable until reconciled.
+
+## 3. Trigger adapter contract
+
+Add a separate scheduler-side adapter, for example `omnis/circleci_pipeline_trigger.py`.
+
+Responsibilities:
+
+1. Accept only a persisted `prepared` record returned by a tenant-scoped ledger operation; never accept caller-invented project, attempt, digest, or branch identity.
+2. Validate the configured project slug, pipeline definition UUID, checkout/config refs, and digest formats against operator-owned configuration.
+3. Persist `prepared → triggering` and commit before external HTTP I/O.
+4. Make exactly one HTTPS request to CircleCI API v2:
+   `POST /api/v2/project/{provider}/{organization}/{project}/pipeline/run`.
+5. Supply the configured GitHub App pipeline definition and checkout/config selection.
+6. Pass only non-secret pipeline parameters: canonical attempt UUID, snapshot SHA-256, and patch SHA-256.
+7. Never pass an OIDC token, worker credential, private patch, source snapshot, tenant data, DSN, or secret in pipeline parameters.
+8. Accept success only when the response is structurally valid and contains a canonical pipeline UUID; persist that UUID and `triggered` state.
+9. Treat transport ambiguity and malformed success responses as `uncertain`; do not retry the POST.
+10. Treat a definitive rejection as `rejected` with a bounded, sanitized code. Do not persist arbitrary provider response content.
+
+The CircleCI API token belongs only in the isolated scheduler's secret environment. It must not be stored in PostgreSQL, pipeline parameters, artifacts, logs, the API process, or the worker VM. The adapter must use bounded timeouts, TLS certificate/hostname verification, a strict response-size limit, and no automatic HTTP retries.
+
+## 4. OIDC V3 attempt authorizer
+
+The existing `CircleCIOIDCVerifier` verifies signed identity claims but does not itself prove that a token's job belongs to the specific pipeline recorded for an attempt.
+
+Add an authorizer behind the existing `CircleCIAttemptCredentialExchange.authorize_attempt` callback. It must:
+
+- Load the exact tenant/attempt dispatch record from PostgreSQL.
+- Require state `triggered`; reject `prepared`, `triggering`, `uncertain`, `rejected`, terminal, or abandoned attempts.
+- Compare the signed CircleCI project UUID with the recorded project UUID.
+- Require exact configured V3 checkout source/ref and config source/ref.
+- Verify workflow/job lineage against the recorded CircleCI pipeline UUID using CircleCI's authenticated read API (or another cryptographically equivalent, documented pipeline binding). The V3 identity object currently records project, workflow and job IDs plus source/ref claims; do not assume a pipeline-ID claim exists unless the token schema is independently confirmed.
+- Bind the resulting short-lived credential to the exact attempt and worker identity; enforce expiry and one-time/replay protections through the existing credential mechanism.
+- Fail closed when CircleCI lineage cannot be independently established, when provider API access fails, or when any claim/record differs.
+
+The CircleCI read API credential is scheduler/control-plane-only. Never trust a pipeline UUID, workflow ID, job ID, or project UUID supplied in an unsigned request body or pipeline parameter.
+
+## 5. Transactional reservation and duplicate suppression
+
+The scheduler must reserve the CircleCI dispatch row in the same PostgreSQL transaction that records the authoritative intent to launch the existing validation attempt. A unique tenant/attempt constraint is the final duplicate barrier.
+
+Because the external CircleCI call cannot participate in the PostgreSQL transaction:
+
+- Commit the reservation before making the request.
+- Commit `triggering` before network I/O.
+- Make one external request only.
+- Commit the returned pipeline UUID and `triggered` state after a valid acknowledgement.
+- On ambiguous outcome, record `uncertain` and stop.
+- Reconciliation may mark an uncertain row as triggered only after a unique exact pipeline match is established from CircleCI's authenticated API and its parameters/source/ref match the stored request fingerprint.
+- Zero matches or multiple matches remain unresolved and require operator intervention.
+- Never replay an uncertain reservation. A new validation attempt gets a new attempt UUID, nonce, manifest and reservation.
+
+## 6. Pipeline workflow contract
+
+The CircleCI workflow must remain disabled by default and retain the existing API-trigger, run-parameter, and exact free-credit acknowledgement gates.
+
+The machine job must:
+
+- Run as one dedicated CircleCI machine-executor job for one attempt.
+- Validate the canonical attempt UUID and SHA-256 parameters as untrusted selectors, then fetch the authoritative staged artifacts from the control plane.
+- Obtain `CIRCLE_OIDC_TOKEN_V3` inside the job; never pass it as a pipeline parameter or artifact.
+- Exchange the OIDC token over HTTPS for a short-lived credential only after the authorizer validates the exact recorded pipeline/job.
+- Fetch only the attempt's staged snapshot and patch; recompute both digests before execution.
+- Produce a signed, attempt-bound result and submit it to the existing collector contract.
+- Exit only after result handoff and cleanup status are durably recorded.
+- Discard the CircleCI machine environment at job completion; no persistent worker host or cloud resource should be created by this integration.
+
+No paid executor or cloud fallback is permitted. Before any real trigger, an operator must independently confirm CircleCI machine eligibility and available free credits. Until then, tests must use fake HTTP transports and must not contact CircleCI.
+
+## 7. Least-privilege database roles
+
+Migration 032 must not create roles. Extend the existing separately provisioned scheduler role only with the minimum columns needed to reserve and transition CircleCI dispatch rows. If the OIDC authorization endpoint is a separate process, use a separate read/authorize capability rather than giving it broad scheduler writes.
+
+The collector, queue consumer, tenant API role, and worker must not receive CircleCI trigger-table write access. Revoke broad/default privileges before applying the allowlist. Do not grant table ownership, BYPASSRLS, schema CREATE, DELETE, or TRUNCATE.
+
+## 8. Test and acceptance matrix
+
+Unit tests with injected fake HTTP and clock providers:
+
+- valid prepared row triggers exactly once and persists returned pipeline UUID;
+- repeated calls cannot trigger a second pipeline for the same attempt;
+- duplicate concurrent reservation loses on the unique constraint;
+- invalid project slug, definition, refs, attempt UUID, or digest rejected before I/O;
+- only the three approved non-secret parameters are sent;
+- bearer token never appears in request body, logs, exception text, or persisted row;
+- non-2xx definitive rejection is normalized and terminal;
+- timeout, reset, invalid JSON, oversized body, missing/invalid pipeline UUID become uncertain and are never retried;
+- persistence failure after external acceptance is treated as uncertain and is not retried;
+- OIDC wrong project, workflow/job outside the recorded pipeline, wrong checkout/config source/ref, wrong attempt, non-triggered state, expired token, and replay are rejected;
+- missing CircleCI lineage or unavailable read API fails closed;
+- two-tenant isolation and least-privilege grants are verified in PostgreSQL 16.
+
+Migration tests:
+
+- migration sequence remains contiguous at 032;
+- table has ENABLE and FORCE ROW LEVEL SECURITY;
+- uniqueness, foreign keys, digest checks, immutable identity and state transitions are tested;
+- runtime role can perform only the intended column-scoped operations;
+- ordinary API and worker roles cannot read or mutate the CircleCI dispatch table.
+
+Operational acceptance remains separate: a passing unit or migration test is not proof of a real CircleCI pipeline, machine VM, artifact transfer, signed result, or teardown. Do not enable production execution until the full evidence is attached to issue #263 and reviewed.
+
+## 9. Explicit non-goals
+
+This change must not trigger CircleCI, create cloud resources, enable production worker execution, install secrets, change billing, alter existing dispatch/queue semantics, or create/merge repository changes automatically. The PR is for human review only.
