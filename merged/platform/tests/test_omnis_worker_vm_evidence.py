@@ -45,7 +45,12 @@ def valid_documents():
             "boot_id": machine["boot_id"],
             "kernel": machine["kernel"],
         },
-        "container": {"teardown": "verified_removed"},
+        "container": {
+            "name": "omnis-acceptance-7426-123",
+            "id": "a" * 64,
+            "image_digest_ref": "python@sha256:" + "b" * 64,
+            "teardown": "verified_removed",
+        },
         "exit_code": 0,
     }
     probe = {
@@ -164,6 +169,31 @@ def test_rejects_unverified_teardown(valid_documents, teardown):
     machine, evidence, probe = valid_documents
     evidence["container"]["teardown"] = teardown
     with pytest.raises(ValueError, match="teardown"):
+        MODULE.validate_evidence(machine, evidence, probe)
+
+
+@pytest.mark.parametrize("field", ["name", "id", "image_digest_ref"])
+def test_rejects_missing_container_identity(valid_documents, field):
+    machine, evidence, probe = valid_documents
+    del evidence["container"][field]
+    with pytest.raises(ValueError, match=rf"container\\.{field}"):
+        MODULE.validate_evidence(machine, evidence, probe)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("name", "omnis-acceptance-7427-123", "build number"),
+        ("id", "container-id-123", "64-character lowercase Docker ID"),
+        ("id", "A" * 64, "64-character lowercase Docker ID"),
+        ("image_digest_ref", "python:3.12-slim", "digest-pinned Python image"),
+        ("image_digest_ref", "python@sha256:" + "B" * 64, "digest-pinned Python image"),
+    ],
+)
+def test_rejects_malformed_or_unbound_container_identity(valid_documents, field, value, message):
+    machine, evidence, probe = valid_documents
+    evidence["container"][field] = value
+    with pytest.raises(ValueError, match=message):
         MODULE.validate_evidence(machine, evidence, probe)
 
 
