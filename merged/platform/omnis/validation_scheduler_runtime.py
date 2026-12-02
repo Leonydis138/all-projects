@@ -14,6 +14,7 @@ import json
 import os
 import re
 from typing import Mapping
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -196,9 +197,23 @@ def build_validation_scheduler_from_env(environ: Mapping[str, str] | None = None
             "scheduler is enabled but required settings are missing: " + ", ".join(missing)
         )
     dsn = env[_DSN].strip()
-    if not dsn.startswith(("postgresql://", "postgres://")):
+    try:
+        parsed_dsn = urlsplit(dsn)
+        dsn_scheme = parsed_dsn.scheme
+        dsn_username = parsed_dsn.username
+        dsn_hostname = parsed_dsn.hostname
+    except ValueError as exc:
         raise ValidationSchedulerRuntimeConfigurationError(
-            f"{_DSN} must be a dedicated PostgreSQL DSN"
+            f"{_DSN} must be a valid PostgreSQL URL"
+        ) from exc
+    if (
+        dsn_scheme not in {"postgresql", "postgres"}
+        or dsn_username != "omnis_validation_scheduler"
+        or not dsn_hostname
+        or not parsed_dsn.path.strip("/")
+    ):
+        raise ValidationSchedulerRuntimeConfigurationError(
+            f"{_DSN} must connect directly as the non-owner omnis_validation_scheduler role"
         )
     principal = env[_PRINCIPAL].strip()
     try:
