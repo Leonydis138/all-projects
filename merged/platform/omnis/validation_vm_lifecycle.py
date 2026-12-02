@@ -139,7 +139,7 @@ class DisposableAttemptVMLifecycle:
                     # Even process-level interruptions from provider cleanup
                     # must not skip the independent lookup or evidence sink.
                     destroy_error = type(exc).__name__
-                    if fatal_exception is None:
+                    if not isinstance(exc, Exception) and fatal_exception is None:
                         fatal_exception = exc
                 try:
                     still_exists = self.provisioner.exists(vm_id=vm_id)
@@ -147,7 +147,7 @@ class DisposableAttemptVMLifecycle:
                 except BaseException as exc:
                     teardown_verification_error = type(exc).__name__
                     teardown = "verification_failed"
-                    if fatal_exception is None:
+                    if not isinstance(exc, Exception) and fatal_exception is None:
                         fatal_exception = exc
 
         completed = datetime.now(timezone.utc)
