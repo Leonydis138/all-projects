@@ -85,16 +85,19 @@ class CircleCIOIDCVerifier:
                  jwks_provider: Callable[[], Mapping[str, Any]],
                  clock: Callable[[], float] = time.time, clock_skew_seconds: int = 30,
                  token_version: str = "v2", allowed_config_source: str | None = None,
-                 allowed_config_ref: str | None = None):
+                 allowed_config_ref: str | None = None,
+                 allowed_checkout_ref: str | None = None):
         self.organization_id = _canonical_uuid(organization_id, "organization_id")
         self.project_id = _canonical_uuid(project_id, "project_id")
         if not isinstance(allowed_vcs_origin, str) or not allowed_vcs_origin.startswith("https://"):
             raise ValueError("allowed_vcs_origin must be an HTTPS origin")
         if not isinstance(allowed_vcs_ref_prefix, str) or not allowed_vcs_ref_prefix.startswith("refs/"):
             raise ValueError("allowed_vcs_ref_prefix must be a refs/ prefix")
-        if token_version not in {"v2", "v3"}:
+        if not isinstance(token_version, str) or token_version not in {"v2", "v3"}:
             raise ValueError("token_version must be v2 or v3")
         if token_version == "v3":
+            if not isinstance(allowed_checkout_ref, str) or not allowed_checkout_ref.startswith("refs/"):
+                raise ValueError("V3 tokens require an exact checkout ref")
             if not isinstance(allowed_config_source, str) or not allowed_config_source or "://" in allowed_config_source:
                 raise ValueError("V3 tokens require an exact config source without a URL scheme")
             if not isinstance(allowed_config_ref, str) or not allowed_config_ref.startswith("refs/"):
@@ -110,6 +113,7 @@ class CircleCIOIDCVerifier:
         self.allowed_checkout_source = self.allowed_vcs_origin.removeprefix("https://")
         self.allowed_config_source = allowed_config_source
         self.allowed_config_ref = allowed_config_ref
+        self.allowed_checkout_ref = allowed_checkout_ref
         self.jwks_provider = jwks_provider
         self.clock = clock
         self.clock_skew_seconds = clock_skew_seconds
@@ -188,8 +192,8 @@ class CircleCIOIDCVerifier:
         if self.token_version == "v3":
             if vcs_origin != self.allowed_checkout_source:
                 raise CircleCIOIDCError("OIDC checkout source is not allowed")
-            if not isinstance(vcs_ref, str) or not vcs_ref.startswith(self.allowed_vcs_ref_prefix):
-                raise CircleCIOIDCError("OIDC checkout ref is outside the allowed branch prefix")
+            if vcs_ref != self.allowed_checkout_ref:
+                raise CircleCIOIDCError("OIDC checkout ref does not match the configured exact ref")
             if config_source != self.allowed_config_source:
                 raise CircleCIOIDCError("OIDC config source is not allowed")
             if config_ref != self.allowed_config_ref:
