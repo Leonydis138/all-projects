@@ -57,6 +57,7 @@ MIGRATIONS = (
     "030_worker_runtime_least_privilege_grants.sql",
     "031_worker_nonce_and_evidence_grants.sql",
     "032_circleci_attempt_pipeline_dispatch.sql",
+    "033_circleci_github_app_project_slug.sql",
 )
 
 
