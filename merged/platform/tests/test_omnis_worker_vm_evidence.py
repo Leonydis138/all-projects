@@ -219,13 +219,17 @@ def test_rejects_unexpected_probe_schema(valid_documents):
         MODULE.validate_evidence(machine, evidence, probe)
 
 
-def test_cli_accepts_a_complete_artifact_packet(tmp_path, valid_documents):
+def test_cli_accepts_a_complete_artifact_packet(
+    tmp_path, valid_documents, valid_container_inspect
+):
     filenames = (
         "machine-job-execution.json",
         "worker-vm-isolation-evidence.json",
         "container-probe.json",
+        "container-inspect.json",
     )
-    for filename, document in zip(filenames, valid_documents):
+    documents = (*valid_documents, valid_container_inspect)
+    for filename, document in zip(filenames, documents):
         (tmp_path / filename).write_text(json.dumps(document), encoding="utf-8")
 
     assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 0
@@ -243,3 +247,105 @@ def test_cli_fails_closed_when_an_artifact_is_missing(tmp_path, valid_documents,
     assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 1
     assert "OMNIS worker VM evidence rejected" in capsys.readouterr().err
 
+
+
+@pytest.fixture
+def valid_container_inspect(valid_documents):
+    _machine, evidence, _probe = valid_documents
+    container = evidence["container"]
+    return [
+        {
+            "Id": container["id"],
+            "Name": "/" + container["name"],
+            "Config": {"Image": container["image_digest_ref"]},
+            "HostConfig": {
+                "NetworkMode": "none",
+                "ReadonlyRootfs": True,
+                "CapDrop": ["ALL"],
+                "CapAdd": None,
+                "SecurityOpt": ["no-new-privileges:true"],
+                "Privileged": False,
+                "PidsLimit": 128,
+                "Memory": 1073741824,
+                "MemorySwap": 1073741824,
+                "NanoCpus": 1000000000,
+                "Tmpfs": {"/tmp": "rw,noexec,nosuid,size=16m"},
+            },
+        }
+    ]
+
+
+def test_accepts_docker_inspect_bound_to_the_evidence(valid_documents, valid_container_inspect):
+    _machine, evidence, _probe = valid_documents
+    MODULE.validate_container_inspect(evidence, valid_container_inspect)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("Id", "f" * 64, "ID does not match"),
+        ("Name", "/omnis-acceptance-9999-123", "name does not match"),
+    ],
+)
+def test_rejects_docker_inspect_from_another_container(
+    valid_documents, valid_container_inspect, field, value, message
+):
+    _machine, evidence, _probe = valid_documents
+    valid_container_inspect[0][field] = value
+    with pytest.raises(ValueError, match=message):
+        MODULE.validate_container_inspect(evidence, valid_container_inspect)
+
+
+def test_rejects_docker_inspect_with_a_different_image(valid_documents, valid_container_inspect):
+    _machine, evidence, _probe = valid_documents
+    valid_container_inspect[0]["Config"]["Image"] = "python:3.12-slim"
+    with pytest.raises(ValueError, match="image does not match"):
+        MODULE.validate_container_inspect(evidence, valid_container_inspect)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("NetworkMode", "bridge"),
+        ("ReadonlyRootfs", False),
+        ("CapDrop", []),
+        ("CapAdd", ["NET_ADMIN"]),
+        ("SecurityOpt", []),
+        ("Privileged", True),
+        ("PidsLimit", 129),
+        ("Memory", 0),
+        ("MemorySwap", 0),
+        ("NanoCpus", 0),
+        ("Tmpfs", {"/tmp": "rw,exec,suid,size=1g"}),
+    ],
+)
+def test_rejects_docker_inspect_without_required_isolation(
+    valid_documents, valid_container_inspect, field, value
+):
+    _machine, evidence, _probe = valid_documents
+    valid_container_inspect[0]["HostConfig"][field] = value
+    with pytest.raises(ValueError, match="required isolation settings"):
+        MODULE.validate_container_inspect(evidence, valid_container_inspect)
+
+
+@pytest.mark.parametrize("inspect_document", [None, {}, [], [{}, {}]])
+def test_rejects_missing_or_ambiguous_docker_inspect(
+    valid_documents, inspect_document
+):
+    _machine, evidence, _probe = valid_documents
+    with pytest.raises(ValueError, match="exactly one JSON object"):
+        MODULE.validate_container_inspect(evidence, inspect_document)
+
+
+def test_cli_fails_closed_when_container_inspect_is_missing(
+    tmp_path, valid_documents
+):
+    filenames = (
+        "machine-job-execution.json",
+        "worker-vm-isolation-evidence.json",
+        "container-probe.json",
+    )
+    for filename, document in zip(filenames, valid_documents):
+        (tmp_path / filename).write_text(json.dumps(document), encoding="utf-8")
+
+    assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 1
