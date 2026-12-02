@@ -5,7 +5,11 @@ from uuid import uuid4
 
 import pytest
 
-from omnis.circleci_lineage import CircleCILineageError, CircleCIPipelineLineageVerifier
+from omnis.circleci_lineage import (
+    CircleCIAPIv2Reader,
+    CircleCILineageError,
+    CircleCIPipelineLineageVerifier,
+)
 
 PIPELINE = str(uuid4())
 WORKFLOW = str(uuid4())
@@ -126,3 +130,50 @@ def test_rejects_noncanonical_pipeline_uuid_before_api_call():
     with pytest.raises(CircleCILineageError, match="canonical UUID"):
         verifier.verify(pipeline_id=PIPELINE.upper(), identity=identity())
     assert api.calls == []
+
+
+class FakeReadTransport:
+    def __init__(self, status=200, payload=None):
+        import json
+        self.status = status
+        self.payload = json.dumps(payload if payload is not None else {"id": PIPELINE}).encode()
+        self.calls = []
+
+    def __call__(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.status, self.payload
+
+
+def test_read_api_client_uses_bearer_header_and_only_get_transport():
+    transport = FakeReadTransport(payload={"id": PIPELINE, "project_slug": PROJECT_SLUG})
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=transport)
+    assert reader(f"/pipeline/{PIPELINE}")["id"] == PIPELINE
+    request = transport.calls[0]
+    assert request["url"] == f"https://circleci.com/api/v2/pipeline/{PIPELINE}"
+    assert request["headers"]["Authorization"] == "Bearer test-api-token"
+    assert request["params"] is None
+    assert "test-api-token" not in request["url"]
+
+
+def test_read_api_client_allows_only_expected_read_endpoints():
+    transport = FakeReadTransport()
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=transport)
+    with pytest.raises(CircleCILineageError, match="not an allowed"):
+        reader("/project/gh/org/repo/pipeline/run")
+    with pytest.raises(CircleCILineageError, match="not an allowed"):
+        reader(f"/workflow/{WORKFLOW}/cancel")
+    assert transport.calls == []
+
+
+def test_read_api_client_fails_closed_on_rate_limit_and_malformed_json():
+    rate_limited = CircleCIAPIv2Reader(
+        api_token="test-api-token", transport=FakeReadTransport(status=429)
+    )
+    with pytest.raises(CircleCILineageError, match="HTTP 429"):
+        rate_limited(f"/pipeline/{PIPELINE}")
+    class BadJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, b"{not-json"
+    malformed = CircleCIAPIv2Reader(api_token="test-api-token", transport=BadJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        malformed(f"/pipeline/{PIPELINE}")
