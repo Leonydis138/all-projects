@@ -222,6 +222,7 @@ def test_download_rejects_receipt_size_mismatch(monkeypatch):
     attempt = str(uuid4())
     client, _, _ = backend(monkeypatch, Response(b"abc", {
         "Content-Length": "3",
+        "Content-Type": "application/octet-stream",
         "X-OMNIS-Attempt-ID": attempt,
         "X-OMNIS-Artifact-Name": "patch.diff",
         "X-OMNIS-Artifact-SHA256": hashlib.sha256(b"abc").hexdigest(),
