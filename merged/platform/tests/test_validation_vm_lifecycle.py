@@ -273,9 +273,10 @@ def test_provider_timestamps_are_required_and_timezone_aware(timestamp_changes):
     )
     attempt = str(uuid4())
 
-    with pytest.raises(ValidationVMLifecycleError, match="provider-reported|invalid|timezone-naive"):
-        lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
+    outcome = lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
 
+    assert outcome.state == "execution_failed"
+    assert outcome.evidence["execution_error"] == "ValidationVMLifecycleError"
     assert provisioner.destroyed == [f"vm-{attempt}"]
     assert provisioner.exists_checks == [f"vm-{attempt}"]
     if "created_at" in timestamp_changes:
@@ -306,9 +307,10 @@ def test_provider_expiry_must_match_requested_ttl():
     )
     attempt = str(uuid4())
 
-    with pytest.raises(ValidationVMLifecycleError, match="does not match the requested TTL"):
-        lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
+    outcome = lifecycle.run(attempt_id=attempt, execute=lambda vm: "must not execute")
 
+    assert outcome.state == "execution_failed"
+    assert outcome.evidence["execution_error"] == "ValidationVMLifecycleError"
     assert provisioner.destroyed == [f"vm-{attempt}"]
     assert provisioner.exists_checks == [f"vm-{attempt}"]
     assert evidence[0]["expires_at"] is not None
