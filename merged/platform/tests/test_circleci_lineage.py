@@ -231,3 +231,17 @@ def test_read_api_client_rejects_duplicate_json_object_keys_at_every_level(raw):
     reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=RawJsonTransport())
     with pytest.raises(CircleCILineageError, match="malformed JSON"):
         reader(f"/pipeline/{PIPELINE}")
+
+
+@pytest.mark.parametrize(
+    "constant",
+    [b"NaN", b"Infinity", b"-Infinity"],
+)
+def test_read_api_client_rejects_nonstandard_json_numeric_constants(constant):
+    class NonstandardJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, b'{"id":"' + PIPELINE.encode() + b'","nested":{"value":' + constant + b"}}"
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=NonstandardJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        reader(f"/pipeline/{PIPELINE}")
