@@ -232,6 +232,10 @@ def test_runner_cancels_active_container_and_verifies_removal(monkeypatch, tmp_p
             return SimpleNamespace(returncode=0, stdout="sha256:" + "b" * 64, stderr="")
         if args[1] == "create":
             return SimpleNamespace(returncode=0, stdout="a" * 64, stderr="")
+        if args[1:3] == ["container", "inspect"]:
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr="Error: No such object: " + args[-1]
+            )
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     class FakeProcess:
@@ -277,3 +281,41 @@ def test_runner_cancels_active_container_and_verifies_removal(monkeypatch, tmp_p
     assert result.report["cancelled"] is True
     assert any(args[1:3] == ["kill", "a" * 64] for args in calls)
     assert any(args[1:3] == ["rm", "--force"] for args in calls)
+    assert any(args[1:3] == ["container", "inspect"] for args in calls)
+    assert result.report["cleanup_verified"] is True
+
+
+@pytest.mark.parametrize(
+    "returncode,stdout,stderr",
+    [
+        (0, "a" * 64, ""),
+        (1, "", "Cannot connect to the Docker daemon"),
+        (1, "unexpected", "Error: No such object: container-id"),
+        (2, "", "Error: No such object: container-id"),
+    ],
+)
+def test_container_teardown_verification_fails_closed(
+    monkeypatch, returncode, stdout, stderr
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=returncode, stdout=stdout, stderr=stderr
+        ),
+    )
+    with pytest.raises(ValidationWorkerError, match="independently verify"):
+        DockerValidationRunner()._verify_container_absent("container-id")
+
+
+def test_container_teardown_verification_accepts_only_exact_absence(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stdout="", stderr="Error: No such object: container-id"
+        ),
+    )
+    DockerValidationRunner()._verify_container_absent("container-id")
