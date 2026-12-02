@@ -130,6 +130,15 @@ queue messages and runs the expired-lease reaper. Follow the exact scheduler
 grants documented in `migrations/README.md`; do not give scheduler access to
 worker private keys.
 
+If the scheduler's dispatch call raises after artifact staging, treat the
+publication outcome as uncertain: the signed dispatch may already be persisted
+or its queue message may already be committed. The service therefore retains
+the attempt artifact and marks the attempt non-reusable instead of deleting
+data that a worker may still need. Reconcile the tenant-scoped dispatch ledger,
+queue message, and worker/collector evidence before any operator cleanup.
+Never delete the artifact merely because the dispatch caller observed an
+exception; absence of a successful response is not proof of non-publication.
+
 ### Result collector
 
 The collector verifies both signatures and commits validation evidence, audit
