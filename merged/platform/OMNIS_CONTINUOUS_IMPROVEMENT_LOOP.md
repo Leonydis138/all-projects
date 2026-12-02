@@ -118,6 +118,8 @@ Each run should report:
 
 Set hard per-run and daily model-call budgets, maximum patch size, maximum execution time, and a circuit breaker for repeated provider or validation failures. No-op ticks should exit cleanly without opening empty PRs.
 
+Human-readable inspection summaries must treat issue and pull-request titles as untrusted display data: remove terminal control and bidirectional formatting controls, bound their length, and escape Markdown before rendering them.
+
 ## 10. Rollout plan
 
 ### Phase A — reviewed foundation
