@@ -34,7 +34,7 @@ def _is_canonical_uuid(value: str) -> bool:
         parsed = UUID(value)
     except (ValueError, AttributeError):
         return False
-    return str(parsed) == value.lower()
+    return str(parsed) == value
 
 
 def _validate_circleci_identity(machine: Mapping[str, Any]) -> None:
@@ -95,6 +95,8 @@ def validate_evidence(machine: Any, evidence: Any, probe: Any) -> None:
         _required_text(machine, field, "machine")
 
     _validate_circleci_identity(machine)
+    if not _is_canonical_uuid(machine["boot_id"]):
+        raise ValueError("machine.boot_id must be a canonical UUID")
 
     if machine.get("machine_executor") is not True:
         raise ValueError("machine execution evidence does not identify a machine executor")
