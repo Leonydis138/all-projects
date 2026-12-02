@@ -345,10 +345,15 @@ class DockerValidationRunner:
             if create.returncode != 0:
                 detail = (create.stderr or create.stdout or "unknown Docker error")[-2000:]
                 raise ValidationWorkerError("Docker container creation failed: " + detail)
+            # A successful create has allocated a named container even if the
+            # CLI response is malformed. Mark it for cleanup before validating
+            # stdout, and use our generated name as the safe fallback reference.
+            created = True
+            container_ref = container_name
             container_id = create.stdout.strip()
             if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
                 raise ValidationWorkerError("Docker returned an invalid container identifier")
-            created = True
+            container_ref = container_id
             try:
                 copied = subprocess.run(
                     [self.docker_binary, "cp", "--archive", f"{workspace}/.",
@@ -413,14 +418,14 @@ class DockerValidationRunner:
                 if created:
                     try:
                         removed = subprocess.run(
-                            [self.docker_binary, "rm", "--force", container_id],
+                            [self.docker_binary, "rm", "--force", container_ref],
                             capture_output=True, timeout=15, check=False,
                         )
                     except (OSError, subprocess.TimeoutExpired) as exc:
                         raise ValidationWorkerError("unable to remove validation container") from exc
                     if removed.returncode != 0:
                         raise ValidationWorkerError("Docker could not remove validation container")
-                    self._verify_container_absent(container_id)
+                    self._verify_container_absent(container_ref)
 
         completed = datetime.now(timezone.utc)
         report = {
