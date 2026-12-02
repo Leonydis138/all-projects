@@ -94,6 +94,13 @@ class DisposableAttemptVMLifecycle:
             raise ValidationVMLifecycleError(f"VM provisioner returned a timezone-naive {name}")
         return parsed.astimezone(timezone.utc)
 
+    @staticmethod
+    def _require_unexpired(expires_at: datetime) -> None:
+        if expires_at <= datetime.now(timezone.utc):
+            raise ValidationVMLifecycleError(
+                "provider-reported VM expiry has already elapsed"
+            )
+
     def run(self, *, attempt_id: str, execute: Callable[[AttemptVM], Any]) -> AttemptVMOutcome:
         attempt = self._attempt_id(attempt_id)
         if not callable(execute):
@@ -130,9 +137,14 @@ class DisposableAttemptVMLifecycle:
                 raise ValidationVMLifecycleError(
                     "provider-reported VM expiry does not match the requested positive TTL"
                 )
+            self._require_unexpired(provider_expires_at)
             self.provisioner.wait_ready(
                 vm_id=vm_id, timeout_seconds=self.ready_timeout_seconds
             )
+            # Readiness can consume the remaining provider TTL. Never start
+            # worker execution if the provider-reported expiry elapsed while
+            # the VM was becoming ready.
+            self._require_unexpired(provider_expires_at)
             ready = True
             vm = AttemptVM(
                 vm_id=vm_id,
