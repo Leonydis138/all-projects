@@ -232,6 +232,8 @@ class HTTPSArtifactTransferBackend:
         content, headers = self._request(
             request, expected_status=200, max_response_bytes=self.max_bytes
         )
+        if headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/octet-stream":
+            raise ArtifactTransferError("artifact download content type is invalid")
         try:
             size_text = headers["X-OMNIS-Artifact-Size"]
             if not re.fullmatch(r"[0-9]{1,12}", size_text):
