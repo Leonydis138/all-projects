@@ -544,6 +544,12 @@ whose build number matches the recorded value. These checks reject malformed
 or internally inconsistent identifiers, but they do not cryptographically
 authenticate an artifact or replace the separate worker-signature protocol.
 
+The container record must also identify the exact acceptance container: its
+name must include the recorded CircleCI build number, its Docker ID must be a
+64-character lowercase hexadecimal value, and its image reference must be the
+digest-pinned `python@sha256:<digest>` form. Missing container identity or a
+mutable image tag is rejected before the packet can be accepted.
+
 This is an artifact-provenance consistency check for the CircleCI machine/Docker
 smoke test. It does not establish a disposable cloud VM per validation attempt,
 a deployed remote worker, authenticated cross-host transfer, or production
