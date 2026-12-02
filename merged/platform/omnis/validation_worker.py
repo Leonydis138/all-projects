@@ -351,10 +351,10 @@ class DockerValidationRunner:
             created = True
             container_ref = container_name
             container_id = create.stdout.strip()
-            if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
-                raise ValidationWorkerError("Docker returned an invalid container identifier")
-            container_ref = container_id
             try:
+                if not re.fullmatch(r"[0-9a-f]{12,64}", container_id):
+                    raise ValidationWorkerError("Docker returned an invalid container identifier")
+                container_ref = container_id
                 copied = subprocess.run(
                     [self.docker_binary, "cp", "--archive", f"{workspace}/.",
                      f"{container_id}:/workspace/"],
