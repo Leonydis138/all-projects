@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from merged.platform.omnis.circleci_attempt_authorizer import (
+from omnis.circleci_attempt_authorizer import (
     CircleCIAttemptAuthorizationError,
     PostgresCircleCIAttemptAuthorizer,
 )
