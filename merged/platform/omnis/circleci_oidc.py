@@ -72,6 +72,9 @@ class CircleCIIdentity:
     vcs_ref: str
     issued_at: int
     expires_at: int
+    token_version: str = "v2"
+    config_source: str | None = None
+    config_ref: str | None = None
 
 
 class CircleCIOIDCVerifier:
@@ -80,13 +83,22 @@ class CircleCIOIDCVerifier:
     def __init__(self, *, organization_id: str, project_id: str,
                  allowed_vcs_origin: str, allowed_vcs_ref_prefix: str,
                  jwks_provider: Callable[[], Mapping[str, Any]],
-                 clock: Callable[[], float] = time.time, clock_skew_seconds: int = 30):
+                 clock: Callable[[], float] = time.time, clock_skew_seconds: int = 30,
+                 token_version: str = "v2", allowed_config_source: str | None = None,
+                 allowed_config_ref: str | None = None):
         self.organization_id = _canonical_uuid(organization_id, "organization_id")
         self.project_id = _canonical_uuid(project_id, "project_id")
         if not isinstance(allowed_vcs_origin, str) or not allowed_vcs_origin.startswith("https://"):
             raise ValueError("allowed_vcs_origin must be an HTTPS origin")
         if not isinstance(allowed_vcs_ref_prefix, str) or not allowed_vcs_ref_prefix.startswith("refs/"):
             raise ValueError("allowed_vcs_ref_prefix must be a refs/ prefix")
+        if token_version not in {"v2", "v3"}:
+            raise ValueError("token_version must be v2 or v3")
+        if token_version == "v3":
+            if not isinstance(allowed_config_source, str) or not allowed_config_source or "://" in allowed_config_source:
+                raise ValueError("V3 tokens require an exact config source without a URL scheme")
+            if not isinstance(allowed_config_ref, str) or not allowed_config_ref.startswith("refs/"):
+                raise ValueError("V3 tokens require an exact config ref")
         if not callable(jwks_provider) or not callable(clock):
             raise ValueError("JWKS provider and clock must be callable")
         if isinstance(clock_skew_seconds, bool) or not isinstance(clock_skew_seconds, int) or not 0 <= clock_skew_seconds <= 120:
@@ -94,6 +106,10 @@ class CircleCIOIDCVerifier:
         self.issuer = f"https://oidc.circleci.com/org/{self.organization_id}"
         self.allowed_vcs_origin = allowed_vcs_origin.rstrip("/")
         self.allowed_vcs_ref_prefix = allowed_vcs_ref_prefix
+        self.token_version = token_version
+        self.allowed_checkout_source = self.allowed_vcs_origin.removeprefix("https://")
+        self.allowed_config_source = allowed_config_source
+        self.allowed_config_ref = allowed_config_ref
         self.jwks_provider = jwks_provider
         self.clock = clock
         self.clock_skew_seconds = clock_skew_seconds
@@ -152,21 +168,44 @@ class CircleCIOIDCVerifier:
         project_id = claims.get("oidc.circleci.com/project-id")
         workflow_id = claims.get("oidc.circleci.com/workflow-id")
         job_id = claims.get("oidc.circleci.com/job-id")
-        vcs_origin = claims.get("oidc.circleci.com/vcs-origin")
-        vcs_ref = claims.get("oidc.circleci.com/vcs-ref")
         subject = claims.get("sub")
+        if self.token_version == "v3":
+            vcs_origin = claims.get("oidc.circleci.com/checkout-source")
+            vcs_ref = claims.get("oidc.circleci.com/checkout-ref")
+            config_source = claims.get("oidc.circleci.com/config-source")
+            config_ref = claims.get("oidc.circleci.com/config-ref")
+        else:
+            vcs_origin = claims.get("oidc.circleci.com/vcs-origin")
+            vcs_ref = claims.get("oidc.circleci.com/vcs-ref")
+            config_source = claims.get("oidc.circleci.com/config-source")
+            config_ref = claims.get("oidc.circleci.com/config-ref")
         for field, value in (("project-id", project_id), ("workflow-id", workflow_id), ("job-id", job_id)):
             _canonical_uuid(value, f"CircleCI {field}")
         if project_id != self.project_id:
             raise CircleCIOIDCError("OIDC project claim does not match configured project")
         if not isinstance(subject, str) or not subject or len(subject) > 1024:
             raise CircleCIOIDCError("OIDC subject is missing or malformed")
-        if vcs_origin != self.allowed_vcs_origin:
-            raise CircleCIOIDCError("OIDC VCS origin is not allowed")
-        if not isinstance(vcs_ref, str) or not vcs_ref.startswith(self.allowed_vcs_ref_prefix):
-            raise CircleCIOIDCError("OIDC VCS ref is outside the allowed branch prefix")
-        return CircleCIIdentity(self.issuer, subject, project_id, workflow_id, job_id,
-                                vcs_origin, vcs_ref, issued, expires)
+        if self.token_version == "v3":
+            if vcs_origin != self.allowed_checkout_source:
+                raise CircleCIOIDCError("OIDC checkout source is not allowed")
+            if not isinstance(vcs_ref, str) or not vcs_ref.startswith(self.allowed_vcs_ref_prefix):
+                raise CircleCIOIDCError("OIDC checkout ref is outside the allowed branch prefix")
+            if config_source != self.allowed_config_source:
+                raise CircleCIOIDCError("OIDC config source is not allowed")
+            if config_ref != self.allowed_config_ref:
+                raise CircleCIOIDCError("OIDC config ref does not match the configured exact ref")
+            identity_vcs_origin = "https://" + vcs_origin
+        else:
+            if vcs_origin != self.allowed_vcs_origin:
+                raise CircleCIOIDCError("OIDC VCS origin is not allowed")
+            if not isinstance(vcs_ref, str) or not vcs_ref.startswith(self.allowed_vcs_ref_prefix):
+                raise CircleCIOIDCError("OIDC VCS ref is outside the allowed branch prefix")
+            identity_vcs_origin = vcs_origin
+        return CircleCIIdentity(
+            self.issuer, subject, project_id, workflow_id, job_id,
+            identity_vcs_origin, vcs_ref, issued, expires,
+            self.token_version, config_source, config_ref,
+        )
 
 
 class CircleCIAttemptCredentialExchange:
