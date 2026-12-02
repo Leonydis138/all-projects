@@ -148,3 +148,55 @@ def test_transfer_rejects_malformed_backend_receipt_field_types(
                 bearer_token="short-lived-token",
                 expected_sha256=digest,
             )
+
+class WrongReceiptTypeBackend:
+    """Simulates an untrusted backend returning a mapping instead of a receipt."""
+
+    def __init__(self, content: bytes):
+        self.content = content
+
+    def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
+        return {
+            "attempt_id": attempt_id,
+            "artifact_name": artifact_name,
+            "sha256": sha256,
+            "size_bytes": len(content),
+        }
+
+    def get(self, *, attempt_id, artifact_name, bearer_token):
+        digest = hashlib.sha256(self.content).hexdigest()
+        return (
+            {
+                "attempt_id": attempt_id,
+                "artifact_name": artifact_name,
+                "sha256": digest,
+                "size_bytes": len(self.content),
+            },
+            self.content,
+        )
+
+
+@pytest.mark.parametrize("operation", ["upload", "download"])
+def test_transfer_rejects_backend_result_that_is_not_a_receipt_instance(operation):
+    content = b"x"
+    digest = hashlib.sha256(content).hexdigest()
+    attempt = str(uuid4())
+    transfer = VerifiedArtifactTransfer(WrongReceiptTypeBackend(content))
+
+    with pytest.raises(ArtifactTransferError, match="invalid receipt"):
+        if operation == "upload":
+            transfer.upload(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                content=content,
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+        else:
+            transfer.download(
+                attempt_id=attempt,
+                artifact_name="patch.diff",
+                bearer_token="short-lived-token",
+                expected_sha256=digest,
+            )
+
