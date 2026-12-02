@@ -49,7 +49,21 @@ def _write_fake_docker(tmp_path: Path) -> Path:
         """#!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in
-  info|pull|rm)
+  info)
+    if [[ "${FAKE_DOCKER_INFO_EXIT:-0}" != "0" ]]; then
+      echo "simulated Docker info failure" >&2
+      exit "${FAKE_DOCKER_INFO_EXIT}"
+    fi
+    exit 0
+    ;;
+  pull)
+    if [[ "${FAKE_DOCKER_PULL_EXIT:-0}" != "0" ]]; then
+      echo "simulated Docker image pull failure" >&2
+      exit "${FAKE_DOCKER_PULL_EXIT}"
+    fi
+    exit 0
+    ;;
+  rm)
     exit 0
     ;;
   image)
@@ -133,3 +147,44 @@ def test_machine_acceptance_requires_successful_independent_teardown_check(
             encoding="utf-8"
         )
         assert present == ps_output
+
+@pytest.mark.parametrize(
+    ("failure_env", "expected_message"),
+    [
+        ("FAKE_DOCKER_INFO_EXIT", "Docker daemon is unavailable"),
+        ("FAKE_DOCKER_PULL_EXIT", "simulated Docker image pull failure"),
+    ],
+)
+def test_machine_acceptance_records_preflight_failure_before_container_creation(
+    tmp_path: Path, failure_env: str, expected_message: str
+) -> None:
+    fake_bin = _write_fake_docker(tmp_path)
+    artifacts = tmp_path / "artifacts"
+    env = os.environ.copy()
+    env.update(
+        {
+            "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
+            "OMNIS_ACCEPTANCE_ARTIFACT_DIR": str(artifacts),
+            "DOCKER_INSPECT_JSON": str(tmp_path / "container-inspect.json"),
+            failure_env: "1",
+        }
+    )
+
+    result = subprocess.run(
+        ["bash", str(SCRIPT)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+
+    evidence_path = artifacts / "worker-vm-isolation-evidence.json"
+    assert evidence_path.is_file(), result.stdout + result.stderr
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert expected_message in result.stderr
+    assert evidence["container"]["id"] == ""
+    assert evidence["container"]["teardown"] == "container_not_created"
+    assert evidence["exit_code"] == 1
+
