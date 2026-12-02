@@ -245,3 +245,30 @@ def test_read_api_client_rejects_nonstandard_json_numeric_constants(constant):
     reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=NonstandardJsonTransport())
     with pytest.raises(CircleCILineageError, match="malformed JSON"):
         reader(f"/pipeline/{PIPELINE}")
+
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b'{"nested":{"value":1e999}}',
+        b'{"nested":{"value":-1e999}}',
+    ],
+)
+def test_read_api_client_rejects_exponent_values_that_overflow_to_infinity(raw):
+    class OverflowJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, raw
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=OverflowJsonTransport())
+    with pytest.raises(CircleCILineageError, match="malformed JSON"):
+        reader(f"/pipeline/{PIPELINE}")
+
+
+def test_read_api_client_accepts_finite_exponent_values():
+    class FiniteJsonTransport:
+        def __call__(self, **kwargs):
+            return 200, b'{"nested":{"value":1e308}}'
+
+    reader = CircleCIAPIv2Reader(api_token="test-api-token", transport=FiniteJsonTransport())
+    assert reader(f"/pipeline/{PIPELINE}")["nested"]["value"] == 1e308
