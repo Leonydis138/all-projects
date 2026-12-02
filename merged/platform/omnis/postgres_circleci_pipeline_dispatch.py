@@ -162,14 +162,17 @@ class PostgresCircleCIPipelineDispatchLedger:
         tenant = self._uuid(tenant_id, "tenant_id")
         principal = self._uuid(principal_id, "principal_id")
         attempt = self._uuid(attempt_id, "attempt_id")
-        if timestamp_column not in {"triggering_at", "triggered_at"}:
+        if timestamp_column not in {None, "triggering_at", "triggered_at"}:
             raise CircleCIPipelineDispatchLedgerError("invalid CircleCI dispatch timestamp column")
         if failure_code is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
             raise CircleCIPipelineDispatchLedgerError("failure_code is invalid")
         pipeline = self._uuid(pipeline_id, "pipeline_id") if pipeline_id is not None else None
         now = datetime.now(timezone.utc)
-        assignments = ["state=%s", f"{timestamp_column}=%s"]
-        params: list[Any] = [next_state, now]
+        assignments = ["state=%s"]
+        params: list[Any] = [next_state]
+        if timestamp_column is not None:
+            assignments.append(f"{timestamp_column}=%s")
+            params.append(now)
         if pipeline is not None:
             assignments.append("circleci_pipeline_id=%s")
             params.append(pipeline)
@@ -216,7 +219,7 @@ class PostgresCircleCIPipelineDispatchLedger:
                       failure_code: str):
         return self._transition(
             tenant_id=tenant_id, principal_id=principal_id, attempt_id=attempt_id,
-            expected_state="triggering", next_state="rejected", timestamp_column="triggering_at",
+            expected_state="triggering", next_state="rejected", timestamp_column=None,
             failure_code=failure_code,
         )
 
@@ -224,6 +227,6 @@ class PostgresCircleCIPipelineDispatchLedger:
                        failure_code: str):
         return self._transition(
             tenant_id=tenant_id, principal_id=principal_id, attempt_id=attempt_id,
-            expected_state="triggering", next_state="uncertain", timestamp_column="triggering_at",
+            expected_state="triggering", next_state="uncertain", timestamp_column=None,
             failure_code=failure_code,
         )
