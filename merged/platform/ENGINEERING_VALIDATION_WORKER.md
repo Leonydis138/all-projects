@@ -537,3 +537,24 @@ This is an artifact-provenance consistency check for the CircleCI machine/Docker
 smoke test. It does not establish a disposable cloud VM per validation attempt,
 a deployed remote worker, authenticated cross-host transfer, or production
 worker acceptance; those remain separate gates under issue #263.
+
+## Machine acceptance preflight failure evidence
+
+The Docker machine-acceptance script installs its `EXIT` cleanup/evidence trap
+before checking the Docker CLI, daemon, or pulling the pinned probe image.
+Failures in those preflight stages therefore produce
+`worker-vm-isolation-evidence.json` with a non-zero exit code and
+`container_not_created` teardown state. This is diagnostic evidence only;
+it must never be interpreted as a successful isolation run.
+
+The artifact directory must be creatable and Python 3 must be available before
+the trap can write the JSON record. CircleCI cancellation or hard job timeout
+can still prevent ordinary post-step artifact storage, so those cases require
+separate always-run cleanup/retention handling.
+
+Focused regression command:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_omnis_worker_vm_acceptance_script.py
+```
+
