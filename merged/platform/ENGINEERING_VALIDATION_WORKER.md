@@ -518,6 +518,8 @@ The CircleCI machine acceptance probe does not treat a failed `docker inspect` a
 
 This verifies the Docker sandbox only. It does not establish a concrete cloud VM provider lifecycle, remote worker execution, or production worker acceptance; those remain separate gates under issue #263.
 
+The fake-Docker regression fixture models container presence: `create` marks the exact container ID present, successful `rm -f` removes it, and failed or omitted removal leaves it visible to `ps`. The fake emits an empty result only for the exact `-a --no-trunc --filter id=<container-id> --format {{.ID}}` query. The test also asserts that both the removal request and exact-ID verification command were issued, preventing a permissive stub from producing a false pass.
+
 
 ## CircleCI machine evidence provenance
 
