@@ -176,7 +176,7 @@ def test_rejects_unverified_teardown(valid_documents, teardown):
 def test_rejects_missing_container_identity(valid_documents, field):
     machine, evidence, probe = valid_documents
     del evidence["container"][field]
-    with pytest.raises(ValueError, match=rf"container\\.{field}"):
+    with pytest.raises(ValueError, match=rf"container\.{field}"):
         MODULE.validate_evidence(machine, evidence, probe)
 
 
