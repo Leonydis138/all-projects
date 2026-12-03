@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 import threading
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -356,9 +356,8 @@ def test_lease_renewal_failure_cancels_active_worker_and_retains_delivery():
     assert artifacts.deleted == []
 
 
-
 def test_lease_loss_during_credential_mint_prevents_claim_request():
-    consumer, queue, artifacts, worker, submitted, attempt = fixture(
+    consumer, queue, artifacts, worker, submitted, _attempt = fixture(
         renew_error=TimeoutError("lease renewal outcome unknown"),
         renewal_interval_seconds=1,
     )
