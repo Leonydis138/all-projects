@@ -263,6 +263,12 @@ class ValidationQueueConsumer:
         acknowledged = False
         try:
             claim_token = self.claim_credential(attempt_id)
+            # Credential minting may block while the lease-renewal thread runs.
+            # Re-check ownership before making the state-changing claim request.
+            if lease_lost.is_set():
+                return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed before claim")
+            if cancel_event is not None and cancel_event.is_set():
+                return ConsumerOutcome(attempt_id, "cancelled", "operator shutdown before claim")
             try:
                 claim = self.claim_transport(message, claim_token)
             except DefinitiveClaimRejected:
@@ -280,6 +286,10 @@ class ValidationQueueConsumer:
 
             claimed = True
             manifest = self._validate_claim_response(claim, message)
+            if lease_lost.is_set():
+                return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed during claim")
+            if cancel_event is not None and cancel_event.is_set():
+                return ConsumerOutcome(attempt_id, "cancelled", "operator shutdown during claim")
             artifact = self.artifact_store.get(attempt_id)
             payload = manifest["payload"]
             if artifact.source_tree_sha256 != payload.get("source_tree_sha256"):
@@ -296,9 +306,16 @@ class ValidationQueueConsumer:
             # Lease renewal failure is equivalent to cancellation: the local
             # worker must stop the active container, not merely suppress its result
             # after execution eventually returns.
-            execute_arguments["cancel_event"] = _DeliveryCancellation(
-                cancel_event, lease_lost
-            )
+            combined_cancel = _DeliveryCancellation(cancel_event, lease_lost)
+            execute_arguments["cancel_event"] = combined_cancel
+            if combined_cancel.is_set():
+                state = "lease_lost" if lease_lost.is_set() else "cancelled"
+                detail = (
+                    "lease renewal failed before validation"
+                    if lease_lost.is_set()
+                    else "operator shutdown before validation"
+                )
+                return ConsumerOutcome(attempt_id, state, detail)
             signed_result = self.signed_worker.execute(**execute_arguments)
             if lease_lost.is_set():
                 return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed during validation")

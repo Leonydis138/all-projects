@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -46,12 +47,14 @@ def fixture(*, claim_error=None, result_error=None, renew_error=None, renewal_in
             self.acks = []
             self.releases = []
             self.renewals = []
+            self.renewal_attempted = threading.Event()
 
         def receive(self, **kwargs):
             return [delivery]
 
         def renew(self, **kwargs):
             self.renewals.append(kwargs)
+            self.renewal_attempted.set()
             if renew_error:
                 raise renew_error
 
@@ -334,10 +337,8 @@ def test_lease_renewal_failure_cancels_active_worker_and_retains_delivery():
     def execute(**kwargs):
         cancellation = kwargs["cancel_event"]
         worker_started.set()
-        deadline = time.monotonic() + 1
-        while not cancellation.is_set() and time.monotonic() < deadline:
-            time.sleep(0.001)
-        observed_cancel.append(cancellation.is_set())
+        renewal_observed = queue.renewal_attempted.wait(timeout=3)
+        observed_cancel.append(renewal_observed and cancellation.is_set())
         return {
             "payload": {"attempt_id": attempt, "status": "passed"},
             "signature": {"value": "signed"},
@@ -352,6 +353,87 @@ def test_lease_renewal_failure_cancels_active_worker_and_retains_delivery():
     assert queue.acks == []
     assert queue.releases == []
     assert submitted == []
+    assert artifacts.deleted == []
+
+
+def test_lease_loss_during_credential_mint_prevents_claim_request():
+    consumer, queue, artifacts, worker, submitted, _attempt = fixture(
+        renew_error=TimeoutError("lease renewal outcome unknown"),
+        renewal_interval_seconds=1,
+    )
+    claim_calls = []
+    original_claim = consumer.claim_transport
+
+    def wait_for_renewal_loss(attempt_id):
+        assert queue.renewal_attempted.wait(timeout=3)
+        return "claim-token"
+
+    def record_claim(envelope, token):
+        claim_calls.append(envelope)
+        return original_claim(envelope, token)
+
+    consumer.claim_credential = wait_for_renewal_loss
+    consumer.claim_transport = record_claim
+    outcome = consumer.run_once()[0]
+
+    assert outcome.state == "lease_lost"
+    assert claim_calls == []
+    assert worker.calls == []
+    assert submitted == []
+    assert queue.acks == []
+    assert queue.releases == []
+    assert artifacts.deleted == []
+
+
+
+def test_shutdown_during_credential_mint_prevents_claim_request():
+    import threading
+
+    consumer, queue, artifacts, worker, submitted, _attempt = fixture()
+    cancelled = threading.Event()
+    claim_calls = []
+    original_claim = consumer.claim_transport
+
+    def cancel_while_minting(attempt_id):
+        cancelled.set()
+        return "claim-token"
+
+    def record_claim(envelope, token):
+        claim_calls.append(envelope)
+        return original_claim(envelope, token)
+
+    consumer.claim_credential = cancel_while_minting
+    consumer.claim_transport = record_claim
+    outcome = consumer.run_once(cancel_event=cancelled)[0]
+
+    assert outcome.state == "cancelled"
+    assert claim_calls == []
+    assert worker.calls == []
+    assert submitted == []
+    assert queue.acks == []
+    assert queue.releases == []
+    assert artifacts.deleted == []
+
+
+def test_lease_loss_during_claim_prevents_validation_from_starting():
+    consumer, queue, artifacts, worker, submitted, attempt = fixture(
+        renew_error=TimeoutError("lease renewal outcome unknown"),
+        renewal_interval_seconds=1,
+    )
+    original_claim = consumer.claim_transport
+
+    def wait_for_renewal_loss(envelope, token):
+        assert queue.renewal_attempted.wait(timeout=3)
+        return original_claim(envelope, token)
+
+    consumer.claim_transport = wait_for_renewal_loss
+    outcome = consumer.run_once()[0]
+
+    assert outcome.state == "lease_lost"
+    assert worker.calls == []
+    assert submitted == []
+    assert queue.acks == []
+    assert queue.releases == []
     assert artifacts.deleted == []
 
 def test_shutdown_before_claim_releases_delivery_without_contacting_worker():
