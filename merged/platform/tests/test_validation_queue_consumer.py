@@ -385,6 +385,36 @@ def test_lease_loss_during_credential_mint_prevents_claim_request():
     assert artifacts.deleted == []
 
 
+
+def test_shutdown_during_credential_mint_prevents_claim_request():
+    import threading
+
+    consumer, queue, artifacts, worker, submitted, _attempt = fixture()
+    cancelled = threading.Event()
+    claim_calls = []
+    original_claim = consumer.claim_transport
+
+    def cancel_while_minting(attempt_id):
+        cancelled.set()
+        return "claim-token"
+
+    def record_claim(envelope, token):
+        claim_calls.append(envelope)
+        return original_claim(envelope, token)
+
+    consumer.claim_credential = cancel_while_minting
+    consumer.claim_transport = record_claim
+    outcome = consumer.run_once(cancel_event=cancelled)[0]
+
+    assert outcome.state == "cancelled"
+    assert claim_calls == []
+    assert worker.calls == []
+    assert submitted == []
+    assert queue.acks == []
+    assert queue.releases == []
+    assert artifacts.deleted == []
+
+
 def test_lease_loss_during_claim_prevents_validation_from_starting():
     consumer, queue, artifacts, worker, submitted, attempt = fixture(
         renew_error=TimeoutError("lease renewal outcome unknown"),
