@@ -275,7 +275,12 @@ def valid_container_inspect(valid_documents):
             "Id": container["id"],
             "Name": "/" + container["name"],
             "Config": {"Image": container["image_digest_ref"]},
+            "Mounts": [
+                {"Type": "tmpfs", "Source": "", "Destination": "/tmp", "RW": True}
+            ],
             "HostConfig": {
+                "Binds": None,
+                "Mounts": None,
                 "NetworkMode": "none",
                 "ReadonlyRootfs": True,
                 "CapDrop": ["ALL"],
@@ -369,3 +374,39 @@ def test_cli_fails_closed_when_container_inspect_is_missing(
         (tmp_path / filename).write_text(json.dumps(document), encoding="utf-8")
 
     assert MODULE.main(["--artifact-dir", str(tmp_path)]) == 1
+
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "value", "message"),
+    [
+        ("inspect", "Mounts", [{"Type": "bind", "Source": "/host", "Destination": "/workspace", "RW": False}], "no_unapproved_container_mounts"),
+        ("inspect", "Mounts", None, "no_unapproved_container_mounts"),
+        ("host", "Binds", ["/host:/workspace:ro"], "no_host_bind_mounts"),
+        ("host", "Mounts", [{"Type": "bind", "Source": "/host", "Target": "/workspace"}], "no_host_mount_definitions"),
+        ("host", "Tmpfs", {"/tmp": "rw,noexec,nosuid,size=16m", "/run/secrets": "rw,size=1m"}, "tmpfs_is_bounded"),
+    ],
+)
+def test_rejects_unapproved_container_mounts(
+    valid_documents, valid_container_inspect, section, field, value, message
+):
+    _machine, evidence, _probe = valid_documents
+    document = valid_container_inspect[0]
+    target = document if section == "inspect" else document["HostConfig"]
+    target[field] = value
+
+    with pytest.raises(ValueError, match=message):
+        MODULE.validate_container_inspect(evidence, valid_container_inspect)
+
+
+@pytest.mark.parametrize(
+    "mounts",
+    [
+        [],
+        [{"Type": "tmpfs", "Source": "", "Destination": "/tmp", "RW": True}],
+    ],
+)
+def test_accepts_only_the_expected_tmpfs_mount(valid_documents, valid_container_inspect, mounts):
+    _machine, evidence, _probe = valid_documents
+    valid_container_inspect[0]["Mounts"] = mounts
+    MODULE.validate_container_inspect(evidence, valid_container_inspect)
