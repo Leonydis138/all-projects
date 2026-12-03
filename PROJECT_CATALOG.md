@@ -61,3 +61,15 @@ The current scan found the following review candidates:
 | `apps/mobile/chatgpt-android-os/**` | Empty placeholder files observed | Confirm whether scaffold is intentionally incomplete |
 
 This register is a baseline, not a claim that all 17 projects are production-ready. A project exits review-required only when its named owner, lifecycle, canonical path, license, reproducible setup, test and build commands, and successful clean-environment evidence are recorded.
+
+## Machine-readable ownership and command metadata
+
+`projects.json` is the authoritative machine-readable register. Each entry carries:
+
+- `owner`: confirmed individual or team owner; `null` means no owner has accepted responsibility.
+- `owner_status`: `unassigned` until an owner is explicitly recorded.
+- `lifecycle`: `review-required` until the owner confirms active, maintenance, prototype, or archived status.
+- `supported_commands`: exact repository catalog-dispatcher commands for install, test, and build. These are entry points, not a claim that every project has a test suite or a successful build.
+- `validation`: the existing capability declaration (`available`, `structural`, `deferred`, or `none`) remains the source of truth for what CI can actually validate.
+
+No owner or lifecycle state is inferred from the repository steward, directory name, deployment history, or the presence of a package manifest. Entries must remain `unassigned` / `review-required` until confirmed. The dispatcher may report a structural check or skip when a project has no executable suite; that must not be represented as a passing test.

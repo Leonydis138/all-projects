@@ -1,249 +1,466 @@
 {
- "author": "Juan-Louw Greyling <juanlouw.greyling@gmail.com>",
- "projects": [
-  {
-   "path": "merged/platform",
-   "kind": "python",
-   "summary": "OMNIS: one gateway combining governance, decisions, protocols, stats, recommender, assistant and a catalog of all projects",
-   "validation": {
-    "test": "available",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/web/vantage-ars",
-   "kind": "node",
-   "summary": "Vantage-ARS: public site (v5) + legacy founder workspace (workspace-v2/)",
-   "validation": {
-    "test": "available",
-    "build": "deferred"
-   }
-  },
-  {
-   "path": "apps/web/omnigpt-web",
-   "kind": "node",
-   "summary": "OmniGPT web assistant (React + Vite)",
-   "validation": {
-    "test": "none",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/web/quantum-flow-os",
-   "kind": "node",
-   "summary": "Quantum Flow OS ethical ontology framework (+ prototypes/vite-ui)",
-   "validation": {
-    "test": "available",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/web/neural-sovereign",
-   "kind": "node",
-   "summary": "Omni Neural Sovereign AI operating environment",
-   "validation": {
-    "test": "available",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/web/project-genesis",
-   "kind": "node",
-   "summary": "Project Genesis autonomous AI lab",
-   "validation": {
-    "test": "none",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/web/codeevolve-ai",
-   "kind": "node",
-   "summary": "CodeEvolveAI",
-   "validation": {
-    "test": "none",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/web/titan-omega",
-   "kind": "static",
-   "summary": "TITAN Ω local-first browser desktop workspace with productivity, creative and developer tools",
-   "validation": {
-    "test": "structural",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/web/omnis-command",
-   "kind": "static",
-   "summary": "OMNIS Command responsive operator app for project discovery, tenant engineering proposals, static code intelligence, governance, evidence and audit inspection",
-   "validation": {
-    "test": "structural",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/web/sa-threads",
-   "kind": "node",
-   "summary": "SA Threads online fashion store",
-   "validation": {
-    "test": "structural",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/web/hybrid-sat-solver-portal",
-   "kind": "static",
-   "summary": "Hybrid SAT solver benchmark portal",
-   "validation": {
-    "test": "structural",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/web/site-mirror-studio",
-   "kind": "pnpm",
-   "summary": "Site Mirror authorized website archiving tool",
-   "validation": {
-    "test": "none",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/sites/portfolio",
-   "kind": "static",
-   "summary": "Personal GitHub Pages site (+ restricted/ page)",
-   "validation": {
-    "test": "structural",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/sites/jacobsbay-site",
-   "kind": "static",
-   "summary": "Jacobs Bay accommodation site (+ _drafts/)",
-   "validation": {
-    "test": "structural",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "apps/mobile/synapse-os",
-   "kind": "android",
-   "summary": "Synapse OS Android app (Kotlin)",
-   "validation": {
-    "test": "available",
-    "build": "available"
-   }
-  },
-  {
-   "path": "apps/mobile/chatgpt-android-os",
-   "kind": "android",
-   "summary": "ChatGPT Android OS starter",
-   "validation": {
-    "test": "deferred",
-    "build": "deferred"
-   }
-  },
-  {
-   "path": "apps/mobile/omnigpt-mobile",
-   "kind": "expo",
-   "summary": "OmniGPT React Native / Expo",
-   "validation": {
-    "test": "deferred",
-    "build": "deferred"
-   }
-  },
-  {
-   "path": "services/covenant",
-   "kind": "python",
-   "summary": "COVENANT constitutional multi-agent platform: V5 backend/frontend + merged covenant-ai and covenant-enterprise modules (agents, 10 commandments, zero-trust, optimizer)",
-   "dir": "services/covenant/backend",
-   "validation": {
-    "test": "available",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "services/autonomous-ai",
-   "kind": "python",
-   "summary": "GPT-2 + PPO autonomous agent script",
-   "validation": {
-    "test": "none",
-    "build": "none"
-   }
-  },
-  {
-   "path": "services/aeon-engine",
-   "kind": "python",
-   "summary": "AEON conscious context engine",
-   "validation": {
-    "test": "none",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "services/codegenie",
-   "kind": "python",
-   "summary": "Codegenie",
-   "validation": {
-    "test": "none",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "research/gcd-pvsnp",
-   "kind": "python",
-   "summary": "Geometric-Computational Duality, P vs NP",
-   "validation": {
-    "test": "none",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "research/circuit-lower-bounds",
-   "kind": "python",
-   "summary": "Circuit lower bounds research platform",
-   "validation": {
-    "test": "deferred",
-    "build": "none"
-   }
-  },
-  {
-   "path": "research/uuma",
-   "kind": "python",
-   "summary": "UUMA compositional proof-of-work framework",
-   "validation": {
-    "test": "available",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "tools/omgithub",
-   "kind": "node",
-   "summary": "OMGithub automation scripts and workflows (+ _variants/combined)",
-   "validation": {
-    "test": "none",
-    "build": "deferred"
-   }
-  },
-  {
-   "path": "tools/self-improving-code-analyzer",
-   "kind": "python",
-   "summary": "Self-improving code analyzer (latest v14)",
-   "validation": {
-    "test": "available",
-    "build": "structural"
-   }
-  },
-  {
-   "path": "services/streamlit/discussion-bot",
-   "kind": "python",
-   "summary": "Streamlit chatbot",
-   "validation": {
-    "test": "none",
-    "build": "structural"
-   }
-  }
- ]
+  "author": "Juan-Louw Greyling <juanlouw.greyling@gmail.com>",
+  "projects": [
+    {
+      "path": "merged/platform",
+      "kind": "python",
+      "summary": "OMNIS: one gateway combining governance, decisions, protocols, stats, recommender, assistant and a catalog of all projects",
+      "validation": {
+        "test": "available",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install merged/platform",
+        "test": "scripts/projects.sh test merged/platform",
+        "build": "scripts/projects.sh build merged/platform"
+      }
+    },
+    {
+      "path": "apps/web/vantage-ars",
+      "kind": "node",
+      "summary": "Vantage-ARS: public site (v5) + legacy founder workspace (workspace-v2/)",
+      "validation": {
+        "test": "available",
+        "build": "deferred"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/vantage-ars",
+        "test": "scripts/projects.sh test apps/web/vantage-ars",
+        "build": "scripts/projects.sh build apps/web/vantage-ars"
+      }
+    },
+    {
+      "path": "apps/web/omnigpt-web",
+      "kind": "node",
+      "summary": "OmniGPT web assistant (React + Vite)",
+      "validation": {
+        "test": "none",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/omnigpt-web",
+        "test": "scripts/projects.sh test apps/web/omnigpt-web",
+        "build": "scripts/projects.sh build apps/web/omnigpt-web"
+      }
+    },
+    {
+      "path": "apps/web/quantum-flow-os",
+      "kind": "node",
+      "summary": "Quantum Flow OS ethical ontology framework (+ prototypes/vite-ui)",
+      "validation": {
+        "test": "available",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/quantum-flow-os",
+        "test": "scripts/projects.sh test apps/web/quantum-flow-os",
+        "build": "scripts/projects.sh build apps/web/quantum-flow-os"
+      }
+    },
+    {
+      "path": "apps/web/neural-sovereign",
+      "kind": "node",
+      "summary": "Omni Neural Sovereign AI operating environment",
+      "validation": {
+        "test": "available",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/neural-sovereign",
+        "test": "scripts/projects.sh test apps/web/neural-sovereign",
+        "build": "scripts/projects.sh build apps/web/neural-sovereign"
+      }
+    },
+    {
+      "path": "apps/web/project-genesis",
+      "kind": "node",
+      "summary": "Project Genesis autonomous AI lab",
+      "validation": {
+        "test": "none",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/project-genesis",
+        "test": "scripts/projects.sh test apps/web/project-genesis",
+        "build": "scripts/projects.sh build apps/web/project-genesis"
+      }
+    },
+    {
+      "path": "apps/web/codeevolve-ai",
+      "kind": "node",
+      "summary": "CodeEvolveAI",
+      "validation": {
+        "test": "none",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/codeevolve-ai",
+        "test": "scripts/projects.sh test apps/web/codeevolve-ai",
+        "build": "scripts/projects.sh build apps/web/codeevolve-ai"
+      }
+    },
+    {
+      "path": "apps/web/titan-omega",
+      "kind": "static",
+      "summary": "TITAN Ω local-first browser desktop workspace with productivity, creative and developer tools",
+      "validation": {
+        "test": "structural",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/titan-omega",
+        "test": "scripts/projects.sh test apps/web/titan-omega",
+        "build": "scripts/projects.sh build apps/web/titan-omega"
+      }
+    },
+    {
+      "path": "apps/web/omnis-command",
+      "kind": "static",
+      "summary": "OMNIS Command responsive operator app for project discovery, tenant engineering proposals, static code intelligence, governance, evidence and audit inspection",
+      "validation": {
+        "test": "structural",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/omnis-command",
+        "test": "scripts/projects.sh test apps/web/omnis-command",
+        "build": "scripts/projects.sh build apps/web/omnis-command"
+      }
+    },
+    {
+      "path": "apps/web/sa-threads",
+      "kind": "node",
+      "summary": "SA Threads online fashion store",
+      "validation": {
+        "test": "structural",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/sa-threads",
+        "test": "scripts/projects.sh test apps/web/sa-threads",
+        "build": "scripts/projects.sh build apps/web/sa-threads"
+      }
+    },
+    {
+      "path": "apps/web/hybrid-sat-solver-portal",
+      "kind": "static",
+      "summary": "Hybrid SAT solver benchmark portal",
+      "validation": {
+        "test": "structural",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/hybrid-sat-solver-portal",
+        "test": "scripts/projects.sh test apps/web/hybrid-sat-solver-portal",
+        "build": "scripts/projects.sh build apps/web/hybrid-sat-solver-portal"
+      }
+    },
+    {
+      "path": "apps/web/site-mirror-studio",
+      "kind": "pnpm",
+      "summary": "Site Mirror authorized website archiving tool",
+      "validation": {
+        "test": "none",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/web/site-mirror-studio",
+        "test": "scripts/projects.sh test apps/web/site-mirror-studio",
+        "build": "scripts/projects.sh build apps/web/site-mirror-studio"
+      }
+    },
+    {
+      "path": "apps/sites/portfolio",
+      "kind": "static",
+      "summary": "Personal GitHub Pages site (+ restricted/ page)",
+      "validation": {
+        "test": "structural",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/sites/portfolio",
+        "test": "scripts/projects.sh test apps/sites/portfolio",
+        "build": "scripts/projects.sh build apps/sites/portfolio"
+      }
+    },
+    {
+      "path": "apps/sites/jacobsbay-site",
+      "kind": "static",
+      "summary": "Jacobs Bay accommodation site (+ _drafts/)",
+      "validation": {
+        "test": "structural",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/sites/jacobsbay-site",
+        "test": "scripts/projects.sh test apps/sites/jacobsbay-site",
+        "build": "scripts/projects.sh build apps/sites/jacobsbay-site"
+      }
+    },
+    {
+      "path": "apps/mobile/synapse-os",
+      "kind": "android",
+      "summary": "Synapse OS Android app (Kotlin)",
+      "validation": {
+        "test": "available",
+        "build": "available"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/mobile/synapse-os",
+        "test": "scripts/projects.sh test apps/mobile/synapse-os",
+        "build": "scripts/projects.sh build apps/mobile/synapse-os"
+      }
+    },
+    {
+      "path": "apps/mobile/chatgpt-android-os",
+      "kind": "android",
+      "summary": "ChatGPT Android OS starter",
+      "validation": {
+        "test": "deferred",
+        "build": "deferred"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/mobile/chatgpt-android-os",
+        "test": "scripts/projects.sh test apps/mobile/chatgpt-android-os",
+        "build": "scripts/projects.sh build apps/mobile/chatgpt-android-os"
+      }
+    },
+    {
+      "path": "apps/mobile/omnigpt-mobile",
+      "kind": "expo",
+      "summary": "OmniGPT React Native / Expo",
+      "validation": {
+        "test": "deferred",
+        "build": "deferred"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install apps/mobile/omnigpt-mobile",
+        "test": "scripts/projects.sh test apps/mobile/omnigpt-mobile",
+        "build": "scripts/projects.sh build apps/mobile/omnigpt-mobile"
+      }
+    },
+    {
+      "path": "services/covenant",
+      "kind": "python",
+      "summary": "COVENANT constitutional multi-agent platform: V5 backend/frontend + merged covenant-ai and covenant-enterprise modules (agents, 10 commandments, zero-trust, optimizer)",
+      "dir": "services/covenant/backend",
+      "validation": {
+        "test": "available",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install services/covenant",
+        "test": "scripts/projects.sh test services/covenant",
+        "build": "scripts/projects.sh build services/covenant"
+      }
+    },
+    {
+      "path": "services/autonomous-ai",
+      "kind": "python",
+      "summary": "GPT-2 + PPO autonomous agent script",
+      "validation": {
+        "test": "none",
+        "build": "none"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install services/autonomous-ai",
+        "test": "scripts/projects.sh test services/autonomous-ai",
+        "build": "scripts/projects.sh build services/autonomous-ai"
+      }
+    },
+    {
+      "path": "services/aeon-engine",
+      "kind": "python",
+      "summary": "AEON conscious context engine",
+      "validation": {
+        "test": "none",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install services/aeon-engine",
+        "test": "scripts/projects.sh test services/aeon-engine",
+        "build": "scripts/projects.sh build services/aeon-engine"
+      }
+    },
+    {
+      "path": "services/codegenie",
+      "kind": "python",
+      "summary": "Codegenie",
+      "validation": {
+        "test": "none",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install services/codegenie",
+        "test": "scripts/projects.sh test services/codegenie",
+        "build": "scripts/projects.sh build services/codegenie"
+      }
+    },
+    {
+      "path": "research/gcd-pvsnp",
+      "kind": "python",
+      "summary": "Geometric-Computational Duality, P vs NP",
+      "validation": {
+        "test": "none",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install research/gcd-pvsnp",
+        "test": "scripts/projects.sh test research/gcd-pvsnp",
+        "build": "scripts/projects.sh build research/gcd-pvsnp"
+      }
+    },
+    {
+      "path": "research/circuit-lower-bounds",
+      "kind": "python",
+      "summary": "Circuit lower bounds research platform",
+      "validation": {
+        "test": "deferred",
+        "build": "none"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install research/circuit-lower-bounds",
+        "test": "scripts/projects.sh test research/circuit-lower-bounds",
+        "build": "scripts/projects.sh build research/circuit-lower-bounds"
+      }
+    },
+    {
+      "path": "research/uuma",
+      "kind": "python",
+      "summary": "UUMA compositional proof-of-work framework",
+      "validation": {
+        "test": "available",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install research/uuma",
+        "test": "scripts/projects.sh test research/uuma",
+        "build": "scripts/projects.sh build research/uuma"
+      }
+    },
+    {
+      "path": "tools/omgithub",
+      "kind": "node",
+      "summary": "OMGithub automation scripts and workflows (+ _variants/combined)",
+      "validation": {
+        "test": "none",
+        "build": "deferred"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install tools/omgithub",
+        "test": "scripts/projects.sh test tools/omgithub",
+        "build": "scripts/projects.sh build tools/omgithub"
+      }
+    },
+    {
+      "path": "tools/self-improving-code-analyzer",
+      "kind": "python",
+      "summary": "Self-improving code analyzer (latest v14)",
+      "validation": {
+        "test": "available",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install tools/self-improving-code-analyzer",
+        "test": "scripts/projects.sh test tools/self-improving-code-analyzer",
+        "build": "scripts/projects.sh build tools/self-improving-code-analyzer"
+      }
+    },
+    {
+      "path": "services/streamlit/discussion-bot",
+      "kind": "python",
+      "summary": "Streamlit chatbot",
+      "validation": {
+        "test": "none",
+        "build": "structural"
+      },
+      "owner": null,
+      "owner_status": "unassigned",
+      "lifecycle": "review-required",
+      "supported_commands": {
+        "install": "scripts/projects.sh install services/streamlit/discussion-bot",
+        "test": "scripts/projects.sh test services/streamlit/discussion-bot",
+        "build": "scripts/projects.sh build services/streamlit/discussion-bot"
+      }
+    }
+  ],
+  "catalog_schema_version": 1
 }
