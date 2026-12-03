@@ -326,7 +326,7 @@ def test_lease_renewal_failure_cancels_active_worker_and_retains_delivery():
 
     consumer, queue, artifacts, worker, submitted, attempt = fixture(
         renew_error=TimeoutError("lease renewal outcome unknown"),
-        renewal_interval_seconds=0.01,
+        renewal_interval_seconds=1,
     )
     worker_started = threading.Event()
     observed_cancel = []
