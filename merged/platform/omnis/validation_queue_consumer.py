@@ -263,6 +263,12 @@ class ValidationQueueConsumer:
         acknowledged = False
         try:
             claim_token = self.claim_credential(attempt_id)
+            # Credential minting may block while the lease-renewal thread runs.
+            # Re-check ownership before making the state-changing claim request.
+            if lease_lost.is_set():
+                return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed before claim")
+            if cancel_event is not None and cancel_event.is_set():
+                return ConsumerOutcome(attempt_id, "cancelled", "operator shutdown before claim")
             try:
                 claim = self.claim_transport(message, claim_token)
             except DefinitiveClaimRejected:
