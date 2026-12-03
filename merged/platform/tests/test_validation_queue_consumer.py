@@ -11,7 +11,7 @@ from omnis.validation_queue_consumer import (
 )
 
 
-def fixture(*, claim_error=None, result_error=None):
+def fixture(*, claim_error=None, result_error=None, renew_error=None, renewal_interval_seconds=2):
     tenant, job, attempt = (str(uuid4()) for _ in range(3))
     patch_digest = "a" * 64
     source_digest = "b" * 64
@@ -52,6 +52,8 @@ def fixture(*, claim_error=None, result_error=None):
 
         def renew(self, **kwargs):
             self.renewals.append(kwargs)
+            if renew_error:
+                raise renew_error
 
         def acknowledge(self, **kwargs):
             self.acks.append(kwargs)
@@ -130,7 +132,7 @@ def fixture(*, claim_error=None, result_error=None):
         claim_credential=lambda attempt_id: "claim-token",
         result_credential=lambda attempt_id: "result-token",
         lease_seconds=6,
-        renewal_interval_seconds=2,
+        renewal_interval_seconds=renewal_interval_seconds,
     )
     return consumer, queue, artifacts, worker, submitted, attempt
 
@@ -316,6 +318,41 @@ def test_health_snapshot_tracks_poll_success_without_exposing_payloads():
     assert "message" not in after
     assert "token" not in after
 
+
+
+def test_lease_renewal_failure_cancels_active_worker_and_retains_delivery():
+    import threading
+    import time
+
+    consumer, queue, artifacts, worker, submitted, attempt = fixture(
+        renew_error=TimeoutError("lease renewal outcome unknown"),
+        renewal_interval_seconds=1,
+    )
+    worker_started = threading.Event()
+    observed_cancel = []
+
+    def execute(**kwargs):
+        cancellation = kwargs["cancel_event"]
+        worker_started.set()
+        deadline = time.monotonic() + 1
+        while not cancellation.is_set() and time.monotonic() < deadline:
+            time.sleep(0.001)
+        observed_cancel.append(cancellation.is_set())
+        return {
+            "payload": {"attempt_id": attempt, "status": "passed"},
+            "signature": {"value": "signed"},
+        }
+
+    worker.execute = execute
+    outcome = consumer.run_once()[0]
+
+    assert worker_started.is_set()
+    assert observed_cancel == [True]
+    assert outcome.state == "lease_lost"
+    assert queue.acks == []
+    assert queue.releases == []
+    assert submitted == []
+    assert artifacts.deleted == []
 
 def test_shutdown_before_claim_releases_delivery_without_contacting_worker():
     import threading

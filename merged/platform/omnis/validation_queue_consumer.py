@@ -36,6 +36,23 @@ class ConsumerOutcome:
     detail: str
 
 
+class _DeliveryCancellation:
+    """Expose operator shutdown and lease loss as one runner cancellation signal."""
+
+    def __init__(
+        self,
+        operator_cancel: threading.Event | None,
+        lease_lost: threading.Event,
+    ) -> None:
+        self._operator_cancel = operator_cancel
+        self._lease_lost = lease_lost
+
+    def is_set(self) -> bool:
+        return self._lease_lost.is_set() or (
+            self._operator_cancel is not None and self._operator_cancel.is_set()
+        )
+
+
 class ValidationQueueConsumer:
     """Process queue deliveries without unsafe retries after an ambiguous claim.
 
@@ -276,9 +293,17 @@ class ValidationQueueConsumer:
                 "patch": artifact.patch,
                 "policy": policy,
             }
-            if cancel_event is not None:
-                execute_arguments["cancel_event"] = cancel_event
+            # Lease renewal failure is equivalent to cancellation: the local
+            # worker must stop the active container, not merely suppress its result
+            # after execution eventually returns.
+            execute_arguments["cancel_event"] = _DeliveryCancellation(
+                cancel_event, lease_lost
+            )
             signed_result = self.signed_worker.execute(**execute_arguments)
+            if lease_lost.is_set():
+                return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed during validation")
+            if cancel_event is not None and cancel_event.is_set():
+                return ConsumerOutcome(attempt_id, "cancelled", "operator shutdown cancelled validation")
             result_payload = signed_result.get("payload") if isinstance(signed_result, Mapping) else None
             if (
                 not isinstance(result_payload, Mapping)
@@ -315,6 +340,8 @@ class ValidationQueueConsumer:
                 )
             if lease_lost.is_set():
                 return ConsumerOutcome(attempt_id, "lease_lost", "lease expired before acknowledgement")
+            if cancel_event is not None and cancel_event.is_set():
+                return ConsumerOutcome(attempt_id, "cancelled", "operator shutdown before acknowledgement")
 
             self.queue.acknowledge(
                 queue_id=delivery["queue_id"],
