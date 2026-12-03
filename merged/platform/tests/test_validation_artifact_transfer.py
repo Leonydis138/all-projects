@@ -254,6 +254,7 @@ def test_download_sanitizes_unexpected_backend_exceptions():
     assert error.value.__cause__ is None
 
 
+
 class ExplodingUploadBackend:
     def put(self, *, attempt_id, artifact_name, content, sha256, bearer_token):
         raise RuntimeError("upstream credential=do-not-leak")

@@ -20,18 +20,71 @@ A passing unit test or a CI status is not proof of a deployed control plane.
 - `SignedValidationWorker`: verifies scheduler signature, worker audience,
   attempt, source/patch digests, and the exact locally provisioned image and
   command profile before running the fixed argv policy.
+- `DockerValidationRunner` independently inspects the exact container ID after
+  forced removal. It signs cleanup as verified only when Docker returns the
+  exact no-such-object response; a present container, daemon error, malformed
+  response, or timeout prevents a successful signed result.
 - `FilesystemValidationArtifactStore`: private, attempt-scoped content
   storage; verifies snapshot and patch digests before use.
 - `DisposableAttemptVMLifecycle`: provider-neutral create/readiness/execute/
   destroy/verify lifecycle guard with evidence callback and provider TTL
-  contract. A concrete cloud/provider adapter is still required.
+  contract. The provider adapter must return timezone-aware `created_at` and
+  `expires_at` values from its resource API; the lifecycle validates that the
+  reported positive TTL is within 5% of the requested value, capped at 60
+  seconds. Before readiness and again after readiness, the lifecycle
+  rejects a provider-reported expiry that has already elapsed, preventing
+  worker execution on an expired attempt VM. Evidence schema
+  v2 separates local `provisioning_started_at` from provider-reported creation
+  and expiry timestamps, and never synthesizes a VM creation time from the
+  start of the provisioning call. A concrete cloud/provider adapter is still
+  required, and the provider TTL policy still needs independent evidence/review.
 - Consumer health counters expose last poll, last successful result, failure
   streak, processed/acknowledged/uncertain counts, and readiness state.
-- `VerifiedArtifactTransfer` defines an allowlisted, attempt-bound transfer
-  contract with bounded payloads and SHA-256/receipt checks. It is a protocol
-  boundary only; no concrete network backend or consumer integration is
-  configured, so the deployed consumer still reads from the private shared
-  artifact volume.
+- `VerifiedArtifactTransfer` validates allowlisted, attempt-bound artifacts,
+  bounded payloads, SHA-256 digests, and backend receipts.
+- `HTTPSArtifactTransferBackend` is a concrete standard-library HTTPS client
+  for the artifact-transfer protocol. It uses the platform TLS trust store,
+  hostname verification, redirect rejection, bearer authentication, bounded
+  response reads, and strict receipt metadata. Its endpoint contract is
+  documented below. This is client-side transport only: no artifact service
+  deployment or consumer integration is configured, so the deployed consumer
+  still reads from the private shared artifact volume.
+
+### HTTPS artifact-transfer endpoint contract
+
+The client is configured with an operator-supplied HTTPS base URL. It uses
+these fixed paths beneath that base URL:
+
+- `PUT /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: raw artifact
+  bytes, with `X-OMNIS-Artifact-SHA256`; the service returns `201 Created`
+  and an `application/json` receipt containing exactly `attempt_id`,
+  `artifact_name`, `sha256`, and `size_bytes`.
+- `GET /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: `200 OK`,
+  `application/octet-stream` bytes, and `X-OMNIS-Attempt-ID`,
+  `X-OMNIS-Artifact-Name`, `X-OMNIS-Artifact-SHA256`, and
+  `X-OMNIS-Artifact-Size` response headers.
+
+The service must verify worker credentials with the dedicated
+`WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE`
+(`omnis-validation-artifact-transfer`). Claim and result credentials use
+different audiences and must not be accepted by the artifact service. The
+credential binds the worker and attempt; it does not carry tenant or job
+identity. Before either operation, the service must resolve the attempt through
+the authoritative dispatch ledger and confirm that the credential's worker is
+authorized for that active attempt and its tenant. Never trust tenant/job IDs
+supplied by the artifact client as authorization evidence.
+
+The service must reject cross-attempt access, make uploaded objects immutable
+for the attempt, and verify the declared digest before acknowledging the
+upload. The client rejects redirects, non-identity content encoding,
+oversized or truncated responses, malformed receipts, and non-HTTPS URLs.
+
+The endpoint contract is not a deployed server or proof of cross-host transfer.
+Before wiring it into the consumer, implement and independently test the
+service-side authorization and immutable object lifecycle, then run a
+cross-host acceptance test that verifies both artifacts against the signed
+manifest before execution. Until then, retain the private shared-volume path
+and keep production worker execution disabled.
 
 ### CircleCI OIDC V3 and per-attempt execution direction
 
@@ -90,12 +143,13 @@ provider-neutral boundary only. They do not prove TLS/authentication for a
 remote backend, a live cross-host transfer, or integration with the queue
 consumer; those remain operational acceptance blockers.
 
-The download adapter accepts only an exact two-element `(receipt, bytes)` tuple.
-Malformed response envelopes fail with `ArtifactTransferError`. Both upload
-and download normalize unexpected backend exceptions to operation-specific
-generic transfer errors without exposing provider exception text; an existing
-`ArtifactTransferError` is preserved unchanged. Process-level interruptions
-are not swallowed.
+The upload and download adapters normalize unexpected backend
+exceptions to operation-specific generic `ArtifactTransferError` responses
+without exposing provider exception text. Existing typed
+`ArtifactTransferError` responses are preserved unchanged, and process-level
+interruptions are not swallowed. The download adapter accepts only an exact
+two-element `(receipt, bytes)` tuple; malformed response envelopes fail
+closed.
 
 ## Database roles
 
@@ -107,7 +161,10 @@ BYPASSRLS. Migrations intentionally do not create deployment roles or passwords.
 
 The consumer authenticates directly as `omnis_validation_consumer`. It can
 read its tenant's dispatch metadata and queue messages and update only lease
-columns. It cannot publish, change dispatch state, or mutate message identity.
+columns. Before acknowledging a delivery, it requires the collector's durable
+receipt to match the tenant, job, attempt, and terminal status in the signed
+worker result. A status mismatch is rejected and the queue lease is retained
+for reconciliation; a receipt is not accepted merely because it is terminal. It cannot publish, change dispatch state, or mutate message identity.
 
 ```sql
 GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer;
@@ -128,6 +185,15 @@ nonce consumption, and operational terminal transitions. It alone publishes
 queue messages and runs the expired-lease reaper. Follow the exact scheduler
 grants documented in `migrations/README.md`; do not give scheduler access to
 worker private keys.
+
+If the scheduler's dispatch call raises after artifact staging, treat the
+publication outcome as uncertain: the signed dispatch may already be persisted
+or its queue message may already be committed. The service therefore retains
+the attempt artifact and marks the attempt non-reusable instead of deleting
+data that a worker may still need. Reconcile the tenant-scoped dispatch ledger,
+queue message, and worker/collector evidence before any operator cleanup.
+Never delete the artifact merely because the dispatch caller observed an
+exception; absence of a successful response is not proof of non-publication.
 
 ### Result collector
 

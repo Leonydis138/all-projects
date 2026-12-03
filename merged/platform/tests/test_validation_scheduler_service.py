@@ -171,15 +171,19 @@ def test_scheduler_service_refuses_proposal_digest_mismatch(tmp_path):
     assert orchestrator.calls == []
 
 
-def test_scheduler_service_deletes_artifact_when_dispatch_fails(tmp_path):
+def test_scheduler_service_retains_artifact_when_dispatch_outcome_is_uncertain(tmp_path):
     scheduler, _, _, artifacts, _ = service(tmp_path, fail=True)
-    with pytest.raises(ValidationSchedulerServiceError, match="must not be reused"):
+    with pytest.raises(
+        ValidationSchedulerServiceError,
+        match="outcome is uncertain.*artifact retained.*must not be reused",
+    ):
         scheduler.dispatch_job(
             tenant_id=TENANT, principal_id=PRINCIPAL, job_id=JOB_ID,
             worker_id=WORKER, profile_id=PROFILE,
         )
-    attempt_id = next((p.name for p in (tmp_path / "artifacts").iterdir()), None)
-    assert attempt_id is None
+    attempt_ids = [p.name for p in (tmp_path / "artifacts").iterdir()]
+    assert len(attempt_ids) == 1
+    assert artifacts.get(attempt_ids[0]).patch == PATCH
 
 
 def test_scheduler_service_rejects_untrusted_worker_or_profile_before_database(tmp_path):

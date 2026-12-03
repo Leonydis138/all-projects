@@ -12,8 +12,10 @@ from fastapi.testclient import TestClient
 from omnis.validation_dispatch_claim import ValidationDispatchClaimService
 from omnis.validation_protocol import key_id_for_public_key, public_key_bytes, sign_document
 from omnis.validation_worker_credentials import (
+    WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
     WORKER_CREDENTIAL_AUDIENCE,
     WORKER_CREDENTIAL_PURPOSE,
+    WORKER_RESULT_CREDENTIAL_AUDIENCE,
     WorkerCredentialError,
     WorkerCredentialVerifier,
     create_worker_claim_router,
@@ -66,6 +68,51 @@ def test_issued_credential_verifies_to_provisioned_worker():
     now = datetime.now(timezone.utc)
     token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key, now=now)
     assert verifier.verify(token, expected_attempt_id=ATTEMPT, now=now + timedelta(seconds=1)) == WORKER
+
+
+@pytest.mark.parametrize(
+    "other_audience",
+    [WORKER_CREDENTIAL_AUDIENCE, WORKER_RESULT_CREDENTIAL_AUDIENCE],
+)
+def test_artifact_transfer_verifier_rejects_claim_and_result_credentials(other_audience):
+    key, public, key_id, _ = fixture()
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys={key_id: public},
+        trusted_worker_ids={key_id: WORKER},
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+    )
+    token = issue_worker_credential(
+        worker_id=WORKER,
+        attempt_id=ATTEMPT,
+        private_key=key,
+        audience=other_audience,
+    )
+
+    with pytest.raises(WorkerCredentialError, match="audience"):
+        verifier.verify(token, expected_attempt_id=ATTEMPT)
+
+
+def test_artifact_transfer_credential_is_not_accepted_by_claim_verifier():
+    key, _, _, claim_verifier = fixture()
+    now = datetime.now(timezone.utc)
+    token = issue_worker_credential(
+        worker_id=WORKER,
+        attempt_id=ATTEMPT,
+        private_key=key,
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+        now=now,
+    )
+
+    artifact_verifier = WorkerCredentialVerifier(
+        trusted_public_keys=claim_verifier.trusted_public_keys,
+        trusted_worker_ids=claim_verifier.trusted_worker_ids,
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+    )
+    assert artifact_verifier.verify(
+        token, expected_attempt_id=ATTEMPT, now=now + timedelta(seconds=1)
+    ) == WORKER
+    with pytest.raises(WorkerCredentialError, match="audience"):
+        claim_verifier.verify(token, expected_attempt_id=ATTEMPT, now=now + timedelta(seconds=1))
 
 
 def test_expired_and_not_yet_valid_credentials_are_rejected():

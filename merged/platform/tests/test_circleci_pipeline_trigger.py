@@ -10,6 +10,7 @@ from omnis.circleci_pipeline_trigger import (
     CircleCIPipelineTrigger,
     CircleCIPipelineTriggerError,
     _fingerprint,
+    _ref,
 )
 
 
@@ -222,3 +223,48 @@ def test_failed_pipeline_id_persistence_is_uncertain_and_not_retried():
     assert caught.value.outcome_uncertain is True
     assert len(transport.calls) == 1
     assert ledger.row["state"] == "uncertain"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "refs/heads/",
+        "refs/heads/@",
+        "refs/heads/a//b",
+        "refs/heads/a..b",
+        "refs/heads/a@{1}",
+        "refs/heads/.hidden",
+        "refs/heads/a/.hidden",
+        "refs/heads/trailing.",
+        "refs/heads/name.lock",
+        "refs/heads/a/name.LOCK",
+        "refs/heads//leading",
+        "refs/heads/trailing/",
+        "refs/heads/back\\\\slash",
+        "refs/heads/with space",
+        "refs/heads/with~tilde",
+        "refs/heads/with^caret",
+        "refs/heads/with:colon",
+        "refs/heads/with?question",
+        "refs/heads/with*star",
+        "refs/heads/with[bracket",
+        "refs/heads/with\\\\tab",
+        "refs/heads/with" + chr(9) + "control",
+        "refs/tags/release" + chr(127),
+    ],
+)
+def test_ref_rejects_git_forbidden_components_before_triggering(value):
+    with pytest.raises(ValueError, match="invalid"):
+        _ref(value, "checkout_ref")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("refs/heads/main", ("branch", "main")),
+        ("refs/heads/release/2026.12", ("branch", "release/2026.12")),
+        ("refs/tags/v1.2.3", ("tag", "v1.2.3")),
+    ],
+)
+def test_ref_accepts_valid_branch_and_tag_paths(value, expected):
+    assert _ref(value, "checkout_ref") == expected

@@ -128,14 +128,14 @@ class ValidationSchedulerService:
                     attempt_id=attempt_id,
                 )
             except Exception as exc:
-                try:
-                    self.artifact_store.delete(attempt_id)
-                except Exception as cleanup_exc:
-                    raise ValidationSchedulerServiceError(
-                        "dispatch failed and staged artifact cleanup also failed; operator cleanup is required"
-                    ) from cleanup_exc
+                # The orchestrator may have persisted the dispatch or published
+                # its queue message before an acknowledgement/transport failure.
+                # Treat the outcome as uncertain and retain the artifact for
+                # worker access and operator reconciliation. Never infer that a
+                # failed call means no dispatch exists.
                 raise ValidationSchedulerServiceError(
-                    "validation dispatch failed; the attempt must not be reused"
+                    "validation dispatch outcome is uncertain; artifact retained for reconciliation; "
+                    "the attempt must not be reused"
                 ) from exc
             return {
                 **result,

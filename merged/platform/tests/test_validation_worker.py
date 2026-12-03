@@ -232,6 +232,10 @@ def test_runner_cancels_active_container_and_verifies_removal(monkeypatch, tmp_p
             return SimpleNamespace(returncode=0, stdout="sha256:" + "b" * 64, stderr="")
         if args[1] == "create":
             return SimpleNamespace(returncode=0, stdout="a" * 64, stderr="")
+        if args[1:3] == ["container", "inspect"]:
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr="Error: No such object: " + args[-1]
+            )
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
     class FakeProcess:
@@ -277,3 +281,89 @@ def test_runner_cancels_active_container_and_verifies_removal(monkeypatch, tmp_p
     assert result.report["cancelled"] is True
     assert any(args[1:3] == ["kill", "a" * 64] for args in calls)
     assert any(args[1:3] == ["rm", "--force"] for args in calls)
+    assert any(args[1:3] == ["container", "inspect"] for args in calls)
+    assert result.report["cleanup_verified"] is True
+
+
+@pytest.mark.parametrize(
+    "returncode,stdout,stderr",
+    [
+        (0, "a" * 64, ""),
+        (1, "", "Cannot connect to the Docker daemon"),
+        (1, "unexpected", "Error: No such object: container-id"),
+        (2, "", "Error: No such object: container-id"),
+    ],
+)
+def test_container_teardown_verification_fails_closed(
+    monkeypatch, returncode, stdout, stderr
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=returncode, stdout=stdout, stderr=stderr
+        ),
+    )
+    with pytest.raises(ValidationWorkerError, match="independently verify"):
+        DockerValidationRunner()._verify_container_absent("container-id")
+
+
+def test_container_teardown_verification_accepts_only_exact_absence(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stdout="", stderr="Error: No such object: container-id"
+        ),
+    )
+    DockerValidationRunner()._verify_container_absent("container-id")
+
+
+
+def test_successful_create_with_malformed_id_still_cleans_up_by_generated_name(
+    monkeypatch, tmp_path
+):
+    from types import SimpleNamespace
+    import hashlib
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "app.py").write_text("print('safe')\\n", encoding="utf-8")
+    patch = "diff --git a/app.py b/app.py\\n+print('validated')\\n"
+    calls = []
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 1000)
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        if args[1:3] == ["image", "inspect"]:
+            return SimpleNamespace(
+                returncode=0, stdout="sha256:" + "b" * 64, stderr=""
+            )
+        if args[1] == "create":
+            return SimpleNamespace(returncode=0, stdout="malformed-container-id", stderr="")
+        if args[1:3] == ["rm", "--force"]:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if args[1:3] == ["container", "inspect"]:
+            target = args[-1]
+            return SimpleNamespace(
+                returncode=1, stdout="", stderr="Error: No such object: " + target
+            )
+        raise AssertionError("unexpected Docker command: " + " ".join(args))
+
+    monkeypatch.setattr("omnis.validation_worker.subprocess.run", fake_run)
+
+    with pytest.raises(ValidationWorkerError, match="invalid container identifier"):
+        DockerValidationRunner().run(
+            source,
+            patch,
+            policy(),
+            expected_patch_sha256=hashlib.sha256(patch.encode()).hexdigest(),
+            expected_source_tree_sha256=DockerValidationRunner._snapshot_digest(source),
+        )
+
+    create_args = next(args for args in calls if args[1] == "create")
+    generated_name = create_args[create_args.index("--name") + 1]
+    assert any(args[1:3] == ["rm", "--force"] and args[-1] == generated_name for args in calls)
+    assert any(args[1:3] == ["container", "inspect"] and args[-1] == generated_name for args in calls)

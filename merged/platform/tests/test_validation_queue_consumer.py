@@ -81,7 +81,10 @@ def fixture(*, claim_error=None, result_error=None):
 
         def execute(self, **kwargs):
             self.calls.append(kwargs)
-            return {"payload": {"attempt_id": attempt}, "signature": {"value": "signed"}}
+            return {
+                "payload": {"attempt_id": attempt, "status": "passed"},
+                "signature": {"value": "signed"},
+            }
 
     queue = Queue()
     artifacts = Artifacts()
@@ -258,6 +261,25 @@ def test_invalid_collector_receipt_never_acknowledges_or_deletes_artifact(receip
     assert queue.acks == []
     assert queue.releases == []
     assert worker.calls
+    assert artifacts.deleted == []
+
+
+@pytest.mark.parametrize("status", ["failed", "blocked"])
+def test_collector_receipt_status_must_match_signed_worker_result(status):
+    consumer, queue, artifacts, worker, submitted, attempt = fixture()
+    message = queue.receive()[0]["message"]
+    consumer.result_transport = lambda envelope, token: _collector_receipt(
+        message["tenant_id"],
+        message["job_id"],
+        attempt,
+        status=status,
+    )
+
+    outcome = consumer.run_once()[0]
+
+    assert outcome.state == "result_rejected"
+    assert queue.acks == []
+    assert queue.releases == []
     assert artifacts.deleted == []
 
 
