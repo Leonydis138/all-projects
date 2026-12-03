@@ -356,6 +356,36 @@ def test_lease_renewal_failure_cancels_active_worker_and_retains_delivery():
     assert artifacts.deleted == []
 
 
+
+def test_lease_loss_during_credential_mint_prevents_claim_request():
+    consumer, queue, artifacts, worker, submitted, attempt = fixture(
+        renew_error=TimeoutError("lease renewal outcome unknown"),
+        renewal_interval_seconds=1,
+    )
+    claim_calls = []
+    original_claim = consumer.claim_transport
+
+    def wait_for_renewal_loss(attempt_id):
+        assert queue.renewal_attempted.wait(timeout=3)
+        return "claim-token"
+
+    def record_claim(envelope, token):
+        claim_calls.append(envelope)
+        return original_claim(envelope, token)
+
+    consumer.claim_credential = wait_for_renewal_loss
+    consumer.claim_transport = record_claim
+    outcome = consumer.run_once()[0]
+
+    assert outcome.state == "lease_lost"
+    assert claim_calls == []
+    assert worker.calls == []
+    assert submitted == []
+    assert queue.acks == []
+    assert queue.releases == []
+    assert artifacts.deleted == []
+
+
 def test_lease_loss_during_claim_prevents_validation_from_starting():
     consumer, queue, artifacts, worker, submitted, attempt = fixture(
         renew_error=TimeoutError("lease renewal outcome unknown"),
