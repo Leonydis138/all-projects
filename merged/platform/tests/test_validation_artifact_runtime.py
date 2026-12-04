@@ -6,6 +6,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import omnis.validation_artifact_runtime as runtime
@@ -13,7 +14,9 @@ import omnis.validation_artifact_runtime as runtime
 
 def configured_env(tmp_path):
     key = Ed25519PrivateKey.generate()
-    public = key.public_key().public_bytes_raw()
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
     key_id = hashlib.sha256(public).hexdigest()
     encoded = base64.urlsafe_b64encode(public).decode("ascii").rstrip("=")
     return {
