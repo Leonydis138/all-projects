@@ -199,4 +199,96 @@ END
 $$;
 SQL
 
+
+# Exercise the actual SECURITY DEFINER capability as the restricted runtime role.
+# The same attempt UUID is deliberately inserted in two tenants to prove the
+# function fails closed on cross-tenant ambiguity.
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+SELECT gen_random_uuid() AS tenant_id \gset
+SELECT gen_random_uuid() AS principal_id \gset
+SELECT gen_random_uuid() AS job_id \gset
+SELECT gen_random_uuid() AS attempt_id \gset
+INSERT INTO omnis.tenant (tenant_id, slug, display_name)
+VALUES (:'tenant_id', 'artifact-ci-' || left(:'tenant_id', 12), 'Artifact CI tenant');
+INSERT INTO omnis.principal (principal_id, email, display_name)
+VALUES (:'principal_id', 'artifact-ci-' || left(:'principal_id', 12) || '@example.test', 'Artifact CI principal');
+INSERT INTO omnis.tenant_engineering_job
+  (job_id, tenant_id, proposal, proposal_sha256, created_by)
+VALUES (:'job_id', :'tenant_id', '{"kind":"artifact-authorizer-ci"}'::jsonb,
+        repeat('a', 64), :'principal_id');
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at, started_at)
+VALUES (:'tenant_id', :'job_id', :'attempt_id', 'worker-ci',
+        repeat('b', 64), '{"ci":true}'::jsonb, 'running',
+        now(), now(), now());
+
+SET ROLE omnis_validation_artifact_service;
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS active_match \gset
+\if :active_match
+  \echo 'PASS: assigned worker authorized for active attempt'
+\else
+  \echo 'FAIL: assigned worker denied for active attempt'
+  \quit 1
+\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'other-worker') AS wrong_worker_match \gset
+\if :wrong_worker_match
+  \echo 'FAIL: mismatched worker was authorized'
+  \quit 1
+\else
+  \echo 'PASS: mismatched worker denied'
+\endif
+SELECT omnis.authorize_validation_artifact_transfer(gen_random_uuid(), 'worker-ci') AS unknown_match \gset
+\if :unknown_match
+  \echo 'FAIL: unknown attempt was authorized'
+  \quit 1
+\else
+  \echo 'PASS: unknown attempt denied'
+\endif
+RESET ROLE;
+
+-- A second tenant may legally reuse the tenant-scoped attempt UUID. The
+-- boolean authorizer must reject this ambiguous identity instead of choosing.
+SELECT gen_random_uuid() AS tenant2_id \gset
+SELECT gen_random_uuid() AS principal2_id \gset
+SELECT gen_random_uuid() AS job2_id \gset
+INSERT INTO omnis.tenant (tenant_id, slug, display_name)
+VALUES (:'tenant2_id', 'artifact-ci-' || left(:'tenant2_id', 12), 'Artifact CI tenant two');
+INSERT INTO omnis.principal (principal_id, email, display_name)
+VALUES (:'principal2_id', 'artifact-ci-' || left(:'principal2_id', 12) || '@example.test', 'Artifact CI principal two');
+INSERT INTO omnis.tenant_engineering_job
+  (job_id, tenant_id, proposal, proposal_sha256, created_by)
+VALUES (:'job2_id', :'tenant2_id', '{"kind":"artifact-authorizer-ci"}'::jsonb,
+        repeat('c', 64), :'principal2_id');
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at, started_at)
+VALUES (:'tenant2_id', :'job2_id', :'attempt_id', 'worker-ci',
+        repeat('d', 64), '{"ci":true}'::jsonb, 'running',
+        now(), now(), now());
+
+SET ROLE omnis_validation_artifact_service;
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS ambiguous_match \gset
+\if :ambiguous_match
+  \echo 'FAIL: cross-tenant ambiguous attempt was authorized'
+  \quit 1
+\else
+  \echo 'PASS: cross-tenant ambiguous attempt denied'
+\endif
+RESET ROLE;
+
+UPDATE omnis.tenant_validation_dispatch
+   SET state = 'failed', completed_at = now()
+ WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id';
+SET ROLE omnis_validation_artifact_service;
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS terminal_match \gset
+\if :terminal_match
+  \echo 'FAIL: terminal attempt was authorized'
+  \quit 1
+\else
+  \echo 'PASS: terminal attempt denied'
+\endif
+RESET ROLE;
+SQL
+
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"
