@@ -7,6 +7,7 @@ checks prepared state and consumes the token/artifact pair.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any, Protocol
@@ -129,6 +130,12 @@ def create_scheduler_artifact_upload_router(
         if declared_length is not None and len(body) != declared_length:
             raise HTTPException(status_code=400, detail="content_length_mismatch")
 
+        expected_digest = request.headers.get("x-omnis-artifact-sha256", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_digest) or not body:
+            raise HTTPException(status_code=422, detail="artifact_rejected")
+        if hashlib.sha256(body).hexdigest() != expected_digest:
+            raise HTTPException(status_code=422, detail="artifact_rejected")
+
         try:
             allowed = await run_in_threadpool(
                 authorizer.consume, claims=claims, artifact_name=artifact_name
@@ -144,7 +151,7 @@ def create_scheduler_artifact_upload_router(
                 attempt_id=attempt_id,
                 artifact_name=artifact_name,
                 content=bytes(body),
-                expected_sha256=request.headers.get("x-omnis-artifact-sha256", ""),
+                expected_sha256=expected_digest,
             )
         except FileExistsError:
             raise HTTPException(status_code=409, detail="artifact_already_exists") from None
