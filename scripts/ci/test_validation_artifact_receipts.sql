@@ -80,7 +80,7 @@ SELECT count(*) = 2 AS exact_receipts
 \endif
 
 SELECT set_config('omnis.test_attempt_id', :'attempt_id', false);
-DO $
+DO $receipt_test$
 DECLARE mutation_blocked BOOLEAN := FALSE;
 BEGIN
   BEGIN
@@ -98,7 +98,7 @@ BEGIN
     RAISE EXCEPTION 'append-only receipt trigger allowed an update';
   END IF;
 END;
-$;
+$receipt_test$;
 
 -- The scheduler and API roles cannot read or write the private receipt table.
 DO $$
