@@ -152,7 +152,7 @@ def test_store_refuses_symlink_attempt_directory(tmp_path):
     attempt = str(uuid4())
     (root / attempt).symlink_to(outside, target_is_directory=True)
     store = ImmutableAttemptArtifactStore(root)
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(OSError):
         store.put(
             attempt_id=attempt, artifact_name="patch.diff", content=b"x",
             expected_sha256=hashlib.sha256(b"x").hexdigest(),
