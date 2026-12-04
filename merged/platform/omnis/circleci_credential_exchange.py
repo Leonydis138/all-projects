@@ -7,7 +7,8 @@ is accepted from the HTTP body or headers.
 """
 from __future__ import annotations
 
-import jsonfrom typing import Any, Awaitable, Callable, Mapping
+import json
+from typing import Any, Awaitable, Callable, Mapping
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
