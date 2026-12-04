@@ -158,6 +158,19 @@ def test_exchange_fails_closed_when_authenticated_scope_is_malformed():
     assert authorizer_calls == []
 
 
+
+def test_exchange_rejects_attempt_authorizer_denial_without_issuing_a_credential():
+    def deny(_tenant_id, _principal_id):
+        return lambda _identity, _attempt_id: None
+
+    app, _, scope_calls, _ = build_app(authorizer_factory=deny)
+    response = post(TestClient(app, base_url="https://testserver"))
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "circleci_identity_not_authorized"}
+    assert scope_calls == [True]
+
+
 def test_exchange_requires_https_even_if_caller_disables_flag():
     with pytest.raises(CircleCICredentialRouteConfigurationError, match="requires HTTPS"):
         create_circleci_credential_exchange_router(
