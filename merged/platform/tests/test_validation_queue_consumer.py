@@ -68,8 +68,10 @@ def fixture(*, claim_error=None, result_error=None, renew_error=None, renewal_in
         def __init__(self):
             self.deleted = []
 
-        def get(self, attempt_id):
+        def get(self, attempt_id, *, expected_source_tree_sha256, expected_patch_sha256):
             assert attempt_id == attempt
+            assert expected_source_tree_sha256 == source_digest
+            assert expected_patch_sha256 == patch_digest
             return SimpleNamespace(
                 snapshot_path="/private/artifacts/snapshot",
                 patch="fixed patch",

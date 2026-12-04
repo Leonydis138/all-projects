@@ -158,7 +158,13 @@ class FilesystemValidationArtifactStore:
             patch_sha256=patch_digest,
         )
 
-    def get(self, attempt_id: str) -> ValidationArtifact:
+    def get(
+        self,
+        attempt_id: str,
+        *,
+        expected_source_tree_sha256: str | None = None,
+        expected_patch_sha256: str | None = None,
+    ) -> ValidationArtifact:
         attempt = self._attempt(attempt_id)
         directory = self.root / attempt
         try:
@@ -201,6 +207,10 @@ class FilesystemValidationArtifactStore:
             raise ValidationArtifactError("stored snapshot is unsafe or unavailable") from exc
         if patch_digest != metadata["patch_sha256"] or source_digest != metadata["source_tree_sha256"]:
             raise ValidationArtifactError("stored artifact content digest mismatch")
+        if expected_source_tree_sha256 is not None and source_digest != expected_source_tree_sha256:
+            raise ValidationArtifactError("stored source tree digest differs from signed manifest")
+        if expected_patch_sha256 is not None and patch_digest != expected_patch_sha256:
+            raise ValidationArtifactError("stored patch digest differs from signed manifest")
         return ValidationArtifact(
             attempt_id=attempt,
             snapshot_path=snapshot_path,
