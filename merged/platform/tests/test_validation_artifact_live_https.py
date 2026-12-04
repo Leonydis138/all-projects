@@ -18,6 +18,8 @@ from uuid import uuid4
 
 import pytest
 import uvicorn
+
+from omnis.validation_artifact_transfer import ArtifactTransferError
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
@@ -237,7 +239,7 @@ def test_real_https_download_rejects_wrong_signed_manifest_digest(live_https_art
         bearer_token=token,
         expected_sha256=hashlib.sha256(content).hexdigest(),
     )
-    with pytest.raises(Exception, match="manifest"):
+    with pytest.raises(ArtifactTransferError, match="manifest"):
         transfer.download(
             attempt_id=attempt_id,
             artifact_name="patch.diff",
@@ -248,8 +250,6 @@ def test_real_https_download_rejects_wrong_signed_manifest_digest(live_https_art
 
 def test_real_https_download_denies_another_attempt(live_https_artifact_service):
     attempt_id, token, _payloads, _authorizer, transfer = live_https_artifact_service
-    from omnis.validation_artifact_transfer import ArtifactTransferError
-
     with pytest.raises(ArtifactTransferError, match="backend download failed"):
         transfer.download(
             attempt_id=str(uuid4()),
