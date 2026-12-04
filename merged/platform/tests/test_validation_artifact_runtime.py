@@ -6,6 +6,8 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -96,6 +98,13 @@ def test_runtime_mounts_https_router_only_with_private_store_and_dedicated_dsn(
     root = tmp_path / "private-artifacts"
     assert root.is_dir()
     assert root.stat().st_mode & 0o077 == 0
+    app = FastAPI()
+    app.include_router(router, prefix="/v1")
+    response = TestClient(app).get(
+        "/v1/attempts/00000000-0000-0000-0000-000000000001/artifacts/snapshot.tar"
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "https_required"
     assert connections == []  # Database access is lazy until an authorized request.
 
 
