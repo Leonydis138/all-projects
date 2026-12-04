@@ -151,6 +151,20 @@ interruptions are not swallowed. The download adapter accepts only an exact
 two-element `(receipt, bytes)` tuple; malformed response envelopes fail
 closed.
 
+### Server-side artifact service implementation boundary
+
+`omnis.validation_artifact_service` provides a FastAPI router factory and a private-volume object store. The service accepts only the dedicated artifact-transfer credential audience, verifies the signed worker/attempt binding, then calls an injected authorization adapter before either operation. The adapter is deliberately required at construction time: it must resolve the attempt through the authoritative dispatch ledger and prove that the worker is assigned to that active attempt. A missing or unavailable adapter fails closed. The router does not accept tenant or job identifiers from the client.
+
+The object store accepts only `snapshot.tar` and `patch.diff`, enforces the configured size ceiling and signed SHA-256, creates objects exclusively (no overwrite), uses private directory/file permissions, rejects symlinked attempt directories/files using directory-relative file operations, and fsyncs object and directory writes. Downloads recompute the digest and return the exact transfer-contract metadata headers. HTTP routes reject non-HTTPS requests by default, require octet-stream bodies, reject content encoding, bound streamed request bodies, and disable caching on downloads.
+
+The router is not mounted by default. No concrete production dispatch-ledger authorizer, persistent volume, key provisioning, or cross-host acceptance is configured yet. Do not mount it or claim operational acceptance until a concrete least-privilege ledger resolver is independently tested, the volume is private and durable, HTTPS termination is verified, and cross-host tests prove cross-attempt denial, overwrite denial, digest integrity, and recovery after service restart. The local-volume backend is not a substitute for a reviewed object-storage lifecycle if the deployment platform cannot guarantee persistent private storage.
+
+Focused tests:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_validation_artifact_service.py
+```
+
 ## Database roles
 
 Provision these as distinct non-owner roles. Do not grant role membership to
