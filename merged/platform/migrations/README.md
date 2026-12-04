@@ -81,7 +81,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 035_scheduler_artifact_upload_s
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 036_validation_artifact_receipts.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 037_verify_validation_artifact_receipts.sql
 
-psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 037_verify_validation_artifact_receipts.sql
+
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
