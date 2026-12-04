@@ -8,6 +8,7 @@ private storage. It never trusts tenant/job identifiers from the client.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import stat
@@ -61,16 +62,19 @@ class ImmutableAttemptArtifactStore:
             raise ValueError("artifact identity is invalid")
         return normalized, artifact_name
 
-    def _directory(self, attempt_id: str, *, create: bool) -> Path:
-        path = self.root / attempt_id
-        if create:
-            try:
-                path.mkdir(mode=0o700)
-            except FileExistsError:
-                pass
-        if path.is_symlink() or not path.is_dir():
-            raise FileNotFoundError("artifact attempt directory is unavailable")
-        return path
+    def _open_attempt_directory(self, attempt_id: str, *, create: bool) -> int:
+        root_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        root_fd = os.open(self.root, root_flags)
+        try:
+            if create:
+                try:
+                    os.mkdir(attempt_id, mode=0o700, dir_fd=root_fd)
+                except FileExistsError:
+                    pass
+            attempt_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            return os.open(attempt_id, attempt_flags, dir_fd=root_fd)
+        finally:
+            os.close(root_fd)
 
     def put(self, *, attempt_id: str, artifact_name: str,
             content: bytes, expected_sha256: str) -> dict:
@@ -80,41 +84,40 @@ class ImmutableAttemptArtifactStore:
         digest = hashlib.sha256(content).hexdigest()
         if not isinstance(expected_sha256, str) or not _SHA256.fullmatch(expected_sha256) or digest != expected_sha256:
             raise ValueError("artifact digest does not match")
-        directory = self._directory(attempt, create=True)
-        target = directory / name
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        flags |= getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(target, flags, 0o600)
+        directory_fd = self._open_attempt_directory(attempt, create=True)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         try:
-            with os.fdopen(fd, "wb") as handle:
-                handle.write(content)
-                handle.flush()
-                os.fsync(handle.fileno())
-            dir_fd = os.open(directory, os.O_RDONLY)
+            fd = os.open(name, flags, 0o600, dir_fd=directory_fd)
             try:
-                os.fsync(dir_fd)
-            finally:
-                os.close(dir_fd)
-        except BaseException:
-            try:
-                target.unlink()
-            except OSError:
-                pass
-            raise
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(content)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                os.fsync(directory_fd)
+            except BaseException:
+                try:
+                    os.unlink(name, dir_fd=directory_fd)
+                except OSError:
+                    pass
+                raise
+        finally:
+            os.close(directory_fd)
         return {"attempt_id": attempt, "artifact_name": name,
                 "sha256": digest, "size_bytes": len(content)}
 
     def get(self, *, attempt_id: str, artifact_name: str) -> tuple[dict, bytes]:
         attempt, name = self._identity(attempt_id, artifact_name)
-        directory = self._directory(attempt, create=False)
-        target = directory / name
+        directory_fd = self._open_attempt_directory(attempt, create=False)
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(target, flags)
-        with os.fdopen(fd, "rb") as handle:
-            info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > self.max_bytes:
-                raise ValueError("stored artifact is not a bounded regular file")
-            content = handle.read(self.max_bytes + 1)
+        try:
+            fd = os.open(name, flags, dir_fd=directory_fd)
+            with os.fdopen(fd, "rb") as handle:
+                info = os.fstat(handle.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > self.max_bytes:
+                    raise ValueError("stored artifact is not a bounded regular file")
+                content = handle.read(self.max_bytes + 1)
+        finally:
+            os.close(directory_fd)
         if not 0 < len(content) <= self.max_bytes:
             raise ValueError("stored artifact exceeds policy")
         digest = hashlib.sha256(content).hexdigest()
@@ -190,7 +193,7 @@ def create_artifact_transfer_router(*, verifier: WorkerCredentialVerifier,
         except (ValueError, OSError):
             raise HTTPException(status_code=422, detail="artifact_rejected") from None
         return Response(
-            content=__import__("json").dumps(receipt, sort_keys=True, separators=(",", ":")),
+            content=json.dumps(receipt, sort_keys=True, separators=(",", ":")),
             status_code=201, media_type="application/json",
         )
 
