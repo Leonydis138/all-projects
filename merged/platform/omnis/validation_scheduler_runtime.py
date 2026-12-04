@@ -29,6 +29,7 @@ from .validation_dispatch_publisher import ValidationDispatchPublisher
 from .repository_intake import GitHubArchiveProvider, ValidationRepositorySnapshotIntake
 from .validation_artifacts import FilesystemValidationArtifactStore
 from .validation_scheduler_service import ValidationSchedulerService
+from .validation_protocol import public_key_bytes
 from .validation_scheduler_artifact_upload import SchedulerArtifactUploadClient
 from .validation_scheduler_artifact_uploader import SchedulerArtifactUploader
 
