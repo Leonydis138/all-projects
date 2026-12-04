@@ -149,10 +149,17 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'artifact service role is missing execute on the attempt authorizer';
   END IF;
-  IF has_function_privilege(
-       'public',
-       'omnis.authorize_validation_artifact_transfer(uuid,text)',
-       'EXECUTE'
+  IF EXISTS (
+       SELECT 1
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       CROSS JOIN LATERAL aclexplode(
+         coalesce(p.proacl, acldefault('f', p.proowner))
+       ) acl
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'authorize_validation_artifact_transfer'
+         AND acl.grantee = 0
+         AND acl.privilege_type = 'EXECUTE'
      ) THEN
     RAISE EXCEPTION 'artifact authorizer must not be executable by PUBLIC';
   END IF;
