@@ -149,6 +149,30 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'artifact service role is missing execute on the attempt authorizer';
   END IF;
+  IF NOT has_function_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.consume_validation_scheduler_artifact_upload(uuid,uuid,text,text,timestamp with time zone)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role is missing execute on the scheduler upload gate';
+  END IF;
+  IF has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.validation_scheduler_artifact_upload_slot',
+       'SELECT'
+     )
+     OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.validation_scheduler_artifact_upload_slot',
+       'INSERT'
+     )
+     OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.validation_scheduler_artifact_upload_slot',
+       'UPDATE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role must not access upload replay slots directly';
+  END IF;
   IF EXISTS (
        SELECT 1
        FROM pg_proc p
@@ -298,5 +322,8 @@ RESET ROLE;
 
 
 SQL
+
+# Exercise the scheduler-only prepared-attempt upload gate as the restricted role.
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_scheduler_artifact_upload_gate.sql
 
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"

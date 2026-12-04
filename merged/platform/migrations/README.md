@@ -34,6 +34,9 @@ Apply migrations in numeric order using a database-owner or migration role befor
 30. `030_worker_runtime_least_privilege_grants.sql` applies column- and table-scoped dispatch/queue grants to separately provisioned scheduler, collector, and queue-consumer roles; it never grants worker-control access to `omnis_app`.
 31. `031_worker_nonce_and_evidence_grants.sql` grants the scheduler its tenant-scoped one-time nonce capabilities and the collector its append-only validation-evidence and audit-chain capabilities.
 32. `032_circleci_attempt_pipeline_dispatch.sql` adds a forced-RLS, one-reservation-per-attempt ledger mapping an existing OMNIS attempt to a CircleCI pipeline UUID; only the separately provisioned scheduler receives bounded transition privileges.
+33. `033_circleci_github_app_project_slug.sql` widens the CircleCI project slug constraint for GitHub App projects.
+34. `034_validation_artifact_attempt_authorizer.sql` adds boolean-only attempt-scoped authorization for the dedicated artifact service.
+35. `035_scheduler_artifact_upload_slots.sql` adds prepared-attempt scheduler upload authorization and per-artifact credential replay slots.
 
 Example:
 
@@ -435,3 +438,9 @@ table ownership, or role membership. The Python adapter
 uses only this boolean function and propagates database failures so the HTTP
 boundary fails closed. The artifact router remains opt-in and is not mounted
 by default.
+
+### Migration 035 — prepared-attempt scheduler artifact ingress
+
+Migration 035 adds the private `omnis.validation_scheduler_artifact_upload_slot` table and the boolean-only SECURITY DEFINER function `omnis.consume_validation_scheduler_artifact_upload(uuid, uuid, text, text, timestamptz)`. The function locks every dispatch row matching the tenant-scoped attempt UUID, requires exactly one global match assigned to the credential's worker in `prepared` state, and atomically consumes one `(token_id, artifact_name)` slot. A short-lived scheduler credential can upload `snapshot.tar` and `patch.diff` once each; replaying either artifact slot is rejected. Only the token UUID and bounded slot metadata are stored, never the bearer credential.
+
+The function is owned by the privileged migration owner, uses a fixed search path and `row_security=off`, returns no tenant/job identifiers, and is executable only by the separately provisioned non-owner `omnis_validation_artifact_service` role. That role must not receive direct dispatch-ledger or upload-slot table access, BYPASSRLS, ownership, or superuser privileges. Apply migration 035 after provisioning that role, or explicitly grant schema USAGE and function EXECUTE afterward. The opt-in `omnis.validation_scheduler_artifact_service.create_scheduler_artifact_upload_router` exposes the distinct `/v1/scheduler/attempts/{attempt_id}/artifacts/{artifact_name}` path; do not route scheduler credentials through the worker artifact endpoint. This ingress remains unmounted by default and does not enable worker execution.

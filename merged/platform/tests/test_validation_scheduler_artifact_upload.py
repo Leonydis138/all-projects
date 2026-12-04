@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import closing
-from urllib.error import HTTPError
 
 import pytest
 
@@ -40,7 +38,7 @@ class FakeOpener:
         name = request.full_url.rsplit("/", 1)[-1]
         body = request.data
         receipt = {
-            "attempt_id": request.full_url.split("/v1/attempts/", 1)[1].split("/", 1)[0],
+            "attempt_id": request.full_url.split("/v1/scheduler/attempts/", 1)[1].split("/", 1)[0],
             "artifact_name": name,
             "sha256": hashlib.sha256(body).hexdigest(),
             "size_bytes": len(body),
@@ -70,7 +68,7 @@ def test_upload_sends_only_snapshot_and_patch_and_validates_receipts():
     for request, timeout in opener.requests:
         assert request.get_method() == "PUT"
         assert request.full_url.startswith(
-            f"https://artifacts.example/v1/attempts/{attempt}/artifacts/"
+            f"https://artifacts.example/v1/scheduler/attempts/{attempt}/artifacts/"
         )
         assert request.get_header("Authorization") == "Bearer opaque.scheduler.token"
         assert request.get_header("Content-type") == "application/octet-stream"

@@ -131,7 +131,7 @@ class SchedulerArtifactUploadClient:
             content = self._read_artifact(source)
             digest = hashlib.sha256(content).hexdigest()
             url = (
-                f"{self.base_url}/v1/attempts/{quote(attempt, safe='')}"
+                f"{self.base_url}/v1/scheduler/attempts/{quote(attempt, safe='')}"
                 f"/artifacts/{quote(name, safe='')}"
             )
             request = Request(
