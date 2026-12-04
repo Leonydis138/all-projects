@@ -117,7 +117,7 @@ def test_scheduler_upload_rejects_wrong_worker_and_attempt(tmp_path):
 
 
 def test_scheduler_upload_requires_https_by_default(tmp_path):
-    client, private, _, _ = make_service(tmp_path)
+    _, private, _, _ = make_service(tmp_path)
     # The test service opts out of HTTPS for TestClient; production default is
     # asserted by constructing the router without that override.
     from omnis.validation_scheduler_artifact_credentials import SchedulerArtifactUploadCredentialVerifier
