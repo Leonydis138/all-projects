@@ -158,3 +158,48 @@ def test_store_refuses_symlink_attempt_directory(tmp_path):
             expected_sha256=hashlib.sha256(b"x").hexdigest(),
         )
     assert list(outside.iterdir()) == []
+
+
+
+def test_https_is_required_by_default(tmp_path):
+    key = Ed25519PrivateKey.generate()
+    public = public_key_bytes(key)
+    key_id = key_id_for_public_key(public)
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys={key_id: public},
+        trusted_worker_ids={key_id: WORKER},
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+    )
+    attempt = str(uuid4())
+    token = issue_worker_credential(
+        worker_id=WORKER, attempt_id=attempt, private_key=key,
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+    )
+    app = FastAPI()
+    app.include_router(create_artifact_transfer_router(
+        verifier=verifier, authorizer=Authorizer(),
+        store=ImmutableAttemptArtifactStore(tmp_path / "private"),
+    ), prefix="/v1")
+    response = TestClient(app).get(
+        f"/v1/attempts/{attempt}/artifacts/snapshot.tar",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "https_required"
+
+
+def test_authorizer_outage_fails_closed(service):
+    client, authorizer, token, _ = service
+    attempt = str(uuid4())
+
+    def unavailable(*, worker_id, attempt_id):
+        raise RuntimeError("database credentials must not leak")
+
+    authorizer.authorize = unavailable
+    response = client.get(
+        f"/v1/attempts/{attempt}/artifacts/snapshot.tar",
+        headers={"Authorization": f"Bearer {token(attempt)}"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "artifact_authorization_unavailable"
+    assert "credentials" not in response.text
