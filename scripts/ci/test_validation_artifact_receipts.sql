@@ -36,10 +36,10 @@ SELECT omnis.record_validation_scheduler_artifact_receipts(
 \\endif
 RESET ROLE;
 
-SELECT count(*) AS receipt_count
+SELECT count(*) = 2 AS exact_receipts
   FROM omnis.tenant_validation_artifact_receipt
  WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id' \\gset
-\\if :receipt_count = 2
+\\if :exact_receipts
   \\echo 'PASS: both receipts are durably visible to the migration verifier'
 \\else
   \\echo 'FAIL: expected exactly two durable receipt rows'
