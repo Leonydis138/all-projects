@@ -87,9 +87,17 @@ class FakeIssuer:
 class FakeLedger:
     def __init__(self):
         self.state = "prepared"
+        self.receipts = []
+        self.fail_receipt_recording = False
 
     def get(self, **kwargs):
         return {"state": self.state}
+
+    def record_artifact_receipts(self, **kwargs):
+        if self.fail_receipt_recording:
+            raise RuntimeError("receipt database unavailable")
+        assert self.state == "prepared"
+        self.receipts.append(kwargs)
 
 
 class FakeOrchestrator:
@@ -236,6 +244,17 @@ def test_scheduler_service_uploads_verified_artifacts_before_dispatch_publish(tm
 
     def uploader(**kwargs):
         uploads.append(kwargs)
+        attempt = kwargs["attempt_id"]
+        return {
+            "snapshot.tar": {
+                "attempt_id": attempt, "artifact_name": "snapshot.tar",
+                "sha256": "a" * 64, "size_bytes": 1024,
+            },
+            "patch.diff": {
+                "attempt_id": attempt, "artifact_name": "patch.diff",
+                "sha256": "b" * 64, "size_bytes": 128,
+            },
+        }
 
     scheduler = ValidationSchedulerService(
         job_store=jobs,
@@ -257,6 +276,10 @@ def test_scheduler_service_uploads_verified_artifacts_before_dispatch_publish(tm
     assert uploaded["signed_manifest"]["payload"]["attempt_id"] == result["attempt_id"]
     assert uploaded["artifact"].source_tree_sha256 == result["source_tree_sha256"]
     assert uploaded["artifact"].patch_sha256 == result["patch_sha256"]
+    assert len(orchestrator.ledger.receipts) == 1
+    persisted = orchestrator.ledger.receipts[0]
+    assert persisted["attempt_id"] == result["attempt_id"]
+    assert set(persisted["receipts"]) == {"snapshot.tar", "patch.diff"}
 
 
 def test_scheduler_service_does_not_publish_when_artifact_upload_fails(tmp_path):
@@ -283,3 +306,38 @@ def test_scheduler_service_does_not_publish_when_artifact_upload_fails(tmp_path)
     assert len(orchestrator.calls) == 1
     assert "before_publish" in orchestrator.calls[0]
     assert orchestrator.ledger.state == "prepared"
+
+def test_scheduler_service_does_not_publish_when_receipt_persistence_fails(tmp_path):
+    jobs = FakeJobStore()
+    intake = FakeIntake()
+    artifacts = FilesystemValidationArtifactStore(tmp_path / "artifacts")
+    orchestrator = FakeOrchestrator()
+    orchestrator.ledger.fail_receipt_recording = True
+
+    def uploader(**kwargs):
+        attempt = kwargs["attempt_id"]
+        return {
+            "snapshot.tar": {
+                "attempt_id": attempt, "artifact_name": "snapshot.tar",
+                "sha256": "a" * 64, "size_bytes": 1024,
+            },
+            "patch.diff": {
+                "attempt_id": attempt, "artifact_name": "patch.diff",
+                "sha256": "b" * 64, "size_bytes": 128,
+            },
+        }
+
+    scheduler = ValidationSchedulerService(
+        job_store=jobs,
+        repository_intake=intake,
+        artifact_store=artifacts,
+        orchestrator=orchestrator,
+        artifact_uploader=uploader,
+    )
+    with pytest.raises(ValidationSchedulerServiceError, match="outcome is uncertain"):
+        scheduler.dispatch_job(
+            tenant_id=TENANT, principal_id=PRINCIPAL, job_id=JOB_ID,
+            worker_id=WORKER, profile_id=PROFILE,
+        )
+    assert orchestrator.ledger.state == "prepared"
+
