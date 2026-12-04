@@ -142,3 +142,44 @@ def test_complete_scheduler_service_requires_private_artifact_root(tmp_path):
     assert service.repository_intake.allowed_repositories == frozenset({"owner/repository"})
     assert service.artifact_store.root == (tmp_path / "private-artifacts").resolve()
     assert service.orchestrator.publisher.ledger is service.orchestrator.ledger
+    assert service.artifact_uploader is None
+
+
+def test_complete_scheduler_service_wires_separate_artifact_upload_key(tmp_path):
+    env = configuration()
+    artifact_key = Ed25519PrivateKey.generate()
+    artifact_seed = artifact_key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"] = "https://artifacts.example"
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64"] = (
+        base64.urlsafe_b64encode(artifact_seed).decode("ascii").rstrip("=")
+    )
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID"] = "scheduler-control-01"
+    service = build_validation_scheduler_service_from_env(env)
+    assert service.artifact_uploader is not None
+    assert service.artifact_uploader.scheduler_id == "scheduler-control-01"
+    assert service.artifact_uploader.key_id == key_id_for_public_key(public_key_bytes(artifact_key))
+
+
+def test_complete_scheduler_service_rejects_partial_artifact_uploader_settings(tmp_path):
+    env = configuration()
+    env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"] = "https://artifacts.example"
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="incomplete"):
+        build_validation_scheduler_service_from_env(env)
+
+
+def test_complete_scheduler_service_rejects_reused_manifest_signing_key(tmp_path):
+    env = configuration()
+    env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"] = "https://artifacts.example"
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64"] = env[
+        "OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64"
+    ]
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID"] = "scheduler-control-01"
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="distinct"):
+        build_validation_scheduler_service_from_env(env)
