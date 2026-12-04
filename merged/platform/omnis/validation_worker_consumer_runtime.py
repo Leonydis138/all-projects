@@ -16,12 +16,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .postgres_validation_queue import PostgresValidationQueue
 from .signed_validation_worker import SignedValidationWorker, command_vector_sha256
-from .validation_artifacts import FilesystemValidationArtifactStore
+from .validation_remote_artifacts import RemoteValidationArtifactStore
 from .validation_queue_consumer import ValidationQueueConsumer
 from .validation_worker import DockerValidationRunner, ValidationLimits, ValidationPolicy
 from .validation_worker_credentials import (
     WORKER_CREDENTIAL_AUDIENCE,
     WORKER_RESULT_CREDENTIAL_AUDIENCE,
+    WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
     issue_worker_credential,
 )
 from .validation_worker_https import WorkerHTTPSControlPlaneClient
@@ -35,6 +36,7 @@ _CONSUMER = "OMNIS_VALIDATION_CONSUMER_ID"
 _ARTIFACTS = "OMNIS_VALIDATION_CONSUMER_ARTIFACT_ROOT"
 _CLAIM_URL = "OMNIS_VALIDATION_CONSUMER_CLAIM_URL"
 _RESULT_URL = "OMNIS_VALIDATION_CONSUMER_RESULT_URL"
+_ARTIFACT_URL = "OMNIS_VALIDATION_CONSUMER_ARTIFACT_BASE_URL"
 _CLAIM_KEY = "OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64"
 _RESULT_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64"
 _SIGNING_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64"
@@ -43,7 +45,7 @@ _RESULT_WORKER_IDS = "OMNIS_VALIDATION_CONSUMER_RESULT_WORKER_IDS_JSON"
 _PROFILES = "OMNIS_VALIDATION_CONSUMER_PROFILES_JSON"
 _REQUIRED = (
     _DSN, _TENANT, _PRINCIPAL, _WORKER, _CONSUMER, _ARTIFACTS,
-    _CLAIM_URL, _RESULT_URL, _CLAIM_KEY, _RESULT_KEY, _SIGNING_KEY,
+    _CLAIM_URL, _RESULT_URL, _ARTIFACT_URL, _CLAIM_KEY, _RESULT_KEY, _SIGNING_KEY,
     _SCHEDULER_KEYS, _RESULT_WORKER_IDS, _PROFILES,
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -228,7 +230,6 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
     queue = PostgresValidationQueue(
         dsn, tenant_id=tenant, principal_id=principal
     )
-    artifact_store = FilesystemValidationArtifactStore(env[_ARTIFACTS].strip())
     runner = DockerValidationRunner()
     signed_worker = SignedValidationWorker(
         runner=runner,
@@ -250,6 +251,20 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
             private_key=claim_key,
             audience=WORKER_CREDENTIAL_AUDIENCE,
         )
+
+    def artifact_credential(attempt_id: str) -> str:
+        return issue_worker_credential(
+            worker_id=worker_id,
+            attempt_id=attempt_id,
+            private_key=claim_key,
+            audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+        )
+
+    artifact_store = RemoteValidationArtifactStore(
+        base_url=env[_ARTIFACT_URL].strip(),
+        root=env[_ARTIFACTS].strip(),
+        credential_for_attempt=artifact_credential,
+    )
 
     def result_credential(attempt_id: str) -> str:
         return issue_worker_credential(
