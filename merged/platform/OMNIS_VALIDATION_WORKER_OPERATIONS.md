@@ -477,3 +477,38 @@ Docker isolation probe, and was deleted with provider-side absence verified.
 It does not prove that OMNIS's queue consumer, control-plane transport,
 artifact handoff, workload identity, PostgreSQL roles, or signed result
 collection are deployed and operational.
+
+
+## PostgreSQL authorization for artifact transfer
+
+Migration 034 adds the non-disclosing
+`omnis.authorize_validation_artifact_transfer(uuid, text)` capability.
+The artifact service's `PostgresValidationArtifactAuthorizer` calls only this
+function; it does not receive tenant or job identifiers and has no direct
+dispatch-table grant. The function returns true only when exactly one ledger
+row exists globally for the attempt, the worker ID matches, and the dispatch
+state is `published` or `running`. It denies terminal, unknown, ambiguous,
+and cross-tenant-collision attempts. Database errors propagate to the HTTP
+boundary, which returns an authorization-unavailable response rather than
+allowing transfer.
+
+Provision a separate non-owner database login named
+`omnis_validation_artifact_service` through the deployment's secret-management
+process, with `NOSUPERUSER NOBYPASSRLS`. Apply migration 034 after provisioning
+the role so the migration can grant schema usage and function execution.
+If the role is provisioned later, apply those two grants explicitly. Do not
+grant this role SELECT on the dispatch table, membership tables, or job tables;
+do not grant ownership, role membership, BYPASSRLS, or superuser. Configure
+the service connection factory to authenticate as this role, for example
+using the deployment's secret-backed DSN and psycopg connection factory.
+Never accept the DSN or database role from a worker request.
+
+The SQL function is SECURITY DEFINER, owned by the BYPASSRLS migration owner,
+uses a fixed search_path and row_security=off, and returns only a boolean.
+Migration 034 fails if its migration owner cannot bypass RLS; this is
+intentional because the dispatch table uses FORCE ROW LEVEL SECURITY. The
+function is revoked from PUBLIC. The service router remains unmounted by
+default: this adapter and migration establish the authorization component,
+not production readiness. Persistent private storage, HTTPS/proxy trust,
+key provisioning, service-role deployment, and cross-host acceptance remain
+separate prerequisites.
