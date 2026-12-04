@@ -23,7 +23,7 @@ RETURNS BOOLEAN
 LANGUAGE SQL
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, omnis
+SET search_path = pg_catalog
 SET row_security = off
 AS $function$
     SELECT count(*) = 1

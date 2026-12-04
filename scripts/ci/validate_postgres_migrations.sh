@@ -27,6 +27,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_queue_consumer') THEN
     CREATE ROLE omnis_validation_queue_consumer NOLOGIN;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_artifact_service') THEN
+    CREATE ROLE omnis_validation_artifact_service NOLOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
 END
 $$;
 SQL
@@ -129,8 +132,171 @@ BEGIN
      OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'INSERT') THEN
     RAISE EXCEPTION 'tenant-facing API role must not access nonce or validation evidence tables';
   END IF;
+
+  -- Artifact-transfer authorization is a boolean-only capability. The runtime
+  -- role must be non-owner/non-BYPASSRLS and must not read the dispatch ledger.
+  IF EXISTS (
+       SELECT 1 FROM pg_roles
+       WHERE rolname = 'omnis_validation_artifact_service'
+         AND (rolsuper OR rolbypassrls)
+     ) THEN
+    RAISE EXCEPTION 'artifact service role must not be superuser or BYPASSRLS';
+  END IF;
+  IF NOT has_function_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.authorize_validation_artifact_transfer(uuid,text)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role is missing execute on the attempt authorizer';
+  END IF;
+  IF EXISTS (
+       SELECT 1
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       CROSS JOIN LATERAL aclexplode(
+         coalesce(p.proacl, acldefault('f', p.proowner))
+       ) acl
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'authorize_validation_artifact_transfer'
+         AND acl.grantee = 0
+         AND acl.privilege_type = 'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact authorizer must not be executable by PUBLIC';
+  END IF;
+  IF has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_dispatch',
+       'SELECT'
+     )
+     OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_dispatch',
+       'INSERT'
+     )
+     OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_dispatch',
+       'UPDATE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role must not have direct dispatch-ledger access';
+  END IF;
+
+  -- SECURITY DEFINER ownership must remain with the privileged migration
+  -- owner, never the restricted artifact runtime role.
+  IF NOT EXISTS (
+       SELECT 1
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles owner_role ON owner_role.oid = p.proowner
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'authorize_validation_artifact_transfer'
+         AND owner_role.rolbypassrls
+         AND owner_role.rolname <> 'omnis_validation_artifact_service'
+     ) THEN
+    RAISE EXCEPTION 'artifact authorizer must be owned by a BYPASSRLS migration role';
+  END IF;
 END
 $$;
+SQL
+
+
+# Exercise the actual SECURITY DEFINER capability as the restricted runtime role.
+# The same attempt UUID is deliberately inserted in two tenants to prove the
+# function fails closed on cross-tenant ambiguity.
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+SELECT gen_random_uuid() AS tenant_id \gset
+SELECT gen_random_uuid() AS principal_id \gset
+SELECT gen_random_uuid() AS job_id \gset
+SELECT gen_random_uuid() AS attempt_id \gset
+SELECT gen_random_uuid() AS published_attempt_id \gset
+SELECT gen_random_uuid() AS terminal_attempt_id \gset
+INSERT INTO omnis.tenant (tenant_id, slug, display_name)
+VALUES (:'tenant_id', 'artifact-ci-' || left(:'tenant_id', 12), 'Artifact CI tenant');
+INSERT INTO omnis.principal (principal_id, email, display_name)
+VALUES (:'principal_id', 'artifact-ci-' || left(:'principal_id', 12) || '@example.test', 'Artifact CI principal');
+INSERT INTO omnis.tenant_engineering_job
+  (job_id, tenant_id, proposal, proposal_sha256, created_by)
+VALUES (:'job_id', :'tenant_id', '{"kind":"artifact-authorizer-ci"}'::jsonb,
+        repeat('a', 64), :'principal_id');
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at, started_at)
+VALUES (:'tenant_id', :'job_id', :'attempt_id', 'worker-ci',
+        repeat('b', 64), '{"ci":true}'::jsonb, 'running',
+        now(), now(), now());
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at)
+VALUES (:'tenant_id', :'job_id', :'published_attempt_id', 'worker-ci',
+        repeat('e', 64), '{"ci":true}'::jsonb, 'published', now(), now());
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at, started_at, completed_at)
+VALUES (:'tenant_id', :'job_id', :'terminal_attempt_id', 'worker-ci',
+        repeat('f', 64), '{"ci":true}'::jsonb, 'failed', now(), now(), now(), now());
+
+SET ROLE omnis_validation_artifact_service;
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS active_match \gset
+\if :active_match
+  \echo 'PASS: assigned worker authorized for active attempt'
+\else
+  \echo 'FAIL: assigned worker denied for active attempt'
+  \quit 1
+\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'other-worker') AS wrong_worker_match \gset
+\if :wrong_worker_match
+  \echo 'FAIL: mismatched worker was authorized'
+  \quit 1
+\else
+  \echo 'PASS: mismatched worker denied'
+\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'published_attempt_id', 'worker-ci') AS published_match \gset
+\if :published_match
+  \echo 'PASS: assigned worker authorized for published attempt'
+\else
+  \echo 'FAIL: published attempt was denied'
+  \quit 1
+\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'terminal_attempt_id', 'worker-ci') AS terminal_match \gset
+\if :terminal_match
+  \echo 'FAIL: terminal attempt was authorized'
+  \quit 1
+\else
+  \echo 'PASS: terminal attempt denied'
+\endif
+RESET ROLE;
+
+-- A second tenant may legally reuse the tenant-scoped attempt UUID. The
+-- boolean authorizer must reject this ambiguous identity instead of choosing.
+SELECT gen_random_uuid() AS tenant2_id \gset
+SELECT gen_random_uuid() AS principal2_id \gset
+SELECT gen_random_uuid() AS job2_id \gset
+INSERT INTO omnis.tenant (tenant_id, slug, display_name)
+VALUES (:'tenant2_id', 'artifact-ci-' || left(:'tenant2_id', 12), 'Artifact CI tenant two');
+INSERT INTO omnis.principal (principal_id, email, display_name)
+VALUES (:'principal2_id', 'artifact-ci-' || left(:'principal2_id', 12) || '@example.test', 'Artifact CI principal two');
+INSERT INTO omnis.tenant_engineering_job
+  (job_id, tenant_id, proposal, proposal_sha256, created_by)
+VALUES (:'job2_id', :'tenant2_id', '{"kind":"artifact-authorizer-ci"}'::jsonb,
+        repeat('c', 64), :'principal2_id');
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at, started_at)
+VALUES (:'tenant2_id', :'job2_id', :'attempt_id', 'worker-ci',
+        repeat('d', 64), '{"ci":true}'::jsonb, 'running',
+        now(), now(), now());
+
+SET ROLE omnis_validation_artifact_service;
+SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS ambiguous_match \gset
+\if :ambiguous_match
+  \echo 'FAIL: cross-tenant ambiguous attempt was authorized'
+  \quit 1
+\else
+  \echo 'PASS: cross-tenant ambiguous attempt denied'
+\endif
+RESET ROLE;
+
+
 SQL
 
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"

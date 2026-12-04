@@ -98,7 +98,7 @@ def test_migration_uses_narrow_security_definer_boolean_capability():
         / "034_validation_artifact_attempt_authorizer.sql"
     ).read_text(encoding="utf-8")
     assert "SECURITY DEFINER" in migration
-    assert "SET search_path = pg_catalog, omnis" in migration
+    assert "SET search_path = pg_catalog" in migration
     assert "SET row_security = off" in migration
     assert "REVOKE ALL ON FUNCTION omnis.authorize_validation_artifact_transfer(UUID, TEXT) FROM PUBLIC" in migration
     assert "d.state IN ('published', 'running')" in migration
