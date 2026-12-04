@@ -8,6 +8,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from omnis.circleci_oidc import CircleCIOIDCError
 from omnis.circleci_credential_exchange import (
     CircleCICredentialRouteConfigurationError,
     create_circleci_credential_exchange_router,
@@ -31,7 +32,7 @@ class FakeOIDCVerifier:
     def verify(self, token):
         self.tokens.append(token)
         if token != "signed-circleci-oidc-token":
-            raise ValueError("invalid")
+            raise CircleCIOIDCError("invalid")
         return SimpleNamespace(
             project_id=str(uuid4()),
             workflow_id=str(uuid4()),
