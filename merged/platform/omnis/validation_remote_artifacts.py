@@ -41,8 +41,15 @@ class RemoteValidationArtifactStore:
         if not callable(credential_for_attempt):
             raise ValidationArtifactError("artifact credential factory is required")
         path = Path(root)
-        if not path.is_absolute() or path == Path("/"):
-            raise ValidationArtifactError("remote artifact root must be a non-root absolute path")
+        if not path.is_absolute() or path == Path("/") or ".." in path.parts:
+            raise ValidationArtifactError("remote artifact root must be a clean non-root absolute path")
+        current = Path("/")
+        for part in path.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                raise ValidationArtifactError("remote artifact root may not traverse symlink components")
+            if current.exists() and not current.is_dir():
+                raise ValidationArtifactError("remote artifact root components must be directories")
         if isinstance(max_workspace_bytes, bool) or not isinstance(max_workspace_bytes, int) or not 1024 <= max_workspace_bytes <= 512 * 1024 * 1024:
             raise ValidationArtifactError("workspace size limit is invalid")
         if path.exists() and path.is_symlink():
