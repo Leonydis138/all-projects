@@ -512,3 +512,43 @@ default: this adapter and migration establish the authorization component,
 not production readiness. Persistent private storage, HTTPS/proxy trust,
 key provisioning, service-role deployment, and cross-host acceptance remain
 separate prerequisites.
+
+
+## Opt-in artifact transfer ingress
+
+The FastAPI gateway can mount the attempt-scoped artifact router at
+`/v1/attempts/{attempt_id}/artifacts/{artifact_name}` only when
+`OMNIS_VALIDATION_ARTIFACT_TRANSFER_ENABLED=true` and every required setting
+below is provisioned. The default is disabled. Partial settings without the
+enable flag are rejected rather than silently ignored.
+
+Required deployment settings:
+
+- `OMNIS_VALIDATION_ARTIFACT_HTTPS_TERMINATION_CONFIRMED=true`: operator
+  acknowledgement that a trusted ingress terminates HTTPS and that the ASGI
+  scheme cannot be spoofed by untrusted forwarded headers.
+- `OMNIS_VALIDATION_ARTIFACT_DATABASE_URL`: secret-backed PostgreSQL DSN
+  authenticating directly as `omnis_validation_artifact_service`, with
+  `sslmode=verify-full`. Never reuse `OMNIS_DATABASE_URL`, scheduler,
+  collector, queue-consumer, or API credentials.
+- `OMNIS_VALIDATION_ARTIFACT_STORE_ROOT`: absolute non-root path on a durable
+  private volume. Symlink components are rejected; the final directory must
+  exclude all group/other permissions (0700 or stricter).
+- `OMNIS_VALIDATION_ARTIFACT_WORKER_PUBLIC_KEYS_JSON`: JSON map from each
+  SHA-256 public-key ID to canonical base64url Ed25519 public-key bytes.
+- `OMNIS_VALIDATION_ARTIFACT_WORKER_IDS_JSON`: JSON map with exactly the same
+  key IDs and their provisioned worker identities.
+
+The runtime validates the dedicated DSN username and TLS verification mode,
+key encodings and key-ID fingerprints, exact key/worker mapping, HTTPS
+acknowledgement, and storage path before returning a router. The database
+connection is lazy and uses the dedicated role. The artifact credential
+audience is distinct from claim and result audiences. The router remains
+unmounted unless explicitly enabled; do not enable it until the database role,
+trusted ingress, durable volume, worker keyring, and cross-host acceptance
+evidence are independently verified.
+
+The HTTPS worker client uses the API origin as its base URL and appends
+`/v1/attempts/{attempt_id}/artifacts/{artifact_name}`. Do not add a redirecting
+path prefix unless the ingress forwards that prefix unchanged to the FastAPI
+application.
