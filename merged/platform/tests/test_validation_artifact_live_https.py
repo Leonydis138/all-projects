@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import socket
-import ssl
 import threading
 import time
 from datetime import datetime, timedelta, timezone
