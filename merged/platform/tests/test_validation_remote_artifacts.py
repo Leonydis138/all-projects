@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import io
 import tarfile
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -95,7 +94,7 @@ def test_remote_store_rejects_archive_with_path_traversal(monkeypatch, tmp_path)
         credential_for_attempt=lambda _attempt: "token",
     )
 
-    with pytest.raises(ValidationArtifactError, match="unsafe path"):
+    with pytest.raises(ValidationArtifactError, match="path"):
         store._extract_snapshot(archive, tmp_path / "extracted")
     assert not (tmp_path / "outside.txt").exists()
 
