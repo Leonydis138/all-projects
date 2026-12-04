@@ -323,4 +323,7 @@ RESET ROLE;
 
 SQL
 
+# Exercise the scheduler-only prepared-attempt upload gate as the restricted role.
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_scheduler_artifact_upload_gate.sql
+
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"
