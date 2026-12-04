@@ -189,6 +189,13 @@ BEGIN
   END IF;
   IF NOT has_function_privilege(
        'omnis_validation_artifact_service',
+       'omnis.authorize_validation_artifact_receipt(uuid,text,text,text,bigint)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role is missing execute on durable receipt verifier';
+  END IF;
+  IF NOT has_function_privilege(
+       'omnis_validation_artifact_service',
        'omnis.consume_validation_scheduler_artifact_upload(uuid,uuid,text,text,timestamp with time zone)',
        'EXECUTE'
      ) THEN
