@@ -105,7 +105,7 @@ def _private_store_path(raw: str) -> Path:
     current = Path("/")
     for part in path.parts[1:]:
         current = current / part
-        if current.exists() and current.is_symlink():
+        if current.is_symlink():
             raise ArtifactTransferRuntimeConfigurationError(
                 f"{_STORE_ROOT} must not contain symlink components"
             )
