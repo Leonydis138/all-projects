@@ -1,8 +1,8 @@
 -- Verify the scheduler-only durable receipt capability end to end.
-SELECT gen_random_uuid() AS tenant_id \\gset
-SELECT gen_random_uuid() AS principal_id \\gset
-SELECT gen_random_uuid() AS job_id \\gset
-SELECT gen_random_uuid() AS attempt_id \\gset
+SELECT gen_random_uuid() AS tenant_id \gset
+SELECT gen_random_uuid() AS principal_id \gset
+SELECT gen_random_uuid() AS job_id \gset
+SELECT gen_random_uuid() AS attempt_id \gset
 INSERT INTO omnis.tenant (tenant_id, slug, display_name)
 VALUES (:'tenant_id', 'artifact-receipts-' || left(:'tenant_id', 12), 'Artifact receipt CI tenant');
 INSERT INTO omnis.principal (principal_id, email, display_name)
@@ -27,24 +27,24 @@ SELECT omnis.record_validation_scheduler_artifact_receipts(
     jsonb_build_object('attempt_id', :'attempt_id', 'artifact_name', 'snapshot.tar', 'sha256', repeat('c', 64), 'size_bytes', 1024),
     jsonb_build_object('attempt_id', :'attempt_id', 'artifact_name', 'patch.diff', 'sha256', repeat('d', 64), 'size_bytes', 128)
   )
-) AS recorded \\gset
-\\if :recorded
-  \\echo 'PASS: exact two artifact receipts recorded through scheduler capability'
-\\else
-  \\echo 'FAIL: artifact receipt capability returned false'
-  \\quit 1
-\\endif
+) AS recorded \gset
+\if :recorded
+  \echo 'PASS: exact two artifact receipts recorded through scheduler capability'
+\else
+  \echo 'FAIL: artifact receipt capability returned false'
+  \quit 1
+\endif
 RESET ROLE;
 
 SELECT count(*) = 2 AS exact_receipts
   FROM omnis.tenant_validation_artifact_receipt
- WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id' \\gset
-\\if :exact_receipts
-  \\echo 'PASS: both receipts are durably visible to the migration verifier'
-\\else
-  \\echo 'FAIL: expected exactly two durable receipt rows'
-  \\quit 1
-\\endif
+ WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id' \gset
+\if :exact_receipts
+  \echo 'PASS: both receipts are durably visible to the migration verifier'
+\else
+  \echo 'FAIL: expected exactly two durable receipt rows'
+  \quit 1
+\endif
 
 SELECT set_config('omnis.test_attempt_id', :'attempt_id', false);
 DO $$
