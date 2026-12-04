@@ -189,6 +189,38 @@ BEGIN
   END IF;
   IF NOT has_function_privilege(
        'omnis_validation_artifact_service',
+       'omnis.authorize_validation_artifact_receipt(uuid,text,text,text,bigint)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role is missing execute on durable receipt verifier';
+  END IF;
+  IF has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_artifact_receipt',
+       'SELECT'
+     ) OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_artifact_receipt',
+       'INSERT'
+     ) OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_artifact_receipt',
+       'UPDATE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service must use receipt capability without direct table access';
+  END IF;
+  IF EXISTS (
+       SELECT 1 FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles r ON r.oid = p.proowner
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'authorize_validation_artifact_receipt'
+         AND (NOT r.rolbypassrls OR r.rolname = 'omnis_validation_artifact_service')
+     ) THEN
+    RAISE EXCEPTION 'artifact receipt verifier must be owned by a privileged migration role';
+  END IF;
+  IF NOT has_function_privilege(
+       'omnis_validation_artifact_service',
        'omnis.consume_validation_scheduler_artifact_upload(uuid,uuid,text,text,timestamp with time zone)',
        'EXECUTE'
      ) THEN

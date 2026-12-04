@@ -586,3 +586,15 @@ key ID to the same scheduler identity. The service's upload authorization remain
 bound to a globally unique prepared dispatch and its assigned worker. This runtime
 wiring does not provision production secrets, change service roles, or enable worker
 execution by itself.
+
+
+### Durable artifact receipt verification
+
+The worker artifact download endpoint does not rely only on filesystem immutability.
+After reading an object, it calls the artifact-service-only
+`omnis.authorize_validation_artifact_receipt` capability with the authenticated
+worker ID, attempt ID, artifact name, and the stored object's computed SHA-256 and
+size. The database requires one globally unique published/running dispatch and
+an exact matching immutable receipt. A missing/mismatched receipt returns not
+found; a database outage returns service unavailable. The artifact-service role
+receives only function EXECUTE and no direct dispatch or receipt-table access.

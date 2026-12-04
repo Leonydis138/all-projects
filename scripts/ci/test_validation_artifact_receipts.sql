@@ -36,6 +36,39 @@ SELECT omnis.record_validation_scheduler_artifact_receipts(
 \endif
 RESET ROLE;
 
+-- Receipt evidence must exist before the dispatch can enter the worker-visible state.
+UPDATE omnis.tenant_validation_dispatch
+   SET state = 'publishing', publishing_at = now()
+ WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id';
+UPDATE omnis.tenant_validation_dispatch
+   SET state = 'published', published_at = now(), broker_message_id = 'artifact-receipt-ci'
+ WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id';
+UPDATE omnis.tenant_validation_dispatch
+   SET state = 'running', started_at = now()
+ WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id';
+
+SET ROLE omnis_validation_artifact_service;
+SELECT omnis.authorize_validation_artifact_receipt(
+  :'attempt_id', 'worker-receipt-ci', 'snapshot.tar', repeat('c', 64), 1024
+) AS receipt_match \gset
+\if :receipt_match
+  \echo 'PASS: worker download matched its durable artifact receipt'
+\else
+  \echo 'FAIL: exact artifact receipt was not authorized'
+  \quit 1
+\endif
+SELECT omnis.authorize_validation_artifact_receipt(
+  :'attempt_id', 'worker-receipt-ci', 'snapshot.tar', repeat('e', 64), 1024
+) AS wrong_digest \gset
+\if :wrong_digest
+  \echo 'FAIL: mismatched artifact digest was authorized'
+  \quit 1
+\else
+  \echo 'PASS: mismatched artifact digest denied'
+\endif
+RESET ROLE;
+
+
 SELECT count(*) = 2 AS exact_receipts
   FROM omnis.tenant_validation_artifact_receipt
  WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id' \gset
@@ -47,7 +80,7 @@ SELECT count(*) = 2 AS exact_receipts
 \endif
 
 SELECT set_config('omnis.test_attempt_id', :'attempt_id', false);
-DO $
+DO $receipt_test$
 DECLARE mutation_blocked BOOLEAN := FALSE;
 BEGIN
   BEGIN
@@ -65,7 +98,7 @@ BEGIN
     RAISE EXCEPTION 'append-only receipt trigger allowed an update';
   END IF;
 END;
-$;
+$receipt_test$;
 
 -- The scheduler and API roles cannot read or write the private receipt table.
 DO $$

@@ -35,6 +35,30 @@ class PostgresValidationArtifactAuthorizer:
             raise ValueError("attempt_id must be a canonical UUID")
         return normalized
 
+    def verify_receipt(
+        self, *, worker_id: str, attempt_id: str, artifact_name: str,
+        sha256: str, size_bytes: int,
+    ) -> bool:
+        """Require downloaded bytes to match their immutable upload receipt."""
+        if (
+            not isinstance(worker_id, str) or not worker_id
+            or worker_id != worker_id.strip() or len(worker_id) > 128
+            or any(ord(char) < 32 or ord(char) == 127 for char in worker_id)
+            or artifact_name not in {"snapshot.tar", "patch.diff"}
+            or not isinstance(sha256, str) or len(sha256) != 64
+            or any(char not in "0123456789abcdef" for char in sha256)
+            or isinstance(size_bytes, bool) or not isinstance(size_bytes, int)
+            or not 1 <= size_bytes <= 134217728
+        ):
+            return False
+        attempt = self._canonical_attempt(attempt_id)
+        with self.connect_factory() as db:
+            row = db.execute(
+                "SELECT omnis.authorize_validation_artifact_receipt(%s, %s, %s, %s, %s)",
+                (attempt, worker_id, artifact_name, sha256, size_bytes),
+            ).fetchone()
+        return bool(row and row[0] is True)
+
     def authorize(self, *, worker_id: str, attempt_id: str) -> bool:
         if (
             not isinstance(worker_id, str)
