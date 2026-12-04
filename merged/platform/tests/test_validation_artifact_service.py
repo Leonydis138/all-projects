@@ -26,10 +26,16 @@ class Authorizer:
     def __init__(self, allowed=True):
         self.allowed = allowed
         self.calls = []
+        self.receipt_calls = []
+        self.receipt_allowed = True
 
     def authorize(self, *, worker_id, attempt_id):
         self.calls.append((worker_id, attempt_id))
         return self.allowed
+
+    def verify_receipt(self, *, worker_id, attempt_id, artifact_name, sha256, size_bytes):
+        self.receipt_calls.append((worker_id, attempt_id, artifact_name, sha256, size_bytes))
+        return self.receipt_allowed
 
 
 @pytest.fixture
@@ -84,6 +90,7 @@ def test_upload_download_round_trip_and_exact_receipt(service):
     assert downloaded.headers["x-omnis-attempt-id"] == attempt
     assert downloaded.headers["cache-control"] == "no-store"
     assert authorizer.calls == [(WORKER, attempt), (WORKER, attempt)]
+    assert authorizer.receipt_calls == [(WORKER, attempt, "snapshot.tar", digest, len(body))]
 
 
 def test_existing_object_is_immutable_and_cannot_be_overwritten(service):
@@ -203,3 +210,37 @@ def test_authorizer_outage_fails_closed(service):
     assert response.status_code == 503
     assert response.json()["detail"] == "artifact_authorization_unavailable"
     assert "credentials" not in response.text
+
+
+def test_download_fails_closed_when_receipt_does_not_match(service):
+    client, authorizer, token, store = service
+    attempt = str(uuid4())
+    body = b"stored artifact"
+    digest = hashlib.sha256(body).hexdigest()
+    store.put(attempt_id=attempt, artifact_name="patch.diff", content=body, expected_sha256=digest)
+    authorizer.receipt_allowed = False
+    response = client.get(
+        f"/v1/attempts/{attempt}/artifacts/patch.diff",
+        headers={"Authorization": f"Bearer {token(attempt)}"},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "artifact_not_found"
+    assert authorizer.receipt_calls == [(WORKER, attempt, "patch.diff", digest, len(body))]
+
+
+def test_download_fails_closed_when_receipt_ledger_is_unavailable(service):
+    client, authorizer, token, store = service
+    attempt = str(uuid4())
+    body = b"stored artifact"
+    digest = hashlib.sha256(body).hexdigest()
+    store.put(attempt_id=attempt, artifact_name="patch.diff", content=body, expected_sha256=digest)
+    def unavailable(**_kwargs):
+        raise RuntimeError("private database failure")
+    authorizer.verify_receipt = unavailable
+    response = client.get(
+        f"/v1/attempts/{attempt}/artifacts/patch.diff",
+        headers={"Authorization": f"Bearer {token(attempt)}"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "artifact_receipt_verification_unavailable"
+    assert "private database" not in response.text
