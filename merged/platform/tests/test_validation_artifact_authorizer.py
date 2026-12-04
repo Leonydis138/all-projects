@@ -43,6 +43,35 @@ def test_authorizer_calls_only_boolean_database_capability():
     )]
 
 
+def test_authorizer_verifies_download_against_persisted_receipt():
+    attempt = str(uuid4())
+    connection = FakeConnection(True)
+    authorizer = PostgresValidationArtifactAuthorizer(connect_factory=lambda: connection)
+    assert authorizer.verify_receipt(
+        worker_id="worker-17", attempt_id=attempt, artifact_name="snapshot.tar",
+        sha256="a" * 64, size_bytes=1024,
+    ) is True
+    assert connection.calls == [(
+        "SELECT omnis.authorize_validation_artifact_receipt(%s, %s, %s, %s, %s)",
+        (attempt, "worker-17", "snapshot.tar", "a" * 64, 1024),
+    )]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"artifact_name": "unknown.bin", "sha256": "a" * 64, "size_bytes": 10},
+    {"artifact_name": "patch.diff", "sha256": "bad", "size_bytes": 10},
+    {"artifact_name": "patch.diff", "sha256": "a" * 64, "size_bytes": True},
+    {"artifact_name": "patch.diff", "sha256": "a" * 64, "size_bytes": 0},
+])
+def test_authorizer_rejects_invalid_receipt_metadata_without_database(kwargs):
+    connection = FakeConnection(True)
+    authorizer = PostgresValidationArtifactAuthorizer(connect_factory=lambda: connection)
+    assert authorizer.verify_receipt(
+        worker_id="worker-17", attempt_id=str(uuid4()), **kwargs
+    ) is False
+    assert connection.calls == []
+
+
 @pytest.mark.parametrize("result", [False, None, 1, "true"])
 def test_authorizer_accepts_only_database_boolean_true(result):
     connection = FakeConnection(result)
@@ -105,3 +134,12 @@ def test_migration_uses_narrow_security_definer_boolean_capability():
     assert "count(*) = 1" in migration
     assert "omnis_validation_artifact_service" in migration
     assert "GRANT SELECT" not in migration
+    receipt_migration = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "037_verify_validation_artifact_receipts.sql"
+    ).read_text(encoding="utf-8")
+    assert "SECURITY DEFINER" in receipt_migration
+    assert "SET row_security = off" in receipt_migration
+    assert "omnis.tenant_validation_artifact_receipt" in receipt_migration
+    assert "authorize_validation_artifact_receipt" in receipt_migration
