@@ -117,3 +117,13 @@ def test_runtime_rejects_symlink_artifact_store_component(tmp_path):
     env["OMNIS_VALIDATION_ARTIFACT_STORE_ROOT"] = str(link / "private")
     with pytest.raises(runtime.ArtifactTransferRuntimeConfigurationError, match="symlink"):
         runtime.build_artifact_transfer_router_from_env(env)
+
+
+def test_runtime_rejects_group_or_other_writable_store_ancestor(tmp_path):
+    unsafe = tmp_path / "unsafe"
+    unsafe.mkdir()
+    unsafe.chmod(0o777)
+    env = configured_env(tmp_path)
+    env["OMNIS_VALIDATION_ARTIFACT_STORE_ROOT"] = str(unsafe / "private")
+    with pytest.raises(runtime.ArtifactTransferRuntimeConfigurationError, match="writable directories"):
+        runtime.build_artifact_transfer_router_from_env(env)
