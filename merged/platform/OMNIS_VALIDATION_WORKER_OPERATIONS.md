@@ -562,3 +562,27 @@ The HTTPS worker client uses the API origin as its base URL and appends
 `/v1/attempts/{attempt_id}/artifacts/{artifact_name}`. Do not add a redirecting
 path prefix unless the ingress forwards that prefix unchanged to the FastAPI
 application.
+
+
+## Scheduler remote artifact upload runtime
+
+The isolated scheduler can now be configured to upload prepared artifacts over HTTPS
+before queue publication. These settings are optional as a complete group; if any is
+present, all are required:
+
+- `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL`: HTTPS origin of the artifact service
+- `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64`: separate Ed25519 seed, encoded as canonical unpadded base64url
+- `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID`: operator-provisioned scheduler identity
+
+The artifact-upload key must be distinct from the manifest-signing key. The runtime
+issues a short-lived credential scoped to the exact attempt and worker, uploads
+`snapshot.tar` and `patch.diff`, and validates both exact receipts before allowing
+the orchestrator to publish the queue message. A partial upload, transport ambiguity,
+identity mismatch, or receipt mismatch fails closed; the prepared attempt is retained
+for reconciliation and must not be reused.
+
+The artifact service must independently provision the matching public key and map its
+key ID to the same scheduler identity. The service's upload authorization remains
+bound to a globally unique prepared dispatch and its assigned worker. This runtime
+wiring does not provision production secrets, change service roles, or enable worker
+execution by itself.
