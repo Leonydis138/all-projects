@@ -194,12 +194,20 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'artifact service role is missing execute on durable receipt verifier';
   END IF;
-  IF NOT has_function_privilege(
+  IF has_table_privilege(
        'omnis_validation_artifact_service',
-       'omnis.authorize_validation_artifact_receipt(uuid,text,text,text,bigint)',
-       'EXECUTE'
+       'omnis.tenant_validation_artifact_receipt',
+       'SELECT'
+     ) OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_artifact_receipt',
+       'INSERT'
+     ) OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_artifact_receipt',
+       'UPDATE'
      ) THEN
-    RAISE EXCEPTION 'artifact service role is missing execute on durable receipt verifier';
+    RAISE EXCEPTION 'artifact service must use receipt capability without direct table access';
   END IF;
   IF EXISTS (
        SELECT 1 FROM pg_proc p
