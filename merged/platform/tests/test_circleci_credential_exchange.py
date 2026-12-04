@@ -26,6 +26,11 @@ WORKER = "circleci-worker-01"
 
 
 class FakeOIDCVerifier:
+    token_version = "v3"
+    allowed_checkout_ref = "refs/heads/main"
+    allowed_config_source = "github.com/Leonydis138/all-projects"
+    allowed_config_ref = "refs/heads/main"
+
     def __init__(self):
         self.tokens = []
 
