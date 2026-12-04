@@ -39,13 +39,14 @@ _RESULT_URL = "OMNIS_VALIDATION_CONSUMER_RESULT_URL"
 _ARTIFACT_URL = "OMNIS_VALIDATION_CONSUMER_ARTIFACT_BASE_URL"
 _CLAIM_KEY = "OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64"
 _RESULT_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64"
+_ARTIFACT_KEY = "OMNIS_VALIDATION_CONSUMER_ARTIFACT_CREDENTIAL_PRIVATE_KEY_B64"
 _SIGNING_KEY = "OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64"
 _SCHEDULER_KEYS = "OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON"
 _RESULT_WORKER_IDS = "OMNIS_VALIDATION_CONSUMER_RESULT_WORKER_IDS_JSON"
 _PROFILES = "OMNIS_VALIDATION_CONSUMER_PROFILES_JSON"
 _REQUIRED = (
     _DSN, _TENANT, _PRINCIPAL, _WORKER, _CONSUMER, _ARTIFACTS,
-    _CLAIM_URL, _RESULT_URL, _ARTIFACT_URL, _CLAIM_KEY, _RESULT_KEY, _SIGNING_KEY,
+    _CLAIM_URL, _RESULT_URL, _ARTIFACT_URL, _CLAIM_KEY, _RESULT_KEY, _ARTIFACT_KEY, _SIGNING_KEY,
     _SCHEDULER_KEYS, _RESULT_WORKER_IDS, _PROFILES,
 )
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -204,6 +205,7 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
 
     claim_key = _private_key(env[_CLAIM_KEY].strip(), _CLAIM_KEY)
     result_key = _private_key(env[_RESULT_KEY].strip(), _RESULT_KEY)
+    artifact_key = _private_key(env[_ARTIFACT_KEY].strip(), _ARTIFACT_KEY)
     signing_key = _private_key(env[_SIGNING_KEY].strip(), _SIGNING_KEY)
     scheduler_keys = _public_keys(env[_SCHEDULER_KEYS])
     allowed_profiles, policies = _profiles(env[_PROFILES])
@@ -256,7 +258,7 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
         return issue_worker_credential(
             worker_id=worker_id,
             attempt_id=attempt_id,
-            private_key=claim_key,
+            private_key=artifact_key,
             audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
         )
 
