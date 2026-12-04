@@ -1,6 +1,6 @@
 name: live-probe
 # Probes the REAL deployed OMNIS API (health, deployed commit, CORS, auth refusal).
-# No secrets are used. A failing run means production does not match main.
+# No secrets are used. Compare the deployed API with the latest commit that changed its Render root directory.
 on:
   schedule:
     - cron: "17 */6 * * *"
@@ -13,11 +13,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Resolve production main SHA
+        with:
+          fetch-depth: 0
+      - name: Resolve latest production source SHA
         id: main
         run: |
-          git fetch --no-tags --depth=1 origin main
-          echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          git fetch --no-tags origin main
+          sha="$(git log -1 --format=%H FETCH_HEAD -- merged/platform)"
+          if [[ -z "$sha" ]]; then
+            echo "Could not resolve a commit that contains the Render service root directory" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Probe deployed API
         env:
           OMNIS_EXPECTED_COMMIT: ${{ steps.main.outputs.sha }}
