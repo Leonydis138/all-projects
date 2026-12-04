@@ -39,6 +39,12 @@ class ArtifactAttemptAuthorizer(Protocol):
     def authorize(self, *, worker_id: str, attempt_id: str) -> bool:
         """Resolve the attempt in the authoritative dispatch ledger."""
 
+    def verify_receipt(
+        self, *, worker_id: str, attempt_id: str, artifact_name: str,
+        sha256: str, size_bytes: int,
+    ) -> bool:
+        """Match the stored object to its durable scheduler receipt."""
+
 
 class ImmutableAttemptArtifactStore:
     """Private local persistent-volume store; objects cannot be overwritten."""
@@ -132,8 +138,10 @@ def create_artifact_transfer_router(*, verifier: WorkerCredentialVerifier,
     """Create routes; callers must not mount without a concrete ledger authorizer."""
     if not isinstance(verifier, WorkerCredentialVerifier):
         raise ValueError("dedicated artifact-transfer credential verifier required")
-    if not callable(getattr(authorizer, "authorize", None)):
-        raise ValueError("dispatch-ledger attempt authorizer required")
+    if not callable(getattr(authorizer, "authorize", None)) or not callable(
+        getattr(authorizer, "verify_receipt", None)
+    ):
+        raise ValueError("dispatch-ledger authorizer with durable receipt verification required")
     if not isinstance(store, ImmutableAttemptArtifactStore):
         raise ValueError("persistent immutable artifact store required")
     if not isinstance(require_https, bool):
@@ -215,6 +223,19 @@ def create_artifact_transfer_router(*, verifier: WorkerCredentialVerifier,
             )
         except (FileNotFoundError, ValueError, OSError):
             raise HTTPException(status_code=404, detail="artifact_not_found") from None
+        try:
+            receipt_valid = await run_in_threadpool(
+                authorizer.verify_receipt,
+                worker_id=worker_id,
+                attempt_id=attempt_id,
+                artifact_name=artifact_name,
+                sha256=receipt["sha256"],
+                size_bytes=receipt["size_bytes"],
+            )
+        except Exception:
+            raise HTTPException(status_code=503, detail="artifact_receipt_verification_unavailable") from None
+        if receipt_valid is not True:
+            raise HTTPException(status_code=404, detail="artifact_not_found")
         return Response(
             content=content, media_type="application/octet-stream",
             headers={
