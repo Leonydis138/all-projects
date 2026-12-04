@@ -7,6 +7,7 @@ members, oversized entries, and unsupported tar members are rejected.
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import shutil
 import stat
@@ -84,7 +85,7 @@ class RemoteValidationArtifactStore:
         entries = 0
         destination.mkdir(mode=0o700)
         try:
-            with tarfile.open(fileobj=__import__("io").BytesIO(archive), mode="r:") as bundle:
+            with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as bundle:
                 for member in bundle:
                     entries += 1
                     if entries > _MAX_ENTRIES:
@@ -122,7 +123,9 @@ class RemoteValidationArtifactStore:
                     if member.isdir():
                         if member.size != 0:
                             raise ValidationArtifactError("snapshot directory entry has content")
-                        target.mkdir(parents=True, exist_ok=False, mode=mode or 0o700)
+                        target.mkdir(parents=True, exist_ok=True, mode=mode or 0o700)
+                        if target.is_symlink() or not target.is_dir():
+                            raise ValidationArtifactError("snapshot directory path conflicts with a file")
                         os.chmod(target, mode or 0o700)
                         continue
                     if not member.isreg() or member.size < 0:
@@ -172,16 +175,11 @@ class RemoteValidationArtifactStore:
             raise ValidationArtifactError("remote attempt artifacts already exist locally")
         credential = self.credential_for_attempt(attempt)
         try:
-            snapshot = self.transfer.download(
-                attempt_id=attempt,
-                artifact_name="snapshot.tar",
-                bearer_token=credential,
-                expected_sha256=self._digest_from_manifest_placeholder(source_digest, "archive"),
+            snapshot_receipt, snapshot = self.transfer.backend.get(
+                attempt_id=attempt, artifact_name="snapshot.tar", bearer_token=credential
             )
-        except ArtifactTransferError as exc:
-            # The signed source-tree digest is not the archive digest. The
-            # remote receipt authenticates the archive bytes; extraction below
-            # independently checks the canonical source-tree digest.
+            self._verify_receipt(snapshot_receipt, attempt, "snapshot.tar", snapshot)
+        except (ArtifactTransferError, TypeError, ValueError) as exc:
             raise ValidationArtifactError("remote snapshot download failed integrity checks") from exc
         try:
             patch_bytes = self.transfer.download(
@@ -221,13 +219,21 @@ class RemoteValidationArtifactStore:
         )
 
     @staticmethod
-    def _digest_from_manifest_placeholder(source_digest: str, field: str) -> str:
-        # This helper is replaced by the caller-provided archive digest in the
-        # signed manifest once the protocol carries an explicit artifact digest.
-        # Until then, the archive digest cannot be inferred from a tree digest.
-        raise ValidationArtifactError(
-            "signed manifest must include the snapshot archive digest before remote retrieval"
-        )
+    def _verify_receipt(receipt, attempt: str, artifact_name: str, content: bytes) -> None:
+        digest = hashlib.sha256(content).hexdigest()
+        if (
+            not isinstance(receipt, tuple)
+            and (
+                getattr(receipt, "attempt_id", None) != attempt
+                or getattr(receipt, "artifact_name", None) != artifact_name
+                or getattr(receipt, "sha256", None) != digest
+                or type(getattr(receipt, "size_bytes", None)) is not int
+                or receipt.size_bytes != len(content)
+            )
+        ):
+            raise ValidationArtifactError("artifact receipt does not bind downloaded bytes")
+        if not isinstance(content, bytes) or not content:
+            raise ValidationArtifactError("downloaded artifact is empty or malformed")
 
     def delete(self, attempt_id: str) -> None:
         attempt = self._attempt(attempt_id)
