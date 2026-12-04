@@ -29,6 +29,8 @@ from .validation_dispatch_publisher import ValidationDispatchPublisher
 from .repository_intake import GitHubArchiveProvider, ValidationRepositorySnapshotIntake
 from .validation_artifacts import FilesystemValidationArtifactStore
 from .validation_scheduler_service import ValidationSchedulerService
+from .validation_scheduler_artifact_upload import SchedulerArtifactUploadClient
+from .validation_scheduler_artifact_uploader import SchedulerArtifactUploader
 
 _ENABLED = "OMNIS_VALIDATION_SCHEDULER_ENABLED"
 _DSN = "OMNIS_VALIDATION_SCHEDULER_DATABASE_URL"
@@ -37,6 +39,9 @@ _PRIVATE_KEY = "OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64"
 _PROFILES = "OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON"
 _REPOSITORIES = "OMNIS_VALIDATION_SCHEDULER_ALLOWED_REPOSITORIES_JSON"
 _WORKERS = "OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON"
+_ARTIFACT_BASE_URL = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"
+_ARTIFACT_PRIVATE_KEY = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64"
+_ARTIFACT_SCHEDULER_ID = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID"
 _REQUIRED = (_DSN, _PRINCIPAL, _PRIVATE_KEY, _PROFILES, _REPOSITORIES, _WORKERS)
 _WORKER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
@@ -270,10 +275,43 @@ def build_validation_scheduler_service_from_env(environ: Mapping[str, str] | Non
         allowed_repositories=set(orchestrator.issuer.allowed_repositories),
     )
     artifacts = FilesystemValidationArtifactStore(artifact_root)
+    artifact_settings = (
+        _ARTIFACT_BASE_URL, _ARTIFACT_PRIVATE_KEY, _ARTIFACT_SCHEDULER_ID
+    )
+    configured = [name for name in artifact_settings if env.get(name, "").strip()]
+    if configured and len(configured) != len(artifact_settings):
+        missing = [name for name in artifact_settings if not env.get(name, "").strip()]
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "scheduler artifact uploader settings are incomplete: " + ", ".join(missing)
+        )
+    uploader = None
+    if configured:
+        artifact_key = _private_key(env[_ARTIFACT_PRIVATE_KEY].strip())
+        if public_key_bytes(artifact_key) == public_key_bytes(
+            _private_key(env[_PRIVATE_KEY].strip())
+        ):
+            raise ValidationSchedulerRuntimeConfigurationError(
+                "scheduler artifact upload key must be distinct from manifest signing key"
+            )
+        try:
+            client = SchedulerArtifactUploadClient(
+                base_url=env[_ARTIFACT_BASE_URL].strip()
+            )
+            uploader = SchedulerArtifactUploader(
+                scheduler_id=env[_ARTIFACT_SCHEDULER_ID].strip(),
+                private_key=artifact_key,
+                manifest_private_key=_private_key(env[_PRIVATE_KEY].strip()),
+                client=client,
+            )
+        except (ValueError, TypeError) as exc:
+            raise ValidationSchedulerRuntimeConfigurationError(
+                "scheduler artifact uploader configuration is invalid"
+            ) from exc
     jobs = EngineeringJobStore(orchestrator.ledger.dsn)
     return ValidationSchedulerService(
         job_store=jobs,
         repository_intake=intake,
         artifact_store=artifacts,
         orchestrator=orchestrator,
+        artifact_uploader=uploader,
     )
