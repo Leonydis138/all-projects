@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "merged/platform/omnis/api.py": {
-      "includeFiles": "merged/{platform/omnis/static/**,platform/catalog.json,sources/{services/covenant/backend/src/**,tools/self-improving-code-analyzer/**,research/circuit-lower-bounds/**,apps/sites/**,apps/web/**}},apps/web/{titan-omega,omnis-command}/**,projects.json"
+      "includeFiles": "merged/{platform/omnis/static/**,platform/catalog.json,sources/{services/covenant/backend/src/**,tools/self-improving-code-analyzer/**,research/circuit-lower-bounds/**,apps/sites/{portfolio,jacobsbay-site}/**,apps/web/hybrid-sat-solver-portal/**}},apps/web/{titan-omega,omnis-command}/**,projects.json"
     }
   }
 }
