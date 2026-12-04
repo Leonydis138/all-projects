@@ -138,12 +138,24 @@ class ValidationSchedulerService:
                             expected_source_tree_sha256=staged.source_tree_sha256,
                             expected_patch_sha256=staged.patch_sha256,
                         )
-                        self.artifact_uploader(
+                        receipts = self.artifact_uploader(
                             attempt_id=attempt_id,
                             worker_id=worker_id,
                             artifact=artifact,
                             prepared=prepared,
                             signed_manifest=signed_manifest,
+                        )
+                        ledger = getattr(self.orchestrator, "ledger", None)
+                        recorder = getattr(ledger, "record_artifact_receipts", None)
+                        if not callable(recorder):
+                            raise ValidationSchedulerServiceError(
+                                "durable artifact receipt ledger capability is unavailable"
+                            )
+                        recorder(
+                            tenant_id=tenant,
+                            principal_id=principal,
+                            attempt_id=attempt_id,
+                            receipts=receipts,
                         )
                     dispatch_arguments["before_publish"] = upload_before_publish
                 result = self.orchestrator.dispatch(**dispatch_arguments)

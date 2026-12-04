@@ -36,7 +36,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 32. `032_circleci_attempt_pipeline_dispatch.sql` adds a forced-RLS, one-reservation-per-attempt ledger mapping an existing OMNIS attempt to a CircleCI pipeline UUID; only the separately provisioned scheduler receives bounded transition privileges.
 33. `033_circleci_github_app_project_slug.sql` widens the CircleCI project slug constraint for GitHub App projects.
 34. `034_validation_artifact_attempt_authorizer.sql` adds boolean-only attempt-scoped authorization for the dedicated artifact service.
-35. `035_scheduler_artifact_upload_slots.sql` adds prepared-attempt scheduler upload authorization and per-artifact credential replay slots.
+35. `035_scheduler_artifact_upload_slots.sql` adds prepared-attempt scheduler upload authorization and per-artifact credential replay slots.\n36. `036_validation_artifact_receipts.sql` adds immutable tenant-scoped receipt evidence and a scheduler-only SECURITY DEFINER gate that commits both verified artifact receipts before publication.
 
 Example:
 
@@ -72,14 +72,14 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 030_worker_runtime_least_privilege_grants.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 031_worker_nonce_and_evidence_grants.sql
-psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 032_circleci_attempt_pipeline_dispatch.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 032_circleci_attempt_pipeline_dispatch.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 033_circleci_github_app_project_slug.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 034_validation_artifact_attempt_authorizer.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 035_scheduler_artifact_upload_slots.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 036_validation_artifact_receipts.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all thirty-two migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all thirty-six migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -444,3 +444,22 @@ by default.
 Migration 035 adds the private `omnis.validation_scheduler_artifact_upload_slot` table and the boolean-only SECURITY DEFINER function `omnis.consume_validation_scheduler_artifact_upload(uuid, uuid, text, text, timestamptz)`. The function locks every dispatch row matching the tenant-scoped attempt UUID, requires exactly one global match assigned to the credential's worker in `prepared` state, and atomically consumes one `(token_id, artifact_name)` slot. A short-lived scheduler credential can upload `snapshot.tar` and `patch.diff` once each; replaying either artifact slot is rejected. Only the token UUID and bounded slot metadata are stored, never the bearer credential.
 
 The function is owned by the privileged migration owner, uses a fixed search path and `row_security=off`, returns no tenant/job identifiers, and is executable only by the separately provisioned non-owner `omnis_validation_artifact_service` role. That role must not receive direct dispatch-ledger or upload-slot table access, BYPASSRLS, ownership, or superuser privileges. Apply migration 035 after provisioning that role, or explicitly grant schema USAGE and function EXECUTE afterward. The opt-in `omnis.validation_scheduler_artifact_service.create_scheduler_artifact_upload_router` exposes the distinct `/v1/scheduler/attempts/{attempt_id}/artifacts/{artifact_name}` path; do not route scheduler credentials through the worker artifact endpoint. This ingress remains unmounted by default and does not enable worker execution.
+
+
+### Migration 036 — durable scheduler artifact receipts
+
+Migration 036 creates the forced-RLS, append-only
+`omnis.tenant_validation_artifact_receipt` ledger and the narrow
+`omnis.record_validation_scheduler_artifact_receipts(uuid, uuid, uuid, jsonb)`
+SECURITY DEFINER capability. It accepts exactly one verified receipt for each
+of `snapshot.tar` and `patch.diff`, checks the active tenant/principal context,
+requires the dispatch to remain `prepared`, and locks that dispatch row so
+receipt commit serializes against publication. The table is not directly
+readable or writable by the scheduler or API role; the scheduler receives only
+EXECUTE on the function. The migration owner must have BYPASSRLS and must remain
+separate from all runtime roles. If `omnis_validation_scheduler` is provisioned
+after migration 036, explicitly grant schema USAGE and function EXECUTE to that
+role. The scheduler uploads both artifacts, validates the HTTPS receipts, and
+commits both receipt rows before the orchestrator can publish the queue message.
+A failed or ambiguous receipt commit leaves the attempt unpublished and unusable;
+reconcile it rather than reusing the attempt.
