@@ -1,6 +1,18 @@
 -- Prepared-attempt scheduler artifact ingress with per-artifact replay protection.
 -- The scheduler bearer credential is signed and short-lived; this table stores
 -- only its random token UUID and a bounded upload slot, never the bearer token.
+DO $
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = current_user AND rolbypassrls
+    ) THEN
+        RAISE EXCEPTION
+            'migration 035 requires a BYPASSRLS migration owner for the SECURITY DEFINER upload gate';
+    END IF;
+END;
+$;
+
 CREATE TABLE IF NOT EXISTS omnis.validation_scheduler_artifact_upload_slot (
     token_id UUID NOT NULL,
     artifact_name TEXT NOT NULL CHECK (artifact_name IN ('snapshot.tar', 'patch.diff')),
@@ -17,18 +29,6 @@ CREATE INDEX IF NOT EXISTS validation_scheduler_artifact_upload_slot_expiry_idx
 ALTER TABLE omnis.validation_scheduler_artifact_upload_slot ENABLE ROW LEVEL SECURITY;
 ALTER TABLE omnis.validation_scheduler_artifact_upload_slot FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON omnis.validation_scheduler_artifact_upload_slot FROM PUBLIC;
-
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_roles
-        WHERE rolname = current_user AND rolbypassrls
-    ) THEN
-        RAISE EXCEPTION
-            'migration 035 requires a BYPASSRLS migration owner for the SECURITY DEFINER upload gate';
-    END IF;
-END;
-$$;
 
 CREATE OR REPLACE FUNCTION omnis.consume_validation_scheduler_artifact_upload(
     p_token_id UUID,
@@ -53,6 +53,7 @@ BEGIN
     IF p_token_id IS NULL OR p_attempt_id IS NULL
        OR p_worker_id IS NULL
        OR p_worker_id !~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'
+       OR p_artifact_name IS NULL
        OR p_artifact_name NOT IN ('snapshot.tar', 'patch.diff')
        OR p_expires_at IS NULL
        OR p_expires_at <= current_time_utc
