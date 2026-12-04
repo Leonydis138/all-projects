@@ -14,7 +14,8 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from .circleci_oidc import CircleCIAttemptCredentialExchange, CircleCIOIDCError
+from .circleci_attempt_authorizer import CircleCIAttemptAuthorizationError
+from .circleci_oidc import CircleCIOIDCError
 from .validation_worker_credentials import (
     WORKER_CREDENTIAL_AUDIENCE,
     WorkerCredentialError,
@@ -116,6 +117,12 @@ def create_circleci_credential_exchange_router(
         if len(oidc_token) > _MAX_OIDC_TOKEN_BYTES:
             raise HTTPException(status_code=401, detail="circleci_oidc_token_invalid")
 
+        # Verify the provider-signed identity before resolving any tenant context.
+        try:
+            identity = await run_in_threadpool(verifier.verify, oidc_token)
+        except CircleCIOIDCError:
+            raise HTTPException(status_code=401, detail="circleci_identity_not_authorized") from None
+
         try:
             scope = await resolve_scope(request)
             if not isinstance(scope, Mapping) or set(scope) != _SCOPE_KEYS:
@@ -125,29 +132,23 @@ def create_circleci_credential_exchange_router(
             authorizer = authorizer_factory(tenant_id, principal_id)
             if not callable(authorizer):
                 raise ValueError("invalid_attempt_authorizer")
+            worker_id = await run_in_threadpool(authorizer, identity, attempt_id)
+            if not isinstance(worker_id, str) or not worker_id:
+                raise CircleCIAttemptAuthorizationError("attempt is not authorized")
 
-            def issue(worker_id: str, bound_attempt_id: str) -> str:
-                return issue_worker_credential(
-                    worker_id=worker_id,
-                    attempt_id=bound_attempt_id,
-                    private_key=worker_signing_private_key,
-                    lifetime_seconds=lifetime_seconds,
-                    audience=WORKER_CREDENTIAL_AUDIENCE,
-                )
-
-            exchange = CircleCIAttemptCredentialExchange(
-                verifier=verifier,
-                authorize_attempt=authorizer,
-                issue_credential=issue,
-            )
             credential = await run_in_threadpool(
-                exchange.exchange,
-                oidc_token=oidc_token,
+                issue_worker_credential,
+                worker_id=worker_id,
                 attempt_id=attempt_id,
+                private_key=worker_signing_private_key,
+                lifetime_seconds=lifetime_seconds,
+                audience=WORKER_CREDENTIAL_AUDIENCE,
             )
             return {"credential": credential, "token_type": "Bearer", "expires_in": lifetime_seconds}
-        except (CircleCIOIDCError, WorkerCredentialError):
+        except CircleCIAttemptAuthorizationError:
             raise HTTPException(status_code=401, detail="circleci_identity_not_authorized") from None
+        except WorkerCredentialError:
+            raise HTTPException(status_code=503, detail="credential_exchange_unavailable") from None
         except HTTPException:
             raise
         except Exception:
