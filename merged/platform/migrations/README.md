@@ -410,3 +410,28 @@ and active tenant/principal membership policies. Do not grant access to
 ### Migration 033 — CircleCI GitHub App project slug compatibility
 
 Migration 033 widens the migration-032 project-slug constraint to accept CircleCI's GitHub App slug form `circleci/{organization UUID}/{project UUID}` while retaining supported legacy VCS slug forms. This is required for the recommended Pipeline Run API on GitHub App projects. It changes no dispatch state, permissions, credentials, or runtime settings.
+
+
+### Migration 034 — attempt-scoped artifact transfer authorization
+
+Migration 034 creates
+`omnis.authorize_validation_artifact_transfer(uuid, text)`, a
+SECURITY DEFINER boolean capability for the dedicated artifact service. It
+requires the migration owner to have BYPASSRLS because the dispatch ledger
+uses FORCE ROW LEVEL SECURITY. The function has a fixed search_path,
+`row_security=off`, and no tenant/job output. It returns true only when the
+attempt UUID identifies exactly one row across all tenants, its worker ID
+matches, and its state is `published` or `running`. Requiring one global
+match closes the ambiguity created by the ledger's tenant-scoped unique
+constraint on (tenant_id, attempt_id).
+
+Provision the separate non-owner
+`omnis_validation_artifact_service` login before applying migration 034;
+the migration grants it schema USAGE and function EXECUTE when it exists.
+If provisioned afterward, apply those grants explicitly. The role must have
+`NOSUPERUSER NOBYPASSRLS` and must not receive dispatch-table SELECT,
+table ownership, or role membership. The Python adapter
+`omnis.validation_artifact_authorizer.PostgresValidationArtifactAuthorizer`
+uses only this boolean function and propagates database failures so the HTTP
+boundary fails closed. The artifact router remains opt-in and is not mounted
+by default.
