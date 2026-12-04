@@ -296,6 +296,21 @@ def test_https_client_and_service_router_share_one_authenticated_contract(monkey
     )
     service_client = TestClient(app)
 
+    class CaseInsensitiveHeaders(dict):
+        def get(self, key, default=None):
+            wanted = key.casefold()
+            for name, value in self.items():
+                if name.casefold() == wanted:
+                    return value
+            return default
+
+        def __getitem__(self, key):
+            wanted = key.casefold()
+            for name, value in self.items():
+                if name.casefold() == wanted:
+                    return value
+            raise KeyError(key)
+
     class ASGIOpener:
         def open(self, request, timeout):
             parsed = urlsplit(request.full_url)
@@ -305,7 +320,11 @@ def test_https_client_and_service_router_share_one_authenticated_contract(monkey
                 content=request.data,
                 headers=dict(request.header_items()),
             )
-            return Response(response.content, dict(response.headers), response.status_code)
+            return Response(
+                response.content,
+                CaseInsensitiveHeaders(response.headers),
+                response.status_code,
+            )
 
     monkeypatch.setattr(
         transport,
