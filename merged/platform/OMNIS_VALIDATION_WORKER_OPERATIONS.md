@@ -48,9 +48,11 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   for the artifact-transfer protocol. It uses the platform TLS trust store,
   hostname verification, redirect rejection, bearer authentication, bounded
   response reads, and strict receipt metadata. Its endpoint contract is
-  documented below. This is client-side transport only: no artifact service
-  deployment or consumer integration is configured, so the deployed consumer
-  still reads from the private shared artifact volume.
+  documented below. The consumer runtime is wired to this HTTPS client through
+  `RemoteValidationArtifactStore`; it requires an explicit HTTPS artifact URL,
+  a distinct artifact-transfer signing key, and a private local workspace. The
+  service router is independently opt-in and is mounted only when its dedicated
+  role, keyring, HTTPS acknowledgement, and private persistent store are configured.
 
 ### HTTPS artifact-transfer endpoint contract
 
@@ -81,15 +83,16 @@ for the attempt, and verify the declared digest before acknowledging the
 upload. The client rejects redirects, non-identity content encoding,
 oversized or truncated responses, malformed receipts, and non-HTTPS URLs.
 
-The endpoint contract is not a deployed server or proof of cross-host transfer.
-The consumer runtime now requires an explicit HTTPS artifact base URL and a
-separate artifact-transfer signing key; it does not silently fall back to a
-shared filesystem. The server-side router remains opt-in and requires its
-separately provisioned worker keyring, authoritative attempt authorizer,
-immutable persistent object store, and HTTPS termination. Run a cross-host
-acceptance test that verifies both artifacts against the signed manifest before
-execution. Keep production worker execution disabled until that acceptance is
-complete.
+The endpoint contract and router are implemented, and the consumer runtime
+is wired to use the HTTPS client instead of silently falling back to a shared
+filesystem. The router remains opt-in and requires its separately provisioned
+worker keyring, authoritative attempt authorizer, immutable persistent object
+store, dedicated database role, and verified HTTPS termination. The test suite
+now includes a real TCP/TLS process-boundary acceptance test for both artifacts;
+that is still not proof of a remote cloud-host deployment or production
+key/role provisioning. Keep production worker execution disabled until a
+separately provisioned cross-host deployment completes the operational checks
+below.
 
 ### CircleCI OIDC V3 and per-attempt execution direction
 
@@ -162,7 +165,7 @@ closed.
 
 The object store accepts only `snapshot.tar` and `patch.diff`, enforces the configured size ceiling and signed SHA-256, creates objects exclusively (no overwrite), uses private directory/file permissions, rejects symlinked attempt directories/files using directory-relative file operations, and fsyncs object and directory writes. Downloads recompute the digest and return the exact transfer-contract metadata headers. HTTP routes reject non-HTTPS requests by default, require octet-stream bodies, reject content encoding, bound streamed request bodies, and disable caching on downloads.
 
-The router is not mounted by default. No concrete production dispatch-ledger authorizer, persistent volume, key provisioning, or cross-host acceptance is configured yet. Do not mount it or claim operational acceptance until a concrete least-privilege ledger resolver is independently tested, the volume is private and durable, HTTPS termination is verified, and cross-host tests prove cross-attempt denial, overwrite denial, digest integrity, and recovery after service restart. The local-volume backend is not a substitute for a reviewed object-storage lifecycle if the deployment platform cannot guarantee persistent private storage.
+The router is not mounted by default; the API mounts it only when the complete artifact-service configuration is explicitly enabled. The repository includes the concrete least-privilege PostgreSQL dispatch/receipt authorizer and a real TCP/TLS client-to-router test. Production still requires provisioned service credentials/keyrings, a private durable volume, verified external HTTPS termination, and a separately operated cloud-host acceptance proving cross-attempt denial, overwrite denial, digest integrity, and recovery after service restart. The local-volume backend is not a substitute for a reviewed object-storage lifecycle if the deployment platform cannot guarantee persistent private storage.
 
 Focused tests:
 
@@ -598,3 +601,22 @@ size. The database requires one globally unique published/running dispatch and
 an exact matching immutable receipt. A missing/mismatched receipt returns not
 found; a database outage returns service unavailable. The artifact-service role
 receives only function EXECUTE and no direct dispatch or receipt-table access.
+
+
+### Real HTTPS transport acceptance
+
+Run the real socket/TLS acceptance suite with:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_validation_artifact_live_https.py
+```
+
+This test starts the actual FastAPI artifact router in a separate Uvicorn server
+thread with a generated localhost certificate, trusts only that certificate in
+the test process, and sends uploads/downloads through the production
+`HTTPSArtifactTransferBackend` using its real urllib and TLS stack. It exercises
+both `snapshot.tar` and `patch.diff`, signed attempt credentials, receipt
+verification, manifest-digest rejection, and cross-attempt denial. It proves a
+real TCP/TLS process boundary in CI, not a remote cloud-host deployment or
+production PostgreSQL role/key provisioning. Those remain separate operational
+gates.
