@@ -36,7 +36,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 32. `032_circleci_attempt_pipeline_dispatch.sql` adds a forced-RLS, one-reservation-per-attempt ledger mapping an existing OMNIS attempt to a CircleCI pipeline UUID; only the separately provisioned scheduler receives bounded transition privileges.
 33. `033_circleci_github_app_project_slug.sql` widens the CircleCI project slug constraint for GitHub App projects.
 34. `034_validation_artifact_attempt_authorizer.sql` adds boolean-only attempt-scoped authorization for the dedicated artifact service.
-35. `035_scheduler_artifact_upload_slots.sql` adds prepared-attempt scheduler upload authorization and per-artifact credential replay slots.
+35. `035_scheduler_artifact_upload_slots.sql` adds prepared-attempt scheduler upload authorization and per-artifact credential replay slots.\n36. `036_validation_artifact_receipts.sql` adds immutable tenant-scoped receipt evidence and a scheduler-only SECURITY DEFINER gate that commits both verified artifact receipts before publication.
 
 Example:
 
@@ -72,7 +72,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 028_tenant_code_analysis.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 029_tenant_api_key_auth_lookup.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 030_worker_runtime_least_privilege_grants.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 031_worker_nonce_and_evidence_grants.sql
-psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 032_circleci_attempt_pipeline_dispatch.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 032_circleci_attempt_pipeline_dispatch.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 033_circleci_github_app_project_slug.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 034_validation_artifact_attempt_authorizer.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 035_scheduler_artifact_upload_slots.sql\npsql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 036_validation_artifact_receipts.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
