@@ -36,15 +36,30 @@ SELECT omnis.record_validation_scheduler_artifact_receipts(
 \\endif
 RESET ROLE;
 
+SELECT count(*) AS receipt_count
+  FROM omnis.tenant_validation_artifact_receipt
+ WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id' \\gset
+\\if :receipt_count = 2
+  \\echo 'PASS: both receipts are durably visible to the migration verifier'
+\\else
+  \\echo 'FAIL: expected exactly two durable receipt rows'
+  \\quit 1
+\\endif
+
+SELECT set_config('omnis.test_attempt_id', :'attempt_id', false);
 DO $$
-DECLARE receipt_count INTEGER;
 BEGIN
-  SELECT count(*) INTO receipt_count
-    FROM omnis.tenant_validation_artifact_receipt
-   WHERE attempt_id = current_setting('omnis.test_attempt_id', true)::uuid;
-  IF receipt_count IS NOT NULL THEN
-    RAISE EXCEPTION 'test-only setting should not be populated';
-  END IF;
+  BEGIN
+    UPDATE omnis.tenant_validation_artifact_receipt
+       SET size_bytes = size_bytes + 1
+     WHERE attempt_id = current_setting('omnis.test_attempt_id')::uuid;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM = 'validation artifact receipts are append-only' THEN
+      RETURN;
+    END IF;
+    RAISE;
+  END;
+  RAISE EXCEPTION 'append-only receipt trigger allowed an update';
 END;
 $$;
 
