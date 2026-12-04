@@ -877,3 +877,74 @@ def test_postgres_nonce_adapter_matches_signed_manifest_callback(assistant_rls_d
     assert consume_nonce(nonce, expiry + timedelta(seconds=1)) is False
     assert consume_nonce(nonce, expiry) is True
     assert consume_nonce(nonce, expiry) is False
+
+def test_usage_metering_is_tenant_scoped_and_actor_attributed(assistant_rls_dsn):
+    """Usage rows must not leak across tenants or accept a spoofed principal."""
+    import psycopg
+
+    marker = uuid4().hex
+    tenant_a, actor_a, _, tenant_b, actor_b, _ = _seed_two_tenants(assistant_rls_dsn, marker)
+
+    with psycopg.connect(assistant_rls_dsn) as db:
+        db.execute(
+            "INSERT INTO omnis.tenant_usage_event "
+            "(tenant_id, principal_id, operation, outcome) "
+            "VALUES (%s, %s, 'tenant-a.seed', 'accepted'), "
+            "(%s, %s, 'tenant-b.seed', 'accepted')",
+            (tenant_a, actor_a, tenant_b, actor_b),
+        )
+
+    with _runtime_connection(assistant_rls_dsn) as db:
+        db.execute("SELECT set_config('omnis.tenant_id', %s::text, true)", (tenant_a,))
+        db.execute("SELECT set_config('omnis.principal_id', %s::text, true)", (actor_a,))
+
+        assert db.execute(
+            "SELECT operation FROM omnis.tenant_usage_event WHERE tenant_id = %s",
+            (tenant_a,),
+        ).fetchall() == [("tenant-a.seed",)]
+        assert db.execute(
+            "SELECT operation FROM omnis.tenant_usage_event WHERE tenant_id = %s",
+            (tenant_b,),
+        ).fetchall() == []
+
+        # Tenant A's authenticated principal cannot insert into tenant B.
+        with pytest.raises(psycopg.Error):
+            db.execute(
+                "INSERT INTO omnis.tenant_usage_event "
+                "(tenant_id, principal_id, operation, outcome) "
+                "VALUES (%s, %s, 'tenant-b.spoof', 'accepted')",
+                (tenant_b, actor_b),
+            )
+
+        # Nor can that principal attribute an event to another member of A.
+        with pytest.raises(psycopg.Error):
+            db.execute(
+                "INSERT INTO omnis.tenant_usage_event "
+                "(tenant_id, principal_id, operation, outcome) "
+                "VALUES (%s, %s, 'tenant-a.spoof', 'accepted')",
+                (tenant_a, actor_b),
+            )
+
+        db.execute(
+            "INSERT INTO omnis.tenant_usage_event "
+            "(tenant_id, principal_id, operation, outcome) "
+            "VALUES (%s, %s, 'tenant-a.accepted', 'accepted')",
+            (tenant_a, actor_a),
+        )
+        assert db.execute(
+            "SELECT operation FROM omnis.tenant_usage_event WHERE tenant_id = %s "
+            "ORDER BY operation",
+            (tenant_a,),
+        ).fetchall() == [("tenant-a.accepted",), ("tenant-a.seed",)]
+
+    with psycopg.connect(assistant_rls_dsn) as db:
+        assert db.execute(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+            "WHERE oid = 'omnis.tenant_usage_event'::regclass"
+        ).fetchone() == (True, True)
+        assert db.execute(
+            "SELECT has_table_privilege(%s, 'omnis.tenant_usage_event', 'UPDATE'), "
+            "has_table_privilege(%s, 'omnis.tenant_usage_event', 'DELETE'), "
+            "has_table_privilege(%s, 'omnis.tenant_usage_event', 'TRUNCATE')",
+            (TEST_ROLE, TEST_ROLE, TEST_ROLE),
+        ).fetchone() == (False, False, False)
