@@ -220,20 +220,17 @@ class RemoteValidationArtifactStore:
 
     @staticmethod
     def _verify_receipt(receipt, attempt: str, artifact_name: str, content: bytes) -> None:
-        digest = hashlib.sha256(content).hexdigest()
-        if (
-            not isinstance(receipt, tuple)
-            and (
-                getattr(receipt, "attempt_id", None) != attempt
-                or getattr(receipt, "artifact_name", None) != artifact_name
-                or getattr(receipt, "sha256", None) != digest
-                or type(getattr(receipt, "size_bytes", None)) is not int
-                or receipt.size_bytes != len(content)
-            )
-        ):
-            raise ValidationArtifactError("artifact receipt does not bind downloaded bytes")
         if not isinstance(content, bytes) or not content:
             raise ValidationArtifactError("downloaded artifact is empty or malformed")
+        digest = hashlib.sha256(content).hexdigest()
+        if (
+            getattr(receipt, "attempt_id", None) != attempt
+            or getattr(receipt, "artifact_name", None) != artifact_name
+            or getattr(receipt, "sha256", None) != digest
+            or type(getattr(receipt, "size_bytes", None)) is not int
+            or receipt.size_bytes != len(content)
+        ):
+            raise ValidationArtifactError("artifact receipt does not bind downloaded bytes")
 
     def delete(self, attempt_id: str) -> None:
         attempt = self._attempt(attempt_id)
