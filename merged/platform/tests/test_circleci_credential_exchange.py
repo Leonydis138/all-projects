@@ -176,6 +176,30 @@ def test_exchange_rejects_attempt_authorizer_denial_without_issuing_a_credential
     assert scope_calls == [True]
 
 
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"token_version": "v2"},
+        {"allowed_checkout_ref": None},
+        {"allowed_config_source": None},
+        {"allowed_config_ref": None},
+    ],
+)
+def test_route_requires_circleci_v3_with_pinned_checkout_and_config(changes):
+    verifier = FakeOIDCVerifier()
+    for key, value in changes.items():
+        setattr(verifier, key, value)
+
+    with pytest.raises(CircleCICredentialRouteConfigurationError):
+        create_circleci_credential_exchange_router(
+            verifier=verifier,
+            resolve_scope=lambda _request: None,
+            authorizer_factory=lambda _tenant, _principal: lambda _identity, _attempt: WORKER,
+            worker_signing_private_key=Ed25519PrivateKey.generate(),
+        )
+
+
 def test_exchange_requires_https_even_if_caller_disables_flag():
     with pytest.raises(CircleCICredentialRouteConfigurationError, match="requires HTTPS"):
         create_circleci_credential_exchange_router(
