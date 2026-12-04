@@ -47,7 +47,8 @@ SELECT count(*) = 2 AS exact_receipts
 \endif
 
 SELECT set_config('omnis.test_attempt_id', :'attempt_id', false);
-DO $$
+DO $
+DECLARE mutation_blocked BOOLEAN := FALSE;
 BEGIN
   BEGIN
     UPDATE omnis.tenant_validation_artifact_receipt
@@ -55,13 +56,16 @@ BEGIN
      WHERE attempt_id = current_setting('omnis.test_attempt_id')::uuid;
   EXCEPTION WHEN OTHERS THEN
     IF SQLERRM = 'validation artifact receipts are append-only' THEN
-      RETURN;
+      mutation_blocked := TRUE;
+    ELSE
+      RAISE;
     END IF;
-    RAISE;
   END;
-  RAISE EXCEPTION 'append-only receipt trigger allowed an update';
+  IF NOT mutation_blocked THEN
+    RAISE EXCEPTION 'append-only receipt trigger allowed an update';
+  END IF;
 END;
-$$;
+$;
 
 -- The scheduler and API roles cannot read or write the private receipt table.
 DO $$
