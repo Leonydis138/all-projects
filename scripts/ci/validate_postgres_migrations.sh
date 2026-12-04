@@ -208,6 +208,8 @@ SELECT gen_random_uuid() AS tenant_id \gset
 SELECT gen_random_uuid() AS principal_id \gset
 SELECT gen_random_uuid() AS job_id \gset
 SELECT gen_random_uuid() AS attempt_id \gset
+SELECT gen_random_uuid() AS published_attempt_id \gset
+SELECT gen_random_uuid() AS terminal_attempt_id \gset
 INSERT INTO omnis.tenant (tenant_id, slug, display_name)
 VALUES (:'tenant_id', 'artifact-ci-' || left(:'tenant_id', 12), 'Artifact CI tenant');
 INSERT INTO omnis.principal (principal_id, email, display_name)
@@ -248,20 +250,20 @@ SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'other-worker
 \else
   \echo 'PASS: mismatched worker denied'
 \endif
-SELECT omnis.authorize_validation_artifact_transfer(:'published_attempt_id', 'worker-ci') AS published_match \\gset
-\\if :published_match
-  \\echo 'PASS: assigned worker authorized for published attempt'
-\\else
-  \\echo 'FAIL: published attempt was denied'
-  \\quit 1
-\\endif
-SELECT omnis.authorize_validation_artifact_transfer(:'terminal_attempt_id', 'worker-ci') AS terminal_match \\gset
-\\if :terminal_match
-  \\echo 'FAIL: terminal attempt was authorized'
-  \\quit 1
-\\else
-  \\echo 'PASS: terminal attempt denied'
-\\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'published_attempt_id', 'worker-ci') AS published_match \gset
+\if :published_match
+  \echo 'PASS: assigned worker authorized for published attempt'
+\else
+  \echo 'FAIL: published attempt was denied'
+  \quit 1
+\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'terminal_attempt_id', 'worker-ci') AS terminal_match \gset
+\if :terminal_match
+  \echo 'FAIL: terminal attempt was authorized'
+  \quit 1
+\else
+  \echo 'PASS: terminal attempt denied'
+\endif
 RESET ROLE;
 
 -- A second tenant may legally reuse the tenant-scoped attempt UUID. The
