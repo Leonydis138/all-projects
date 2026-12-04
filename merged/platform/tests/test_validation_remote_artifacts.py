@@ -146,3 +146,17 @@ def test_remote_store_rejects_snapshot_tree_digest_mismatch(monkeypatch, tmp_pat
             expected_source_tree_sha256=DockerValidationRunner._snapshot_digest(expected),
             expected_patch_sha256=hashlib.sha256(patch).hexdigest(),
         )
+
+
+def test_remote_store_rejects_symlinked_cache_parent(monkeypatch, tmp_path):
+    target = tmp_path / "real-parent"
+    target.mkdir()
+    linked = tmp_path / "linked-parent"
+    linked.symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(remote, "HTTPSArtifactTransferBackend", lambda *args, **kwargs: Backend({}))
+    with pytest.raises(ValidationArtifactError, match="symlink components"):
+        remote.RemoteValidationArtifactStore(
+            base_url="https://artifacts.example",
+            root=linked / "worker-cache",
+            credential_for_attempt=lambda _attempt: "token",
+        )
