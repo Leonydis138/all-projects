@@ -214,7 +214,7 @@ def create_artifact_transfer_router(*, verifier: WorkerCredentialVerifier,
 
     @router.get("/attempts/{attempt_id}/artifacts/{artifact_name}")
     async def download_artifact(attempt_id: str, artifact_name: str, request: Request):
-        await authenticated_worker(request, attempt_id)
+        worker_id = await authenticated_worker(request, attempt_id)
         if artifact_name not in _ARTIFACTS:
             raise HTTPException(status_code=404, detail="artifact_not_found")
         try:
