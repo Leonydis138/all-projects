@@ -27,6 +27,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_queue_consumer') THEN
     CREATE ROLE omnis_validation_queue_consumer NOLOGIN;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_artifact_service') THEN
+    CREATE ROLE omnis_validation_artifact_service NOLOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
 END
 $$;
 SQL
@@ -128,6 +131,62 @@ BEGIN
      OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'SELECT')
      OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'INSERT') THEN
     RAISE EXCEPTION 'tenant-facing API role must not access nonce or validation evidence tables';
+  END IF;
+
+  -- Artifact-transfer authorization is a boolean-only capability. The runtime
+  -- role must be non-owner/non-BYPASSRLS and must not read the dispatch ledger.
+  IF EXISTS (
+       SELECT 1 FROM pg_roles
+       WHERE rolname = 'omnis_validation_artifact_service'
+         AND (rolsuper OR rolbypassrls)
+     ) THEN
+    RAISE EXCEPTION 'artifact service role must not be superuser or BYPASSRLS';
+  END IF;
+  IF NOT has_function_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.authorize_validation_artifact_transfer(uuid,text)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role is missing execute on the attempt authorizer';
+  END IF;
+  IF has_function_privilege(
+       'public',
+       'omnis.authorize_validation_artifact_transfer(uuid,text)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'artifact authorizer must not be executable by PUBLIC';
+  END IF;
+  IF has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_dispatch',
+       'SELECT'
+     )
+     OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_dispatch',
+       'INSERT'
+     )
+     OR has_table_privilege(
+       'omnis_validation_artifact_service',
+       'omnis.tenant_validation_dispatch',
+       'UPDATE'
+     ) THEN
+    RAISE EXCEPTION 'artifact service role must not have direct dispatch-ledger access';
+  END IF;
+
+  -- SECURITY DEFINER ownership must remain with the privileged migration
+  -- owner, never the restricted artifact runtime role.
+  IF NOT EXISTS (
+       SELECT 1
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles owner_role ON owner_role.oid = p.proowner
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'authorize_validation_artifact_transfer'
+         AND owner_role.rolbypassrls
+         AND owner_role.rolname <> 'omnis_validation_artifact_service'
+     ) THEN
+    RAISE EXCEPTION 'artifact authorizer must be owned by a BYPASSRLS migration role';
   END IF;
 END
 $$;
