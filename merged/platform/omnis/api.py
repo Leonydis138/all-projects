@@ -44,6 +44,7 @@ from .source_fetch import (
     public_key_document,
 )
 from .validation_worker_runtime import build_worker_claim_router_from_env, build_worker_result_router_from_env
+from .validation_artifact_runtime import build_artifact_transfer_router_from_env
 
 
 sources.wire()
@@ -123,6 +124,12 @@ if _worker_claim_router is not None:
 _worker_result_router = build_worker_result_router_from_env()
 if _worker_result_router is not None:
     app.include_router(_worker_result_router, prefix="/v1")
+
+# Artifact transfer is opt-in and uses its own non-owner database role, keyring,
+# private volume, and HTTPS confirmation. It never inherits the API DSN.
+_artifact_transfer_router = build_artifact_transfer_router_from_env()
+if _artifact_transfer_router is not None:
+    app.include_router(_artifact_transfer_router, prefix="/v1")
 
 STATIC = Path(__file__).parent / "static"
 _HEALTH_CACHE_TTL_SECONDS = 2.0

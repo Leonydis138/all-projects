@@ -28,14 +28,63 @@ A passing unit test or a CI status is not proof of a deployed control plane.
   storage; verifies snapshot and patch digests before use.
 - `DisposableAttemptVMLifecycle`: provider-neutral create/readiness/execute/
   destroy/verify lifecycle guard with evidence callback and provider TTL
-  contract. A concrete cloud/provider adapter is still required.
+  contract. The provider adapter must return timezone-aware `created_at` and
+  `expires_at` values from its resource API; the lifecycle validates that the
+  reported positive TTL is within 5% of the requested value, capped at 60
+  seconds. Before readiness and again after readiness, the lifecycle
+  rejects a provider-reported expiry that has already elapsed, preventing
+  worker execution on an expired attempt VM. Evidence schema
+  v2 separates local `provisioning_started_at` from provider-reported creation
+  and expiry timestamps, and never synthesizes a VM creation time from the
+  start of the provisioning call. A concrete cloud/provider adapter is still
+  required, and the provider TTL policy still needs independent evidence/review.
 - Consumer health counters expose last poll, last successful result, failure
   streak, processed/acknowledged/uncertain counts, and readiness state.
-- `VerifiedArtifactTransfer` defines an allowlisted, attempt-bound transfer
-  contract with bounded payloads and SHA-256/receipt checks. It is a protocol
-  boundary only; no concrete network backend or consumer integration is
-  configured, so the deployed consumer still reads from the private shared
-  artifact volume.
+- `VerifiedArtifactTransfer` validates allowlisted, attempt-bound artifacts,
+  bounded payloads, SHA-256 digests, and backend receipts.
+- `HTTPSArtifactTransferBackend` is a concrete standard-library HTTPS client
+  for the artifact-transfer protocol. It uses the platform TLS trust store,
+  hostname verification, redirect rejection, bearer authentication, bounded
+  response reads, and strict receipt metadata. Its endpoint contract is
+  documented below. This is client-side transport only: no artifact service
+  deployment or consumer integration is configured, so the deployed consumer
+  still reads from the private shared artifact volume.
+
+### HTTPS artifact-transfer endpoint contract
+
+The client is configured with an operator-supplied HTTPS base URL. It uses
+these fixed paths beneath that base URL:
+
+- `PUT /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: raw artifact
+  bytes, with `X-OMNIS-Artifact-SHA256`; the service returns `201 Created`
+  and an `application/json` receipt containing exactly `attempt_id`,
+  `artifact_name`, `sha256`, and `size_bytes`.
+- `GET /v1/attempts/{attempt_id}/artifacts/{artifact_name}`: `200 OK`,
+  `application/octet-stream` bytes, and `X-OMNIS-Attempt-ID`,
+  `X-OMNIS-Artifact-Name`, `X-OMNIS-Artifact-SHA256`, and
+  `X-OMNIS-Artifact-Size` response headers.
+
+The service must verify worker credentials with the dedicated
+`WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE`
+(`omnis-validation-artifact-transfer`). Claim and result credentials use
+different audiences and must not be accepted by the artifact service. The
+credential binds the worker and attempt; it does not carry tenant or job
+identity. Before either operation, the service must resolve the attempt through
+the authoritative dispatch ledger and confirm that the credential's worker is
+authorized for that active attempt and its tenant. Never trust tenant/job IDs
+supplied by the artifact client as authorization evidence.
+
+The service must reject cross-attempt access, make uploaded objects immutable
+for the attempt, and verify the declared digest before acknowledging the
+upload. The client rejects redirects, non-identity content encoding,
+oversized or truncated responses, malformed receipts, and non-HTTPS URLs.
+
+The endpoint contract is not a deployed server or proof of cross-host transfer.
+Before wiring it into the consumer, implement and independently test the
+service-side authorization and immutable object lifecycle, then run a
+cross-host acceptance test that verifies both artifacts against the signed
+manifest before execution. Until then, retain the private shared-volume path
+and keep production worker execution disabled.
 
 ### CircleCI OIDC V3 and per-attempt execution direction
 
@@ -101,6 +150,20 @@ without exposing provider exception text. Existing typed
 interruptions are not swallowed. The download adapter accepts only an exact
 two-element `(receipt, bytes)` tuple; malformed response envelopes fail
 closed.
+
+### Server-side artifact service implementation boundary
+
+`omnis.validation_artifact_service` provides a FastAPI router factory and a private-volume object store. The service accepts only the dedicated artifact-transfer credential audience, verifies the signed worker/attempt binding, then calls an injected authorization adapter before either operation. The adapter is deliberately required at construction time: it must resolve the attempt through the authoritative dispatch ledger and prove that the worker is assigned to that active attempt. A missing or unavailable adapter fails closed. The router does not accept tenant or job identifiers from the client.
+
+The object store accepts only `snapshot.tar` and `patch.diff`, enforces the configured size ceiling and signed SHA-256, creates objects exclusively (no overwrite), uses private directory/file permissions, rejects symlinked attempt directories/files using directory-relative file operations, and fsyncs object and directory writes. Downloads recompute the digest and return the exact transfer-contract metadata headers. HTTP routes reject non-HTTPS requests by default, require octet-stream bodies, reject content encoding, bound streamed request bodies, and disable caching on downloads.
+
+The router is not mounted by default. No concrete production dispatch-ledger authorizer, persistent volume, key provisioning, or cross-host acceptance is configured yet. Do not mount it or claim operational acceptance until a concrete least-privilege ledger resolver is independently tested, the volume is private and durable, HTTPS termination is verified, and cross-host tests prove cross-attempt denial, overwrite denial, digest integrity, and recovery after service restart. The local-volume backend is not a substitute for a reviewed object-storage lifecycle if the deployment platform cannot guarantee persistent private storage.
+
+Focused tests:
+
+```bash
+PYTHONPATH=merged/platform python -m pytest -q merged/platform/tests/test_validation_artifact_service.py
+```
 
 ## Database roles
 
@@ -414,3 +477,78 @@ Docker isolation probe, and was deleted with provider-side absence verified.
 It does not prove that OMNIS's queue consumer, control-plane transport,
 artifact handoff, workload identity, PostgreSQL roles, or signed result
 collection are deployed and operational.
+
+
+## PostgreSQL authorization for artifact transfer
+
+Migration 034 adds the non-disclosing
+`omnis.authorize_validation_artifact_transfer(uuid, text)` capability.
+The artifact service's `PostgresValidationArtifactAuthorizer` calls only this
+function; it does not receive tenant or job identifiers and has no direct
+dispatch-table grant. The function returns true only when exactly one ledger
+row exists globally for the attempt, the worker ID matches, and the dispatch
+state is `published` or `running`. It denies terminal, unknown, ambiguous,
+and cross-tenant-collision attempts. Database errors propagate to the HTTP
+boundary, which returns an authorization-unavailable response rather than
+allowing transfer.
+
+Provision a separate non-owner database login named
+`omnis_validation_artifact_service` through the deployment's secret-management
+process, with `NOSUPERUSER NOBYPASSRLS`. Apply migration 034 after provisioning
+the role so the migration can grant schema usage and function execution.
+If the role is provisioned later, apply those two grants explicitly. Do not
+grant this role SELECT on the dispatch table, membership tables, or job tables;
+do not grant ownership, role membership, BYPASSRLS, or superuser. Configure
+the service connection factory to authenticate as this role, for example
+using the deployment's secret-backed DSN and psycopg connection factory.
+Never accept the DSN or database role from a worker request.
+
+The SQL function is SECURITY DEFINER, owned by the BYPASSRLS migration owner,
+uses a fixed search_path and row_security=off, and returns only a boolean.
+Migration 034 fails if its migration owner cannot bypass RLS; this is
+intentional because the dispatch table uses FORCE ROW LEVEL SECURITY. The
+function is revoked from PUBLIC. The service router remains unmounted by
+default: this adapter and migration establish the authorization component,
+not production readiness. Persistent private storage, HTTPS/proxy trust,
+key provisioning, service-role deployment, and cross-host acceptance remain
+separate prerequisites.
+
+
+## Opt-in artifact transfer ingress
+
+The FastAPI gateway can mount the attempt-scoped artifact router at
+`/v1/attempts/{attempt_id}/artifacts/{artifact_name}` only when
+`OMNIS_VALIDATION_ARTIFACT_TRANSFER_ENABLED=true` and every required setting
+below is provisioned. The default is disabled. Partial settings without the
+enable flag are rejected rather than silently ignored.
+
+Required deployment settings:
+
+- `OMNIS_VALIDATION_ARTIFACT_HTTPS_TERMINATION_CONFIRMED=true`: operator
+  acknowledgement that a trusted ingress terminates HTTPS and that the ASGI
+  scheme cannot be spoofed by untrusted forwarded headers.
+- `OMNIS_VALIDATION_ARTIFACT_DATABASE_URL`: secret-backed PostgreSQL DSN
+  authenticating directly as `omnis_validation_artifact_service`, with
+  `sslmode=verify-full`. Never reuse `OMNIS_DATABASE_URL`, scheduler,
+  collector, queue-consumer, or API credentials.
+- `OMNIS_VALIDATION_ARTIFACT_STORE_ROOT`: absolute non-root path on a durable
+  private volume. Symlink components are rejected; the final directory must
+  exclude all group/other permissions (0700 or stricter).
+- `OMNIS_VALIDATION_ARTIFACT_WORKER_PUBLIC_KEYS_JSON`: JSON map from each
+  SHA-256 public-key ID to canonical base64url Ed25519 public-key bytes.
+- `OMNIS_VALIDATION_ARTIFACT_WORKER_IDS_JSON`: JSON map with exactly the same
+  key IDs and their provisioned worker identities.
+
+The runtime validates the dedicated DSN username and TLS verification mode,
+key encodings and key-ID fingerprints, exact key/worker mapping, HTTPS
+acknowledgement, and storage path before returning a router. The database
+connection is lazy and uses the dedicated role. The artifact credential
+audience is distinct from claim and result audiences. The router remains
+unmounted unless explicitly enabled; do not enable it until the database role,
+trusted ingress, durable volume, worker keyring, and cross-host acceptance
+evidence are independently verified.
+
+The HTTPS worker client uses the API origin as its base URL and appends
+`/v1/attempts/{attempt_id}/artifacts/{artifact_name}`. Do not add a redirecting
+path prefix unless the ingress forwards that prefix unchanged to the FastAPI
+application.

@@ -367,6 +367,8 @@ jobs:
             from pathlib import Path
 
             catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
+            if catalog.get("catalog_schema_version") != 1:
+                raise SystemExit("projects.json must declare catalog_schema_version: 1")
             projects = catalog.get("projects")
             if not isinstance(projects, list) or not projects:
                 raise SystemExit("projects.json must contain a non-empty projects array")
@@ -386,6 +388,24 @@ jobs:
                     raise SystemExit(f"unsupported project kind: {kind!r}")
                 if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
                     raise SystemExit(f"missing or unsafe project directory: {directory}")
+                owner = item.get("owner")
+                owner_status = item.get("owner_status")
+                if owner is not None and (not isinstance(owner, str) or not owner.strip()):
+                    raise SystemExit(f"{path}: owner must be null or a non-empty string")
+                expected_owner_status = "unassigned" if owner is None else "assigned"
+                if owner_status != expected_owner_status:
+                    raise SystemExit(f"{path}: owner_status must be {expected_owner_status!r} for the declared owner")
+                lifecycle = item.get("lifecycle")
+                if lifecycle not in {"active", "maintenance", "prototype", "review-required", "archived"}:
+                    raise SystemExit(f"{path}: invalid lifecycle state {lifecycle!r}")
+                commands = item.get("supported_commands")
+                expected_commands = {
+                    "install": f"scripts/projects.sh install {path}",
+                    "test": f"scripts/projects.sh test {path}",
+                    "build": f"scripts/projects.sh build {path}",
+                }
+                if commands != expected_commands:
+                    raise SystemExit(f"{path}: supported_commands must exactly match catalog dispatcher commands")
                 validation = item.get("validation")
                 if not isinstance(validation, dict) or set(validation) != {"test", "build"}:
                     raise SystemExit(f"{path}: validation.test and validation.build are required")
