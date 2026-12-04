@@ -290,8 +290,12 @@ class ValidationQueueConsumer:
                 return ConsumerOutcome(attempt_id, "lease_lost", "lease renewal failed during claim")
             if cancel_event is not None and cancel_event.is_set():
                 return ConsumerOutcome(attempt_id, "cancelled", "operator shutdown during claim")
-            artifact = self.artifact_store.get(attempt_id)
             payload = manifest["payload"]
+            artifact = self.artifact_store.get(
+                attempt_id,
+                expected_source_tree_sha256=payload.get("source_tree_sha256"),
+                expected_patch_sha256=payload.get("patch_sha256"),
+            )
             if artifact.source_tree_sha256 != payload.get("source_tree_sha256"):
                 raise ValidationConsumerError("staged source snapshot digest differs from signed manifest")
             if artifact.patch_sha256 != payload.get("patch_sha256"):
