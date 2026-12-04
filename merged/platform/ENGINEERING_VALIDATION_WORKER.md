@@ -646,3 +646,10 @@ workflow is not requested, no machine execution is claimed.
 ## CircleCI project provenance binding
 
 The machine execution record and worker VM isolation evidence both capture the CircleCI project slug from `CIRCLE_PROJECT_USERNAME` and `CIRCLE_PROJECT_REPONAME`. The evidence validator requires both records to agree and requires the exact target `Leonydis138/all-projects`. A matching commit SHA or workflow URL alone is not sufficient to establish repository provenance. Runs from another CircleCI project (including a project with the same commit SHA) are rejected before the artifact packet can be accepted. This is a consistency check over CircleCI-provided metadata, not a cryptographic attestation of the CI provider.
+
+
+## CircleCI attempt credential exchange route
+
+`omnis/circleci_credential_exchange.py` provides an opt-in FastAPI router factory for `POST /internal/validation/circleci/credential`. The request carries only a canonical attempt UUID and a CircleCI OIDC bearer token; tenant/principal context is resolved by an injected authenticated server-side callback, and the existing PostgreSQL attempt authorizer verifies the persisted triggered pipeline and running worker-job lineage before the existing Ed25519 worker credential protocol issues a short-lived dispatch-claim credential. The router requires HTTPS, rejects extra request selectors and duplicate JSON keys, and returns generic failure details.
+
+The route is intentionally not included in the normal API app. Production use still requires trusted transport identity resolution, pinned CircleCI V3/JWKS configuration, tenant-scoped PostgreSQL wiring, an independently provisioned worker signing keyring, and live acceptance. Unit tests with fake dependencies do not prove deployed identity or RLS configuration.
