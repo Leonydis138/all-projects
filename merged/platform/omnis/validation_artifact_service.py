@@ -175,13 +175,20 @@ def create_artifact_transfer_router(*, verifier: WorkerCredentialVerifier,
         if encoding not in {"", "identity"}:
             raise HTTPException(status_code=415, detail="content_encoding_not_supported")
         length = request.headers.get("content-length")
-        if length is not None and (not re.fullmatch(r"[0-9]{1,12}", length) or int(length) > store.max_bytes):
-            raise HTTPException(status_code=413, detail="artifact_too_large")
+        declared_length = None
+        if length is not None:
+            if not re.fullmatch(r"[0-9]{1,12}", length):
+                raise HTTPException(status_code=400, detail="content_length_invalid")
+            declared_length = int(length)
+            if declared_length > store.max_bytes:
+                raise HTTPException(status_code=413, detail="artifact_too_large")
         body = bytearray()
         async for chunk in request.stream():
             body.extend(chunk)
             if len(body) > store.max_bytes:
                 raise HTTPException(status_code=413, detail="artifact_too_large")
+        if declared_length is not None and len(body) != declared_length:
+            raise HTTPException(status_code=400, detail="content_length_mismatch")
         declared = request.headers.get("x-omnis-artifact-sha256", "")
         try:
             receipt = await run_in_threadpool(
