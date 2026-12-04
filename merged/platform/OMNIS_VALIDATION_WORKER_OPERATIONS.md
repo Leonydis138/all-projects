@@ -287,7 +287,7 @@ Example profile shape (replace every value with reviewed, pinned values):
 ```
 
 Start the process only after the dedicated VM host, Docker daemon, private
-artifact volume, API ingress, keyrings, and role grants have been reviewed:
+local artifact cache, API ingress, keyrings, and role grants have been reviewed:
 
 ```bash
 PYTHONPATH=merged/platform python -m omnis.validation_worker_consumer_runtime
