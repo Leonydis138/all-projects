@@ -50,22 +50,22 @@ UPDATE omnis.tenant_validation_dispatch
 SET ROLE omnis_validation_artifact_service;
 SELECT omnis.authorize_validation_artifact_receipt(
   :'attempt_id', 'worker-receipt-ci', 'snapshot.tar', repeat('c', 64), 1024
-) AS receipt_match \\gset
-\\if :receipt_match
-  \\echo 'PASS: worker download matched its durable artifact receipt'
-\\else
-  \\echo 'FAIL: exact artifact receipt was not authorized'
-  \\quit 1
-\\endif
+) AS receipt_match \gset
+\if :receipt_match
+  \echo 'PASS: worker download matched its durable artifact receipt'
+\else
+  \echo 'FAIL: exact artifact receipt was not authorized'
+  \quit 1
+\endif
 SELECT omnis.authorize_validation_artifact_receipt(
   :'attempt_id', 'worker-receipt-ci', 'snapshot.tar', repeat('e', 64), 1024
-) AS wrong_digest \\gset
-\\if :wrong_digest
-  \\echo 'FAIL: mismatched artifact digest was authorized'
-  \\quit 1
-\\else
-  \\echo 'PASS: mismatched artifact digest denied'
-\\endif
+) AS wrong_digest \gset
+\if :wrong_digest
+  \echo 'FAIL: mismatched artifact digest was authorized'
+  \quit 1
+\else
+  \echo 'PASS: mismatched artifact digest denied'
+\endif
 RESET ROLE;
 
 
