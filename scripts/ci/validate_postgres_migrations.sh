@@ -67,17 +67,20 @@ BEGIN
   IF to_regclass('omnis.tenant_code_analysis') IS NULL THEN
     RAISE EXCEPTION 'tenant code-analysis table is missing';
   END IF;
+  IF to_regclass('omnis.tenant_validation_artifact_receipt') IS NULL THEN
+    RAISE EXCEPTION 'durable validation artifact receipt table is missing';
+  END IF;
 
   SELECT count(*)
     INTO protected_tables
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
    WHERE n.nspname = 'omnis'
-     AND c.relname IN ('tenant_validation_dispatch_queue', 'tenant_code_analysis')
+     AND c.relname IN ('tenant_validation_dispatch_queue', 'tenant_code_analysis', 'tenant_validation_artifact_receipt')
      AND c.relrowsecurity
      AND c.relforcerowsecurity;
-  IF protected_tables <> 2 THEN
-    RAISE EXCEPTION 'expected forced row-level security on both new tenant tables';
+  IF protected_tables <> 3 THEN
+    RAISE EXCEPTION 'expected forced row-level security on queue, analysis, and artifact receipt tables';
   END IF;
 
   SELECT i.indisvalid
@@ -131,6 +134,41 @@ BEGIN
      OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'SELECT')
      OR has_table_privilege('omnis_app', 'omnis.tenant_engineering_validation', 'INSERT') THEN
     RAISE EXCEPTION 'tenant-facing API role must not access nonce or validation evidence tables';
+  END IF;
+
+
+  -- Artifact receipts are written only through the scheduler capability.
+  IF NOT has_function_privilege(
+       'omnis_validation_scheduler',
+       'omnis.record_validation_scheduler_artifact_receipts(uuid,uuid,uuid,jsonb)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'scheduler role is missing durable artifact receipt capability';
+  END IF;
+  IF has_table_privilege(
+       'omnis_validation_scheduler',
+       'omnis.tenant_validation_artifact_receipt',
+       'SELECT'
+     ) OR has_table_privilege(
+       'omnis_validation_scheduler',
+       'omnis.tenant_validation_artifact_receipt',
+       'INSERT'
+     ) OR has_table_privilege(
+       'omnis_app',
+       'omnis.tenant_validation_artifact_receipt',
+       'SELECT'
+     ) THEN
+    RAISE EXCEPTION 'artifact receipt table must not be directly accessible to runtime roles';
+  END IF;
+  IF EXISTS (
+       SELECT 1 FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles r ON r.oid = p.proowner
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'record_validation_scheduler_artifact_receipts'
+         AND (NOT r.rolbypassrls OR r.rolname = 'omnis_validation_scheduler')
+     ) THEN
+    RAISE EXCEPTION 'artifact receipt function must be owned by a privileged migration role';
   END IF;
 
   -- Artifact-transfer authorization is a boolean-only capability. The runtime
@@ -325,5 +363,6 @@ SQL
 
 # Exercise the scheduler-only prepared-attempt upload gate as the restricted role.
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_scheduler_artifact_upload_gate.sql
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_validation_artifact_receipts.sql
 
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"
