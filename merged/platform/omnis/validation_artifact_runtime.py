@@ -109,6 +109,18 @@ def _private_store_path(raw: str) -> Path:
             raise ArtifactTransferRuntimeConfigurationError(
                 f"{_STORE_ROOT} must not contain symlink components"
             )
+        if current.exists():
+            if not current.is_dir():
+                raise ArtifactTransferRuntimeConfigurationError(
+                    f"{_STORE_ROOT} components must be directories"
+                )
+            mode = stat.S_IMODE(current.lstat().st_mode)
+            # A sticky shared parent such as /tmp is acceptable; a directory
+            # writable by other users without the sticky bit is not.
+            if mode & 0o022 and not mode & stat.S_ISVTX:
+                raise ArtifactTransferRuntimeConfigurationError(
+                    f"{_STORE_ROOT} must not traverse group/other-writable directories"
+                )
     return path
 
 
