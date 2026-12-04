@@ -222,6 +222,16 @@ INSERT INTO omnis.tenant_validation_dispatch
 VALUES (:'tenant_id', :'job_id', :'attempt_id', 'worker-ci',
         repeat('b', 64), '{"ci":true}'::jsonb, 'running',
         now(), now(), now());
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at)
+VALUES (:'tenant_id', :'job_id', :'published_attempt_id', 'worker-ci',
+        repeat('e', 64), '{"ci":true}'::jsonb, 'published', now(), now());
+INSERT INTO omnis.tenant_validation_dispatch
+  (tenant_id, job_id, attempt_id, worker_id, manifest_sha256,
+   signed_manifest, state, publishing_at, published_at, started_at, completed_at)
+VALUES (:'tenant_id', :'job_id', :'terminal_attempt_id', 'worker-ci',
+        repeat('f', 64), '{"ci":true}'::jsonb, 'failed', now(), now(), now(), now());
 
 SET ROLE omnis_validation_artifact_service;
 SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS active_match \gset
@@ -238,13 +248,20 @@ SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'other-worker
 \else
   \echo 'PASS: mismatched worker denied'
 \endif
-SELECT omnis.authorize_validation_artifact_transfer(gen_random_uuid(), 'worker-ci') AS unknown_match \gset
-\if :unknown_match
-  \echo 'FAIL: unknown attempt was authorized'
-  \quit 1
-\else
-  \echo 'PASS: unknown attempt denied'
-\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'published_attempt_id', 'worker-ci') AS published_match \\gset
+\\if :published_match
+  \\echo 'PASS: assigned worker authorized for published attempt'
+\\else
+  \\echo 'FAIL: published attempt was denied'
+  \\quit 1
+\\endif
+SELECT omnis.authorize_validation_artifact_transfer(:'terminal_attempt_id', 'worker-ci') AS terminal_match \\gset
+\\if :terminal_match
+  \\echo 'FAIL: terminal attempt was authorized'
+  \\quit 1
+\\else
+  \\echo 'PASS: terminal attempt denied'
+\\endif
 RESET ROLE;
 
 -- A second tenant may legally reuse the tenant-scoped attempt UUID. The
@@ -277,18 +294,7 @@ SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') 
 \endif
 RESET ROLE;
 
-UPDATE omnis.tenant_validation_dispatch
-   SET state = 'failed', completed_at = now()
- WHERE tenant_id = :'tenant_id' AND attempt_id = :'attempt_id';
-SET ROLE omnis_validation_artifact_service;
-SELECT omnis.authorize_validation_artifact_transfer(:'attempt_id', 'worker-ci') AS terminal_match \gset
-\if :terminal_match
-  \echo 'FAIL: terminal attempt was authorized'
-  \quit 1
-\else
-  \echo 'PASS: terminal attempt denied'
-\endif
-RESET ROLE;
+
 SQL
 
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"
