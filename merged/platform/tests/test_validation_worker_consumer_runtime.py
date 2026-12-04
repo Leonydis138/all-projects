@@ -78,6 +78,7 @@ def test_consumer_runtime_rejects_noncanonical_worker_key_mapping():
         "OMNIS_VALIDATION_CONSUMER_ARTIFACT_ROOT": "/tmp/omnis-test-artifacts",
         "OMNIS_VALIDATION_CONSUMER_CLAIM_URL": "https://control.example/v1/internal/validation/dispatch/claim",
         "OMNIS_VALIDATION_CONSUMER_RESULT_URL": "https://control.example/v1/internal/validation/results",
+        "OMNIS_VALIDATION_CONSUMER_ARTIFACT_BASE_URL": "https://artifacts.example",
         "OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64": _seed(Ed25519PrivateKey.generate()),
         "OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64": _seed(Ed25519PrivateKey.generate()),
         "OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64": _seed(key),
