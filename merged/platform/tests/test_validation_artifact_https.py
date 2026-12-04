@@ -244,3 +244,125 @@ def test_download_rejects_non_binary_content_type(monkeypatch):
     }, 200))
     with pytest.raises(ArtifactTransferError, match="content type"):
         client.get(attempt_id=attempt, artifact_name="patch.diff", bearer_token="token")
+
+
+def test_https_client_and_service_router_share_one_authenticated_contract(monkeypatch, tmp_path):
+    """Exercise the real client wrapper against the real FastAPI router."""
+    from urllib.parse import urlsplit
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from omnis.validation_artifact_service import (
+        ImmutableAttemptArtifactStore,
+        create_artifact_transfer_router,
+    )
+    from omnis.validation_protocol import key_id_for_public_key, public_key_bytes
+    from omnis.validation_worker_credentials import (
+        WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+        WorkerCredentialVerifier,
+        issue_worker_credential,
+    )
+
+    worker_id = "worker-contract-test"
+    signing_key = Ed25519PrivateKey.generate()
+    public_key = public_key_bytes(signing_key)
+    key_id = key_id_for_public_key(public_key)
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys={key_id: public_key},
+        trusted_worker_ids={key_id: worker_id},
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+    )
+
+    class Authorizer:
+        def __init__(self):
+            self.calls = []
+
+        def authorize(self, *, worker_id, attempt_id):
+            self.calls.append((worker_id, attempt_id))
+            return worker_id == "worker-contract-test"
+
+    authorizer = Authorizer()
+    app = FastAPI()
+    app.include_router(
+        create_artifact_transfer_router(
+            verifier=verifier,
+            authorizer=authorizer,
+            store=ImmutableAttemptArtifactStore(tmp_path / "private-artifacts"),
+            require_https=False,  # TestClient is in-process HTTP; client still validates HTTPS URL.
+        ),
+        prefix="/v1",
+    )
+    service_client = TestClient(app)
+
+    class CaseInsensitiveHeaders(dict):
+        def get(self, key, default=None):
+            wanted = key.casefold()
+            for name, value in self.items():
+                if name.casefold() == wanted:
+                    return value
+            return default
+
+        def __getitem__(self, key):
+            wanted = key.casefold()
+            for name, value in self.items():
+                if name.casefold() == wanted:
+                    return value
+            raise KeyError(key)
+
+    class ASGIOpener:
+        def open(self, request, timeout):
+            parsed = urlsplit(request.full_url)
+            response = service_client.request(
+                request.get_method(),
+                parsed.path,
+                content=request.data,
+                headers=dict(request.header_items()),
+            )
+            return Response(
+                response.content,
+                CaseInsensitiveHeaders(response.headers),
+                response.status_code,
+            )
+
+    monkeypatch.setattr(
+        transport,
+        "build_opener",
+        lambda *_handlers: ASGIOpener(),
+    )
+    http_backend = transport.HTTPSArtifactTransferBackend(
+        "https://artifact-contract.invalid", max_bytes=1024
+    )
+    transfer = VerifiedArtifactTransfer(http_backend)
+
+    attempt = str(uuid4())
+    token = issue_worker_credential(
+        worker_id=worker_id,
+        attempt_id=attempt,
+        private_key=signing_key,
+        audience=WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
+    )
+    content = b"cross-component artifact payload"
+    digest = hashlib.sha256(content).hexdigest()
+
+    receipt = transfer.upload(
+        attempt_id=attempt,
+        artifact_name="patch.diff",
+        content=content,
+        bearer_token=token,
+        expected_sha256=digest,
+    )
+    assert receipt == ArtifactTransferReceipt(
+        attempt_id=attempt,
+        artifact_name="patch.diff",
+        sha256=digest,
+        size_bytes=len(content),
+    )
+    assert transfer.download(
+        attempt_id=attempt,
+        artifact_name="patch.diff",
+        bearer_token=token,
+        expected_sha256=digest,
+    ) == content
+    assert authorizer.calls == [(worker_id, attempt), (worker_id, attempt)]
