@@ -68,7 +68,7 @@ def test_upload_sends_only_snapshot_and_patch_and_validates_receipts():
     for request, timeout in opener.requests:
         assert request.get_method() == "PUT"
         assert request.full_url.startswith(
-            f"https://artifacts.example/v1/attempts/{attempt}/artifacts/"
+            f"https://artifacts.example/v1/scheduler/attempts/{attempt}/artifacts/"
         )
         assert request.get_header("Authorization") == "Bearer opaque.scheduler.token"
         assert request.get_header("Content-type") == "application/octet-stream"
