@@ -1,7 +1,7 @@
 -- Prepared-attempt scheduler artifact ingress with per-artifact replay protection.
 -- The scheduler bearer credential is signed and short-lived; this table stores
 -- only its random token UUID and a bounded upload slot, never the bearer token.
-DO $
+DO $migration$
 BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM pg_roles
@@ -11,7 +11,7 @@ BEGIN
             'migration 035 requires a BYPASSRLS migration owner for the SECURITY DEFINER upload gate';
     END IF;
 END;
-$;
+$migration$;
 
 CREATE TABLE IF NOT EXISTS omnis.validation_scheduler_artifact_upload_slot (
     token_id UUID NOT NULL,
