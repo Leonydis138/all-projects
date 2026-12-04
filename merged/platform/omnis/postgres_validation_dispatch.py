@@ -204,6 +204,56 @@ class PostgresValidationDispatchLedger:
             attempt_id=attempt_id, expected_state="publishing", next_state="published",
             timestamp_column="published_at", broker_message_id=broker_message_id)
 
+    def record_artifact_receipts(
+        self, *, tenant_id: str, principal_id: str, attempt_id: str,
+        receipts: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        """Persist the exact two verified upload receipts before publication."""
+        import json
+
+        tenant = self._uuid(tenant_id, "tenant_id")
+        principal = self._uuid(principal_id, "principal_id")
+        attempt = self._uuid(attempt_id, "attempt_id")
+        expected = {"snapshot.tar", "patch.diff"}
+        if not isinstance(receipts, Mapping) or set(receipts) != expected:
+            raise ValidationDispatchLedgerError(
+                "exact snapshot.tar and patch.diff receipts are required"
+            )
+        normalized: list[dict[str, Any]] = []
+        for name in sorted(expected):
+            receipt = receipts[name]
+            if not isinstance(receipt, Mapping) or set(receipt) != {
+                "attempt_id", "artifact_name", "sha256", "size_bytes"
+            }:
+                raise ValidationDispatchLedgerError("artifact receipt shape is invalid")
+            size = receipt.get("size_bytes")
+            if (
+                receipt.get("attempt_id") != attempt
+                or receipt.get("artifact_name") != name
+                or not isinstance(receipt.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", receipt["sha256"])
+                or isinstance(size, bool)
+                or not isinstance(size, int)
+                or not 1 <= size <= 134217728
+            ):
+                raise ValidationDispatchLedgerError("artifact receipt identity, digest, or size is invalid")
+            normalized.append(dict(receipt))
+        encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"))
+        with self._connect() as db:
+            with db.cursor() as cur:
+                self._scope(cur, tenant, principal)
+                cur.execute(
+                    """SELECT omnis.record_validation_scheduler_artifact_receipts(
+                           %s, %s, %s, %s::jsonb)""",
+                    (tenant, principal, attempt, encoded),
+                )
+                row = cur.fetchone()
+                result = next(iter(row.values())) if isinstance(row, Mapping) else row[0]
+                if result is not True:
+                    raise ValidationDispatchLedgerError(
+                        "database did not confirm durable artifact receipt recording"
+                    )
+
     def claim_for_worker(self, *, tenant_id: str, principal_id: str, worker_id: str,
                          job_id: str, attempt_id: str, manifest_sha256: str) -> dict[str, Any]:
         """Atomically claim a published attempt for its authenticated worker.
