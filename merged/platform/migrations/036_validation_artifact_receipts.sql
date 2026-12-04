@@ -129,10 +129,15 @@ BEGIN
         receipt_name := receipt->>'artifact_name';
         receipt_digest := receipt->>'sha256';
         IF receipt->>'attempt_id' IS DISTINCT FROM p_attempt_id::text
+           OR jsonb_typeof(receipt->'artifact_name') IS DISTINCT FROM 'string'
            OR receipt_name IS NULL
            OR receipt_name NOT IN ('snapshot.tar', 'patch.diff')
+           OR jsonb_typeof(receipt->'sha256') IS DISTINCT FROM 'string'
            OR receipt_digest IS NULL
-           OR receipt_digest !~ '^[0-9a-f]{64}
+           OR receipt_digest !~ '^[0-9a-f]{64}$'
+           OR jsonb_typeof(receipt->'size_bytes') IS DISTINCT FROM 'number'
+           OR receipt->>'size_bytes' IS NULL
+           OR receipt->>'size_bytes' !~ '^[1-9][0-9]{0,8}$' THEN
             RAISE EXCEPTION 'artifact receipt identity, digest, or size is invalid';
         END IF;
         receipt_size := (receipt->>'size_bytes')::bigint;
