@@ -87,3 +87,21 @@ def test_database_outage_propagates_for_http_boundary_to_fail_closed():
     )
     with pytest.raises(RuntimeError, match="database unavailable"):
         authorizer.authorize(worker_id="worker-17", attempt_id=str(uuid4()))
+
+
+def test_migration_uses_narrow_security_definer_boolean_capability():
+    from pathlib import Path
+
+    migration = (
+        Path(__file__).resolve().parents[1]
+        / "migrations"
+        / "034_validation_artifact_attempt_authorizer.sql"
+    ).read_text(encoding="utf-8")
+    assert "SECURITY DEFINER" in migration
+    assert "SET search_path = pg_catalog, omnis" in migration
+    assert "SET row_security = off" in migration
+    assert "REVOKE ALL ON FUNCTION omnis.authorize_validation_artifact_transfer(UUID, TEXT) FROM PUBLIC" in migration
+    assert "d.state IN ('published', 'running')" in migration
+    assert "count(*) = 1" in migration
+    assert "omnis_validation_artifact_service" in migration
+    assert "GRANT SELECT" not in migration
