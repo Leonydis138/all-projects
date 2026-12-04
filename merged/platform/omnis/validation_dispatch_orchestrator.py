@@ -57,6 +57,7 @@ class ValidationDispatchOrchestrator:
         profile_id: str,
         lifetime_seconds: int = 300,
         attempt_id: str | None = None,
+        before_publish: Any | None = None,
     ) -> dict[str, Any]:
         """Issue nonce-bound manifest, persist it, then publish opaque metadata.
 
@@ -65,6 +66,8 @@ class ValidationDispatchOrchestrator:
         digest-bound decision after signed validation evidence is collected. No caller-supplied command,
         patch, manifest, or queue payload is accepted by this method.
         """
+        if before_publish is not None and not callable(before_publish):
+            raise ValueError("before_publish must be callable when provided")
         tenant = self._uuid(tenant_id, "tenant_id")
         principal = self._uuid(principal_id, "principal_id")
         job = self._uuid(job_id, "job_id")
@@ -95,6 +98,16 @@ class ValidationDispatchOrchestrator:
             raise ValidationDispatchOrchestrationError(
                 "signed manifest could not be persisted; issue a fresh attempt"
             ) from exc
+        if before_publish is not None:
+            try:
+                # This is the only safe insertion point for external artifact
+                # transfer: the attempt is durably prepared, but no queue
+                # message can exist until the gate returns successfully.
+                before_publish(prepared, manifest)
+            except Exception as exc:
+                raise ValidationDispatchOrchestrationError(
+                    "prepared dispatch failed its pre-publication gate; do not reuse its attempt"
+                ) from exc
         try:
             published = self.publisher.publish_prepared(
                 tenant_id=tenant,

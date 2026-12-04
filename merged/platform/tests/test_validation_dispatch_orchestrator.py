@@ -123,3 +123,28 @@ def test_dispatch_preserves_scheduler_reserved_attempt_identifier():
     result = orchestrator.dispatch(**args(), attempt_id=attempt_id)
     assert events[0][1]["attempt_id"] == attempt_id
     assert result["attempt_id"] == attempt_id
+
+
+def test_dispatch_runs_prepublication_gate_after_prepare_and_before_queue():
+    orchestrator, events = setup()
+    observed = []
+
+    def gate(prepared, manifest):
+        events.append(("artifact_gate", {"attempt_id": prepared["attempt_id"]}))
+        observed.append((prepared["state"], manifest["payload"]["attempt_id"]))
+
+    result = orchestrator.dispatch(**args(), before_publish=gate)
+    assert [event[0] for event in events] == ["issue", "prepare", "artifact_gate", "publish"]
+    assert observed == [("prepared", result["attempt_id"])]
+
+
+def test_dispatch_never_publishes_when_prepublication_gate_fails():
+    orchestrator, events = setup()
+
+    def gate(_prepared, _manifest):
+        events.append(("artifact_gate", {}))
+        raise RuntimeError("artifact receipt mismatch")
+
+    with pytest.raises(ValidationDispatchOrchestrationError, match="pre-publication gate"):
+        orchestrator.dispatch(**args(), before_publish=gate)
+    assert [event[0] for event in events] == ["issue", "prepare", "artifact_gate"]

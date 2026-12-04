@@ -29,6 +29,7 @@ class ValidationSchedulerService:
         repository_intake: ValidationRepositorySnapshotIntake,
         artifact_store: FilesystemValidationArtifactStore,
         orchestrator: ValidationDispatchOrchestrator,
+        artifact_uploader: Any | None = None,
     ) -> None:
         if not callable(getattr(job_store, "get", None)):
             raise ValueError("tenant-scoped engineering job store is required")
@@ -41,7 +42,10 @@ class ValidationSchedulerService:
         self.job_store = job_store
         self.repository_intake = repository_intake
         self.artifact_store = artifact_store
+        if artifact_uploader is not None and not callable(artifact_uploader):
+            raise ValueError("scheduler artifact uploader must be callable when configured")
         self.orchestrator = orchestrator
+        self.artifact_uploader = artifact_uploader
 
     @staticmethod
     def _uuid(value: str, field: str) -> str:
@@ -113,20 +117,36 @@ class ValidationSchedulerService:
                 expected_patch_sha256=staged.patch_sha256,
             )
             try:
-                result = self.orchestrator.dispatch(
-                    tenant_id=tenant,
-                    principal_id=principal,
-                    job_id=job,
-                    worker_id=worker_id,
-                    repository=normalized["repository"],
-                    base_commit_sha=staged.base_commit_sha,
-                    proposal_sha256=proposal_digest,
-                    patch_sha256=staged.patch_sha256,
-                    source_tree_sha256=staged.source_tree_sha256,
-                    profile_id=profile_id,
-                    lifetime_seconds=lifetime_seconds,
-                    attempt_id=attempt_id,
-                )
+                dispatch_arguments = {
+                    "tenant_id": tenant,
+                    "principal_id": principal,
+                    "job_id": job,
+                    "worker_id": worker_id,
+                    "repository": normalized["repository"],
+                    "base_commit_sha": staged.base_commit_sha,
+                    "proposal_sha256": proposal_digest,
+                    "patch_sha256": staged.patch_sha256,
+                    "source_tree_sha256": staged.source_tree_sha256,
+                    "profile_id": profile_id,
+                    "lifetime_seconds": lifetime_seconds,
+                    "attempt_id": attempt_id,
+                }
+                if self.artifact_uploader is not None:
+                    def upload_before_publish(prepared, signed_manifest):
+                        artifact = self.artifact_store.get(
+                            attempt_id,
+                            expected_source_tree_sha256=staged.source_tree_sha256,
+                            expected_patch_sha256=staged.patch_sha256,
+                        )
+                        self.artifact_uploader(
+                            attempt_id=attempt_id,
+                            worker_id=worker_id,
+                            artifact=artifact,
+                            prepared=prepared,
+                            signed_manifest=signed_manifest,
+                        )
+                    dispatch_arguments["before_publish"] = upload_before_publish
+                result = self.orchestrator.dispatch(**dispatch_arguments)
             except Exception as exc:
                 # The orchestrator may have persisted the dispatch or published
                 # its queue message before an acknowledgement/transport failure.

@@ -101,6 +101,12 @@ class FakeOrchestrator:
 
     def dispatch(self, **kwargs):
         self.calls.append(kwargs)
+        before_publish = kwargs.get("before_publish")
+        if before_publish is not None:
+            before_publish(
+                {"attempt_id": kwargs["attempt_id"], "worker_id": kwargs["worker_id"], "state": "prepared"},
+                {"payload": {"attempt_id": kwargs["attempt_id"]}},
+            )
         if self.fail:
             raise RuntimeError("dispatch failed")
         self.ledger.state = "published"
@@ -219,3 +225,61 @@ def test_scheduler_service_allows_artifact_deletion_only_after_terminal_dispatch
     )
     with pytest.raises(ValidationArtifactError, match="does not exist"):
         artifacts.get(result["attempt_id"])
+
+
+def test_scheduler_service_uploads_verified_artifacts_before_dispatch_publish(tmp_path):
+    jobs = FakeJobStore()
+    intake = FakeIntake()
+    artifacts = FilesystemValidationArtifactStore(tmp_path / "artifacts")
+    orchestrator = FakeOrchestrator()
+    uploads = []
+
+    def uploader(**kwargs):
+        uploads.append(kwargs)
+
+    scheduler = ValidationSchedulerService(
+        job_store=jobs,
+        repository_intake=intake,
+        artifact_store=artifacts,
+        orchestrator=orchestrator,
+        artifact_uploader=uploader,
+    )
+    result = scheduler.dispatch_job(
+        tenant_id=TENANT, principal_id=PRINCIPAL, job_id=JOB_ID,
+        worker_id=WORKER, profile_id=PROFILE,
+    )
+    assert result["state"] == "published"
+    assert len(uploads) == 1
+    uploaded = uploads[0]
+    assert uploaded["attempt_id"] == result["attempt_id"]
+    assert uploaded["worker_id"] == WORKER
+    assert uploaded["prepared"]["state"] == "prepared"
+    assert uploaded["signed_manifest"]["payload"]["attempt_id"] == result["attempt_id"]
+    assert uploaded["artifact"].source_tree_sha256 == result["source_tree_sha256"]
+    assert uploaded["artifact"].patch_sha256 == result["patch_sha256"]
+
+
+def test_scheduler_service_does_not_publish_when_artifact_upload_fails(tmp_path):
+    jobs = FakeJobStore()
+    intake = FakeIntake()
+    artifacts = FilesystemValidationArtifactStore(tmp_path / "artifacts")
+    orchestrator = FakeOrchestrator()
+
+    def uploader(**_kwargs):
+        raise RuntimeError("receipt mismatch")
+
+    scheduler = ValidationSchedulerService(
+        job_store=jobs,
+        repository_intake=intake,
+        artifact_store=artifacts,
+        orchestrator=orchestrator,
+        artifact_uploader=uploader,
+    )
+    with pytest.raises(ValidationSchedulerServiceError, match="outcome is uncertain"):
+        scheduler.dispatch_job(
+            tenant_id=TENANT, principal_id=PRINCIPAL, job_id=JOB_ID,
+            worker_id=WORKER, profile_id=PROFILE,
+        )
+    assert len(orchestrator.calls) == 1
+    assert "before_publish" in orchestrator.calls[0]
+    assert orchestrator.ledger.state == "prepared"
