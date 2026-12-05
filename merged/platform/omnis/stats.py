@@ -1,7 +1,7 @@
 # Author: Juan-Louw Greyling <juanlouw.greyling@gmail.com>
-"""Statistics: Bayesian analysis from research/circuit-lower-bounds (loaded from sources)
-plus lightweight helpers that work with numpy only."""
+"""Statistical helpers using Python's standard library for the API runtime."""
 import math
+import random
 from typing import Optional
 
 from . import sources
@@ -25,16 +25,23 @@ def interpret_bayes_factor(bf: float) -> str:
 
 
 def ab_test(conv_a: int, n_a: int, conv_b: int, n_b: int, prior_strength: float = 1.0, draws: int = 20000, seed: Optional[int] = 0) -> dict:
-    """Beta-binomial A/B test: P(B beats A) by Monte-Carlo."""
-    import numpy as np
-
-    rng = np.random.default_rng(seed)
-    a = rng.beta(prior_strength + conv_a, prior_strength + n_a - conv_a, draws)
-    b = rng.beta(prior_strength + conv_b, prior_strength + n_b - conv_b, draws)
+    """Beta-binomial A/B test: estimate P(B beats A) by Monte-Carlo."""
+    if draws < 1 or prior_strength <= 0:
+        raise ValueError("draws and prior_strength must be positive")
+    rng = random.Random(seed)
+    alpha_a, beta_a = prior_strength + conv_a, prior_strength + n_a - conv_a
+    alpha_b, beta_b = prior_strength + conv_b, prior_strength + n_b - conv_b
+    wins = 0
+    lift_samples = []
+    for _ in range(draws):
+        sample_a = rng.betavariate(alpha_a, beta_a)
+        sample_b = rng.betavariate(alpha_b, beta_b)
+        wins += sample_b > sample_a
+        lift_samples.append(sample_b / sample_a - 1)
     return {
-        "p_b_beats_a": float((b > a).mean()),
+        "p_b_beats_a": wins / draws,
         "rate_a": conv_a / n_a, "rate_b": conv_b / n_b,
-        "expected_lift": float((b / a - 1).mean()),
+        "expected_lift": math.fsum(lift_samples) / draws,
     }
 
 
