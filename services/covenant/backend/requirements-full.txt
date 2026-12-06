@@ -207,7 +207,7 @@ autopep8==2.0.4
 
 # Type Stubs
 types-redis==4.6.0.20240106
-types-requests==2.31.0.20240125
+types-requests==2.33.0.20261030
 sqlalchemy[mypy]==2.0.46
 
 # Utilities
