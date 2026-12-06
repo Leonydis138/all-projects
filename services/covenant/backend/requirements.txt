@@ -83,7 +83,7 @@ protobuf==7.36.2
 
 # WebSockets
 websockets==12.0
-python-socketio==5.18.1
+python-socketio==5.19.0
 
 # Task Queue
 celery[redis]==5.3.6
