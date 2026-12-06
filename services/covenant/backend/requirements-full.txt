@@ -229,7 +229,7 @@ sendgrid==6.12.5
 twilio==8.13.0
 
 # Workflow & State Machines
-temporalio==1.5.1
+temporalio==1.37.0
 prefect==3.6.28.dev2
 
 # Geospatial
