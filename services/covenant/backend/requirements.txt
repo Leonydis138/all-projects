@@ -74,7 +74,7 @@ sentry-sdk==2.75.0
 
 # GraphQL
 strawberry-graphql[fastapi]==0.327.2
-graphql-core==3.2.12
+graphql-core==3.3.2
 
 # gRPC
 grpcio==1.62.0
