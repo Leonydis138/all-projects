@@ -198,7 +198,7 @@ pytest-benchmark==4.0.0
 # Code Quality
 black==26.10.1
 ruff==0.2.1
-mypy==1.8.0
+mypy==2.4.1
 pylint==4.0.9
 bandit==1.9.4
 safety==3.0.1
