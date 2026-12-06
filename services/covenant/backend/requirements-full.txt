@@ -114,7 +114,7 @@ influxdb-client==1.39.0
 timescaledb==0.0.4
 
 # Search
-elasticsearch==9.3.0
+elasticsearch==9.5.1
 opensearch-py==2.4.2
 
 # GraphQL & gRPC
