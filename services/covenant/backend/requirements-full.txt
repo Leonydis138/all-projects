@@ -149,7 +149,7 @@ ray==2.60.0
 # Image & Media
 pillow==13.0.0
 opencv-python==4.9.0.80
-imageio==2.33.1
+imageio==2.38.2
 
 # PDF & Documents
 pypdf==6.21.4
