@@ -99,8 +99,8 @@ def validation_dsn():
                 IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_collector') THEN
                     CREATE ROLE omnis_validation_collector NOLOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
-                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_consumer') THEN
-                    CREATE ROLE omnis_validation_consumer NOLOGIN NOSUPERUSER NOBYPASSRLS;
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='omnis_validation_queue_consumer') THEN
+                    CREATE ROLE omnis_validation_queue_consumer NOLOGIN NOSUPERUSER NOBYPASSRLS;
                 END IF;
             END
             $$;
@@ -112,10 +112,10 @@ def validation_dsn():
         db.execute("GRANT UPDATE (state, completed_at) ON omnis.tenant_validation_dispatch TO omnis_validation_collector")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_engineering_validation TO omnis_validation_collector")
         db.execute("GRANT SELECT, INSERT ON omnis.audit_event TO omnis_validation_collector")
-        db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer")
-        db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job, omnis.tenant_validation_dispatch TO omnis_validation_consumer")
-        db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
-        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer")
+        db.execute("GRANT USAGE ON SCHEMA omnis TO omnis_validation_queue_consumer")
+        db.execute("GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, omnis.tenant_engineering_job, omnis.tenant_validation_dispatch TO omnis_validation_queue_consumer")
+        db.execute("GRANT SELECT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_queue_consumer")
+        db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_queue_consumer")
         db.execute("GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO omnis_validation_evidence_test")
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at, delivery_count, acked_at) ON omnis.tenant_validation_dispatch_queue TO omnis_validation_scheduler")
@@ -1290,7 +1290,7 @@ def test_postgres16_queue_consumer_claims_executes_collects_and_acknowledges(val
 
     def consumer_connect():
         db = psycopg.connect(validation_dsn, row_factory=dict_row)
-        db.execute("SET ROLE omnis_validation_consumer")
+        db.execute("SET ROLE omnis_validation_queue_consumer")
         return db
 
     queue = PostgresValidationQueue(
@@ -1431,15 +1431,15 @@ def test_validation_consumer_and_collector_database_roles_are_least_privilege(va
     with psycopg.connect(validation_dsn) as db:
         consumer = db.execute(
             """SELECT
-                 has_table_privilege('omnis_validation_consumer',
+                 has_table_privilege('omnis_validation_queue_consumer',
                    'omnis.tenant_validation_dispatch', 'SELECT'),
-                 has_table_privilege('omnis_validation_consumer',
+                 has_table_privilege('omnis_validation_queue_consumer',
                    'omnis.tenant_validation_dispatch', 'UPDATE'),
-                 has_table_privilege('omnis_validation_consumer',
+                 has_table_privilege('omnis_validation_queue_consumer',
                    'omnis.tenant_validation_dispatch_queue', 'INSERT'),
-                 has_column_privilege('omnis_validation_consumer',
+                 has_column_privilege('omnis_validation_queue_consumer',
                    'omnis.tenant_validation_dispatch_queue', 'lease_token', 'UPDATE'),
-                 has_column_privilege('omnis_validation_consumer',
+                 has_column_privilege('omnis_validation_queue_consumer',
                    'omnis.tenant_validation_dispatch_queue', 'message_json', 'UPDATE')
             """
         ).fetchone()
