@@ -477,7 +477,7 @@ released or acknowledged; the lease and scheduler reaper own recovery.
 URLs and uses the platform's default TLS certificate/hostname verification.
 `omnis.validation_worker_consumer_runtime` provides a fail-closed process
 builder and module entry point. It requires a dedicated PostgreSQL
-`omnis_validation_consumer` role, a tenant/principal scope, attempt-bound
+`omnis_validation_queue_consumer` role, a tenant/principal scope, attempt-bound
 credential keys, a worker result-signing key mapped to the worker identity,
 scheduler public keys, a private artifact root, and fixed operator-owned
 profiles. It is disabled unless

@@ -183,18 +183,18 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
         return None
     dsn = env.get(_DSN, "").strip()
     parsed_dsn = urlsplit(dsn)
-    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_consumer":
+    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_queue_consumer":
         raise ValidationConsumerRuntimeConfigurationError(
-            f"{_DSN} must authenticate directly as the non-owner omnis_validation_consumer role"
+            f"{_DSN} must authenticate directly as the non-owner omnis_validation_queue_consumer role"
         )
 
     missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
     if missing:
         raise ValidationConsumerRuntimeConfigurationError("consumer settings are missing: " + ", ".join(missing))
     parsed_dsn = urlsplit(dsn)
-    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_consumer":
+    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_queue_consumer":
         raise ValidationConsumerRuntimeConfigurationError(
-            f"{_DSN} must authenticate directly as the non-owner omnis_validation_consumer role"
+            f"{_DSN} must authenticate directly as the non-owner omnis_validation_queue_consumer role"
         )
     tenant = _uuid(env[_TENANT].strip(), _TENANT)
     principal = _uuid(env[_PRINCIPAL].strip(), _PRINCIPAL)

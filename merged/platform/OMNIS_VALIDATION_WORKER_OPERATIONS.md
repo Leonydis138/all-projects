@@ -181,7 +181,7 @@ BYPASSRLS. Migrations intentionally do not create deployment roles or passwords.
 
 ### Queue consumer
 
-The consumer authenticates directly as `omnis_validation_consumer`. It can
+The consumer authenticates directly as `omnis_validation_queue_consumer`. It can
 read its tenant's dispatch metadata and queue messages and update only lease
 columns. Before acknowledging a delivery, it requires the collector's durable
 receipt to match the tenant, job, attempt, and terminal status in the signed
@@ -189,15 +189,15 @@ worker result. A status mismatch is rejected and the queue lease is retained
 for reconciliation; a receipt is not accepted merely because it is terminal. It cannot publish, change dispatch state, or mutate message identity.
 
 ```sql
-GRANT USAGE ON SCHEMA omnis TO omnis_validation_consumer;
+GRANT USAGE ON SCHEMA omnis TO omnis_validation_queue_consumer;
 GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership,
   omnis.tenant_engineering_job, omnis.tenant_validation_dispatch
-  TO omnis_validation_consumer;
+  TO omnis_validation_queue_consumer;
 GRANT SELECT ON omnis.tenant_validation_dispatch_queue
-  TO omnis_validation_consumer;
+  TO omnis_validation_queue_consumer;
 GRANT UPDATE (available_at, lease_owner, lease_token, lease_expires_at,
   delivery_count, acked_at)
-  ON omnis.tenant_validation_dispatch_queue TO omnis_validation_consumer;
+  ON omnis.tenant_validation_dispatch_queue TO omnis_validation_queue_consumer;
 ```
 
 ### Scheduler
@@ -244,7 +244,7 @@ DSN, database role, or direct database network access.
 The runtime builder is disabled unless
 `OMNIS_VALIDATION_CONSUMER_ENABLED=true`. It refuses incomplete configuration
 and requires the database URL username to be exactly
-`omnis_validation_consumer`.
+`omnis_validation_queue_consumer`.
 
 Required settings:
 
