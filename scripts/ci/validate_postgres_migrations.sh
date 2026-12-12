@@ -289,6 +289,52 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'artifact authorizer must be owned by a BYPASSRLS migration role';
   END IF;
+
+  IF NOT has_function_privilege(
+       'omnis_validation_worker_claim',
+       'omnis.claim_validation_dispatch_by_attempt(uuid,text)',
+       'EXECUTE'
+     ) OR NOT has_function_privilege(
+       'omnis_validation_worker_claim',
+       'omnis.consume_validation_worker_credential(uuid,timestamp with time zone)',
+       'EXECUTE'
+     ) THEN
+    RAISE EXCEPTION 'CircleCI worker claim role is missing a required narrow function capability';
+  END IF;
+  IF has_table_privilege(
+       'omnis_validation_worker_claim',
+       'omnis.tenant_validation_dispatch',
+       'SELECT'
+     ) OR has_table_privilege(
+       'omnis_validation_worker_claim',
+       'omnis.tenant_validation_dispatch',
+       'UPDATE'
+     ) OR has_table_privilege(
+       'omnis_validation_worker_claim',
+       'omnis.tenant_validation_dispatch_queue',
+       'SELECT'
+     ) THEN
+    RAISE EXCEPTION 'CircleCI worker claim role must not have direct worker-control table access';
+  END IF;
+  IF EXISTS (
+       SELECT 1 FROM pg_roles
+       WHERE rolname = 'omnis_validation_worker_claim'
+         AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls)
+     ) THEN
+    RAISE EXCEPTION 'CircleCI worker claim capability role must be NOLOGIN, non-owner, and non-BYPASSRLS';
+  END IF;
+  IF NOT EXISTS (
+       SELECT 1
+       FROM pg_proc p
+       JOIN pg_namespace n ON n.oid = p.pronamespace
+       JOIN pg_roles owner_role ON owner_role.oid = p.proowner
+       WHERE n.nspname = 'omnis'
+         AND p.proname = 'claim_validation_dispatch_by_attempt'
+         AND owner_role.rolbypassrls
+         AND owner_role.rolname <> 'omnis_validation_worker_claim'
+     ) THEN
+    RAISE EXCEPTION 'CircleCI claim function must be owned by a privileged migration role';
+  END IF;
 END
 $$;
 SQL
@@ -396,5 +442,6 @@ SQL
 # Exercise the scheduler-only prepared-attempt upload gate as the restricted role.
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_scheduler_artifact_upload_gate.sql
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_validation_artifact_receipts.sql
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_circleci_worker_claim_gate.sql
 
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"
