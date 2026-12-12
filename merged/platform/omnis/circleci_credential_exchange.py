@@ -128,6 +128,9 @@ def create_circleci_credential_exchange_router(
         except CircleCIOIDCError:
             raise HTTPException(status_code=401, detail="circleci_identity_not_authorized") from None
 
+        request.state.circleci_attempt_id = attempt_id
+        request.state.circleci_identity = identity
+
         try:
             scope = await resolve_scope(request)
             if not isinstance(scope, Mapping) or set(scope) != _SCOPE_KEYS:
