@@ -240,10 +240,10 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
     """
     if not isinstance(service, ValidationDispatchClaimService):
         raise ValueError("a configured validation dispatch claim service is required")
-    if verifier.replay_guard is None:
-        raise ValueError("a durable worker credential replay guard is required")
     if not isinstance(verifier, WorkerCredentialVerifier):
         raise ValueError("a configured worker credential verifier is required")
+    if verifier.replay_guard is None:
+        raise ValueError("a durable worker credential replay guard is required")
     router = APIRouter()
 
     if not isinstance(require_https, bool):
