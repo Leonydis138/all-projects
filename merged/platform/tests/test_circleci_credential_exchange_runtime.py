@@ -51,7 +51,7 @@ def configured_env():
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_HTTPS_TERMINATION_CONFIRMED": "true",
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_TRANSPORT_SECRET": TRANSPORT_SECRET,
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL": (
-            "postgresql://omnis_validation_scheduler_login:secret@db.example/omnis"
+            "postgresql://omnis_validation_circleci_exchange_login:secret@db.example/omnis"
         ),
         "OMNIS_CIRCLECI_ORGANIZATION_ID": ORGANIZATION,
         "OMNIS_CIRCLECI_PROJECT_ID": PROJECT,
@@ -136,12 +136,12 @@ def test_enabled_exchange_requires_complete_configuration():
         })
 
 
-def test_exchange_requires_the_dedicated_scheduler_login_role():
+def test_exchange_requires_the_function_only_exchange_login_role():
     env, _ = configured_env()
     env["OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL"] = (
         "postgresql://neondb_owner:secret@db.example/omnis"
     )
-    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="scheduler_login"):
+    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="omnis_validation_circleci_exchange_login"):
         runtime.build_circleci_credential_exchange_router_from_env(env)
 
 
