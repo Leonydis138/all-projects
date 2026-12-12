@@ -6,7 +6,9 @@ from uuid import uuid4
 
 import pytest
 
+from omnis.postgres_circleci_pipeline_dispatch import PostgresCircleCIPipelineDispatchLedger
 from omnis.circleci_pipeline_trigger import (
+    CIRCLECI_WORKER_COST_ACK,
     CircleCIPipelineTrigger,
     CircleCIPipelineTriggerError,
     _fingerprint,
@@ -38,7 +40,7 @@ def dispatch_row():
             "omnis_snapshot_sha256": row["snapshot_sha256"],
             "omnis_patch_sha256": row["patch_sha256"],
             "run_omnis_circleci_attempt": True,
-            "confirm_omnis_circleci_attempt_costs": "I_CONFIRMED_CIRCLECI_FREE_CREDITS",
+            "confirm_omnis_circleci_attempt_costs": CIRCLECI_WORKER_COST_ACK,
         },
     }
     row["request_fingerprint"] = _fingerprint(body)
@@ -271,3 +273,16 @@ def test_ref_rejects_git_forbidden_components_before_triggering(value):
 )
 def test_ref_accepts_valid_branch_and_tag_paths(value, expected):
     assert _ref(value, "checkout_ref") == expected
+
+
+def test_postgres_dispatch_fingerprint_includes_gated_worker_parameters():
+    body = PostgresCircleCIPipelineDispatchLedger._request_body(
+        attempt_id=str(uuid4()),
+        snapshot_sha256="a" * 64,
+        patch_sha256="b" * 64,
+        definition_id=str(uuid4()),
+        checkout_ref="refs/heads/main",
+        config_ref="refs/heads/main",
+    )
+    assert body["parameters"]["run_omnis_circleci_attempt"] is True
+    assert body["parameters"]["confirm_omnis_circleci_attempt_costs"] == CIRCLECI_WORKER_COST_ACK
