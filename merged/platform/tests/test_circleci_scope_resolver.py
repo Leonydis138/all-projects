@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
 
+from omnis.postgres_circleci_pipeline_dispatch import (
+    CircleCIPipelineDispatchLedgerError,
+    PostgresCircleCIPipelineDispatchLedger,
+)
 from omnis.circleci_credential_exchange_runtime import (
     CircleCIScopeResolutionError,
     PostgresCircleCIScopeResolver,
@@ -104,5 +109,116 @@ def test_scope_resolver_rejects_untrusted_project_slug_before_database_lookup():
             project_slug="attacker.example/owner/repo",
             pipeline_definition_id=DEFINITION,
             worker_id=WORKER,
+        )
+    assert called is False
+
+
+def test_dispatch_ledger_persists_principal_and_accepts_provider_qualified_sources():
+    now = datetime.now(timezone.utc)
+    row = {
+        "dispatch_id": str(uuid4()),
+        "tenant_id": TENANT,
+        "principal_id": PRINCIPAL,
+        "attempt_id": ATTEMPT,
+        "circleci_project_id": PROJECT,
+        "circleci_project_slug": "gh/Leonydis138/all-projects",
+        "pipeline_definition_id": DEFINITION,
+        "checkout_source": "github.com/Leonydis138/all-projects",
+        "checkout_ref": "refs/heads/main",
+        "config_source": "github.com/Leonydis138/all-projects",
+        "config_ref": "refs/heads/main",
+        "snapshot_sha256": "a" * 64,
+        "patch_sha256": "b" * 64,
+        "request_fingerprint": "c" * 64,
+        "state": "prepared",
+        "circleci_pipeline_id": None,
+        "failure_code": None,
+        "created_at": now,
+        "triggering_at": None,
+        "triggered_at": None,
+    }
+
+    class Cursor:
+        def __init__(self):
+            self.insert_sql = None
+            self.insert_params = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, sql, params):
+            if "INSERT INTO omnis.tenant_circleci_pipeline_dispatch" in sql:
+                self.insert_sql = sql
+                self.insert_params = params
+
+        def fetchone(self):
+            return row
+
+    class Connection:
+        def __init__(self):
+            self._cursor = Cursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def cursor(self):
+            return self._cursor
+
+    connection = Connection()
+    ledger = PostgresCircleCIPipelineDispatchLedger(
+        "postgresql://omnis_validation_scheduler_login:secret@db.example/omnis",
+        connect_factory=lambda: connection,
+    )
+    result = ledger.prepare(
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        attempt_id=ATTEMPT,
+        project_id=PROJECT,
+        project_slug="gh/Leonydis138/all-projects",
+        pipeline_definition_id=DEFINITION,
+        checkout_source="github.com/Leonydis138/all-projects",
+        checkout_ref="refs/heads/main",
+        config_source="github.com/Leonydis138/all-projects",
+        config_ref="refs/heads/main",
+        snapshot_sha256="a" * 64,
+        patch_sha256="b" * 64,
+    )
+    assert result["principal_id"] == PRINCIPAL
+    assert "(tenant_id, principal_id, attempt_id" in connection._cursor.insert_sql
+    assert connection._cursor.insert_params[1] == PRINCIPAL
+
+
+def test_dispatch_ledger_rejects_untrusted_source_host_before_database_access():
+    called = False
+
+    def connect():
+        nonlocal called
+        called = True
+        raise AssertionError("database must not be accessed")
+
+    ledger = PostgresCircleCIPipelineDispatchLedger(
+        "postgresql://omnis_validation_scheduler_login:secret@db.example/omnis",
+        connect_factory=connect,
+    )
+    with pytest.raises(CircleCIPipelineDispatchLedgerError, match="checkout_source"):
+        ledger.prepare(
+            tenant_id=TENANT,
+            principal_id=PRINCIPAL,
+            attempt_id=ATTEMPT,
+            project_id=PROJECT,
+            project_slug="gh/Leonydis138/all-projects",
+            pipeline_definition_id=DEFINITION,
+            checkout_source="attacker.example/Leonydis138/all-projects",
+            checkout_ref="refs/heads/main",
+            config_source="github.com/Leonydis138/all-projects",
+            config_ref="refs/heads/main",
+            snapshot_sha256="a" * 64,
+            patch_sha256="b" * 64,
         )
     assert called is False
