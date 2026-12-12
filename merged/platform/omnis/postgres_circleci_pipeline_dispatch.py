@@ -150,7 +150,7 @@ class PostgresCircleCIPipelineDispatchLedger:
                          dispatch.request_fingerprint, dispatch.state,
                          dispatch.circleci_pipeline_id, dispatch.failure_code,
                          dispatch.created_at, dispatch.triggering_at, dispatch.triggered_at,
-                         parent.worker_id
+                         parent.worker_id, parent.state AS parent_attempt_state
                        FROM omnis.tenant_circleci_pipeline_dispatch AS dispatch
                        JOIN omnis.tenant_validation_dispatch AS parent
                          ON parent.tenant_id = dispatch.tenant_id
