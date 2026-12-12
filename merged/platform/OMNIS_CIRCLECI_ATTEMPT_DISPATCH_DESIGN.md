@@ -156,7 +156,7 @@ Unit tests with injected fake HTTP and clock providers:
 
 Migration tests:
 
-- migration sequence remains contiguous through 040;
+- migration sequence remains contiguous through 041;
 - table has ENABLE and FORCE ROW LEVEL SECURITY;
 - uniqueness, foreign keys, digest checks, immutable identity and state transitions are tested;
 - runtime role can perform only the intended column-scoped operations;
