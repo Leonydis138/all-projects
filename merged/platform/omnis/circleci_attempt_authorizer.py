@@ -96,7 +96,9 @@ class PostgresCircleCIAttemptAuthorizer:
             if row.get("state") != "triggered":
                 raise CircleCIAttemptAuthorizationError("attempt has no confirmed CircleCI pipeline")
             if row.get("parent_attempt_state") not in {"published", "running"}:
-                raise CircleCIAttemptAuthorizationError("parent validation attempt is terminal, abandoned, or not active")
+                raise CircleCIAttemptAuthorizationError(
+                    "parent validation attempt is terminal, abandoned, or not active"
+                )
             project_id = _uuid(row.get("circleci_project_id"), "persisted CircleCI project ID")
             pipeline_id = _uuid(row.get("circleci_pipeline_id"), "persisted CircleCI pipeline ID")
             identity_project = _uuid(getattr(identity, "project_id", None), "OIDC project ID")
@@ -106,7 +108,9 @@ class PostgresCircleCIAttemptAuthorizer:
             if not isinstance(project_slug, str) or not project_slug:
                 raise CircleCIAttemptAuthorizationError("persisted CircleCI project slug is invalid")
             if self.expected_project_slug is not None and project_slug != self.expected_project_slug:
-                raise CircleCIAttemptAuthorizationError("persisted CircleCI project slug does not match configured project")
+                raise CircleCIAttemptAuthorizationError(
+                    "persisted CircleCI project slug does not match configured project"
+                )
             verifier = CircleCIPipelineLineageVerifier(
                 get_json=self.get_json,
                 expected_project_slug=project_slug,
