@@ -9,6 +9,25 @@ This deployment runs the FastAPI API and Caddy for automatic HTTPS. PostgreSQL r
 - Inbound TCP 80/443 (and optionally UDP 443) permitted by the host firewall.
 - Neon migrations 001–040 applied, including migration 040's five dedicated LOGIN identities. Passwords for scheduler, queue consumer, collector, artifact service, and CircleCI worker-claim roles must be provisioned out-of-band and stored only in their respective service secret stores; do not put worker or scheduler DSNs in the general API service.
 - The dedicated non-owner `omnis_app` database role and exact least-privilege grants from [migrations/README.md](./migrations/README.md).
+
+## Isolated validation service processes
+
+The general API must run only `uvicorn omnis.api:app --host 0.0.0.0 --port $PORT`. It must not receive worker, scheduler, collector, artifact-service, or CircleCI exchange DSNs or signing keys.
+
+Deploy internal worker endpoints as separate Render web services (or equivalent isolated processes), each with root directory `merged/platform` and only its own service credentials:
+
+| Service | ASGI target |
+|---|---|
+| CircleCI OIDC credential exchange | `omnis.circleci_credential_exchange_app:app` |
+| CircleCI attempt-only worker claim | `omnis.circleci_worker_claim_app:app` |
+| Generic validation worker claim | `omnis.validation_worker_claim_app:app` |
+| Signed validation result collector | `omnis.validation_worker_result_app:app` |
+| Private validation artifact transfer | `omnis.validation_artifact_app:app` |
+
+Use `uvicorn <target> --host 0.0.0.0 --port $PORT` as the start command for each service. Each app returns HTTP 503 from `/health` until its own complete, explicitly enabled configuration is present; partial configurations fail closed. Do not enable any service until its dedicated LOGIN password, signing keyrings, HTTPS termination, private artifact volume, and service-to-service allowlist are configured and tested. Keep the scheduler and queue consumer as separate non-HTTP processes. These services are intentionally not provisioned by this repository guide; confirm the Render plan and cost before creating additional services.
+
+- A trusted secret manager or protected host-side environment file.
+- Enough disk space for the API container, logs, and Caddy state.
 - A trusted secret manager or protected host-side environment file.
 - Enough disk space for the API container, logs, and Caddy state.
 
