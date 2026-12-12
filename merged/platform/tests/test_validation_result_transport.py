@@ -177,7 +177,7 @@ def test_result_runtime_builds_router_from_distinct_provisioned_keyrings():
     env = {
         "OMNIS_VALIDATION_RESULT_SUBMIT_ENABLED": "true",
         "OMNIS_VALIDATION_RESULT_SUBMIT_HTTPS_TERMINATION_CONFIRMED": "true",
-        "OMNIS_VALIDATION_RESULT_DATABASE_URL": "postgresql://collector:unused@db.invalid/omnis",
+        "OMNIS_VALIDATION_RESULT_DATABASE_URL": "postgresql://omnis_validation_collector_login:unused@db.invalid/omnis",
         "OMNIS_VALIDATION_RESULT_COLLECTOR_PRINCIPAL_ID": str(uuid4()),
         "OMNIS_VALIDATION_RESULT_CREDENTIAL_PUBLIC_KEYS_JSON": json.dumps({credential_id: credential_public}),
         "OMNIS_VALIDATION_RESULT_CREDENTIAL_WORKER_IDS_JSON": json.dumps({credential_id: WORKER}),
@@ -198,3 +198,38 @@ def test_result_runtime_builds_router_from_distinct_provisioned_keyrings():
     response = TestClient(app).post("/v1/internal/validation/results", json={})
     assert response.status_code == 400
     assert response.json()["detail"] == "https_required"
+
+
+def test_result_runtime_requires_dedicated_collector_login():
+    import base64
+
+    def provisioned_key():
+        key = Ed25519PrivateKey.generate()
+        public = public_key_bytes(key)
+        key_id = key_id_for_public_key(public)
+        encoded = base64.urlsafe_b64encode(public).decode("ascii").rstrip("=")
+        return key_id, encoded
+
+    credential_id, credential_public = provisioned_key()
+    worker_id, worker_public = provisioned_key()
+    scheduler_id, scheduler_public = provisioned_key()
+    env = {
+        "OMNIS_VALIDATION_RESULT_SUBMIT_ENABLED": "true",
+        "OMNIS_VALIDATION_RESULT_SUBMIT_HTTPS_TERMINATION_CONFIRMED": "true",
+        "OMNIS_VALIDATION_RESULT_DATABASE_URL": "postgresql://neondb_owner:secret@db.invalid/omnis",
+        "OMNIS_VALIDATION_RESULT_COLLECTOR_PRINCIPAL_ID": str(uuid4()),
+        "OMNIS_VALIDATION_RESULT_CREDENTIAL_PUBLIC_KEYS_JSON": json.dumps({credential_id: credential_public}),
+        "OMNIS_VALIDATION_RESULT_CREDENTIAL_WORKER_IDS_JSON": json.dumps({credential_id: WORKER}),
+        "OMNIS_VALIDATION_RESULT_WORKER_PUBLIC_KEYS_JSON": json.dumps({worker_id: worker_public}),
+        "OMNIS_VALIDATION_RESULT_SCHEDULER_PUBLIC_KEYS_JSON": json.dumps({scheduler_id: scheduler_public}),
+        "OMNIS_VALIDATION_RESULT_WORKER_IDS_JSON": json.dumps({worker_id: WORKER}),
+        "OMNIS_VALIDATION_RESULT_ALLOWED_PROFILES_JSON": json.dumps({
+            "python-ci": {
+                "profile_version": "1.0.0",
+                "image_digest": "sha256:" + "a" * 64,
+                "command_sha256": "b" * 64,
+            }
+        }),
+    }
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="omnis_validation_collector_login"):
+        build_worker_result_router_from_env(env)
