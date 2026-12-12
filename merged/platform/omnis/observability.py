@@ -1,7 +1,5 @@
 """Opt-in, direct-to-Datadog OTLP tracing for the OMNIS FastAPI API."""
 from __future__ import annotations
-
-import importlib
 import os
 import re
 from collections.abc import Mapping
