@@ -41,6 +41,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 37. `037_verify_validation_artifact_receipts.sql` adds a boolean-only artifact-service capability that checks each worker download against its durable receipt.
 38. `038_worker_credential_replay_protection.sql` adds an atomic, durable one-use token-ID gate for signed worker claim credentials; bearer tokens are never persisted.
 39. `039_circleci_worker_claim_by_attempt.sql` adds a function-only, single-attempt claim capability for CircleCI workers and a dedicated NOLOGIN group role; no worker-control table grants are added.
+40. `040_validation_runtime_login_roles.sql` provisions separate passwordless LOGIN identities for the existing scheduler, queue-consumer, collector, artifact-service, and CircleCI claim capability groups. Passwords are set out-of-band; each login inherits only its matching NOLOGIN capability group.
 
 Example:
 
@@ -84,6 +85,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 036_validation_artifact_receipt
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 037_verify_validation_artifact_receipts.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 038_worker_credential_replay_protection.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 039_circleci_worker_claim_by_attempt.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 040_validation_runtime_login_roles.sql
 
 
 ```
