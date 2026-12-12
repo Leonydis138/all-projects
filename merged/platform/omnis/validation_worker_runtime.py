@@ -139,7 +139,7 @@ def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None)
 
     dsn = env[_DSN].strip()
     _require_dedicated_postgres_login(
-        dsn, _DSN, "omnis_validation_scheduler_login"
+        dsn, _DSN, "omnis_validation_dispatch_claim_login"
     )
     principal = env[_PRINCIPAL].strip()
     try:
