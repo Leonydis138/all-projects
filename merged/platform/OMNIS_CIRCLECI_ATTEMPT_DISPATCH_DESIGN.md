@@ -85,9 +85,9 @@ The CircleCI API token belongs only in the isolated scheduler's secret environme
 
 ## 4. OIDC V3 attempt authorizer
 
-The existing `CircleCIOIDCVerifier` verifies signed identity claims but does not itself prove that a token's job belongs to the specific pipeline recorded for an attempt.
+`omnis.circleci_attempt_authorizer.PostgresCircleCIAttemptAuthorizer` is implemented behind the opt-in `create_circleci_credential_exchange_router` factory. It uses the tenant-scoped dispatch ledger and `CircleCIPipelineLineageVerifier` to bind the verified OIDC project/workflow/job identity to the exact persisted CircleCI pipeline. The implementation is covered by contract tests; it is not yet mounted in a production host or verified against live CircleCI and production PostgreSQL roles.
 
-Add an authorizer behind the existing `CircleCIAttemptCredentialExchange.authorize_attempt` callback. It must:
+The implementation must:
 
 - Load the exact tenant/attempt dispatch record from PostgreSQL.
 - Require state `triggered`; reject `prepared`, `triggering`, `uncertain`, `rejected`, terminal, or abandoned attempts.
@@ -179,9 +179,9 @@ The current implementation consists of:
 
 The trigger adapter accepts only a persisted prepared record and the three approved non-secret parameters (attempt UUID, snapshot digest, patch digest). The API token is supplied only as an in-memory constructor secret and is used only in the Authorization header. The production transport enforces TLS verification, disables redirects, uses a bounded timeout and response body, and performs no retry.
 
-This adapter is not yet invoked by the scheduler runtime. There is no automatic or live CircleCI trigger. The read-side lineage verifier is implemented in `omnis/circleci_lineage.py` and proves pipeline → workflow → job membership against an injected authenticated API reader. The production API v2 reader is implemented in `omnis/circleci_lineage.py` with bounded HTTPS GETs, TLS verification, redirects disabled, and no retries. Scheduler integration and the OIDC attempt authorizer that joins the verified identity to the tenant-scoped dispatch row remain outstanding. Fake-transport tests are not operational acceptance.
+This adapter is not yet invoked by the scheduler runtime. There is no automatic or live CircleCI trigger. The read-side lineage verifier and production-shaped authenticated API v2 reader are implemented in `omnis/circleci_lineage.py`. The PostgreSQL-backed OIDC attempt authorizer and opt-in HTTPS credential-exchange router factory are also implemented and merged in PR #363. Scheduler integration remains outstanding: the scheduler service does not yet create and trigger the CircleCI dispatch record as part of its authoritative attempt lifecycle. Fake-transport tests are not operational acceptance.
 
 
 ## 11. CircleCI GitHub App slug compatibility and lineage verifier
 
-Migration 033 widens the migration-032 slug constraint for CircleCI's GitHub App project slug form (`circleci/{organization UUID}/{project UUID}`), while retaining legacy VCS slug formats. `omnis/circleci_lineage.py` verifies the exact persisted pipeline UUID, configured project slug, OIDC workflow UUID, and OIDC job UUID using CircleCI API v2 read endpoints. It bounds pagination, rejects duplicate resource IDs and repeated cursors, and fails closed on missing or mismatched lineage. The verifier accepts an injected reader; `CircleCIAPIv2Reader` supplies a production-shaped bearer-token HTTPS reader with bounded response handling. Scheduler integration and the OIDC attempt authorizer remain outstanding. Tests use a fake reader and are not live-provider or operational acceptance.
+Migration 033 widens the migration-032 slug constraint for CircleCI's GitHub App project slug form (`circleci/{organization UUID}/{project UUID}`), while retaining legacy VCS slug formats. `omnis/circleci_lineage.py` verifies the exact persisted pipeline UUID, configured project slug, OIDC workflow UUID, and OIDC job UUID using CircleCI API v2 read endpoints. It bounds pagination, rejects duplicate resource IDs and repeated cursors, and fails closed on missing or mismatched lineage. The verifier accepts an injected reader; `CircleCIAPIv2Reader` supplies a production-shaped bearer-token HTTPS reader with bounded response handling. The PostgreSQL-backed attempt authorizer and opt-in credential-exchange router factory are implemented, but neither is deployed. Scheduler integration, the dedicated one-attempt machine workflow, live-provider execution, and operational acceptance remain outstanding. Tests use a fake reader and are not live-provider or operational acceptance.
