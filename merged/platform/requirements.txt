@@ -2,7 +2,6 @@ fastapi>=0.165.0
 uvicorn>=0.54.0
 pydantic>=2.14.4
 httpx>=0.28.1
-numpy>=2.5.5
 # Optional PostgreSQL runtime adapter; SQLite remains the default.
 psycopg[binary]>=3.3.9
 # CA roots for verified TLS connections to managed PostgreSQL providers.
