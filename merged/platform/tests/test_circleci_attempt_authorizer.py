@@ -68,6 +68,7 @@ def build(ledger=None, api=None):
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
         expected_job_name="omnis-validation-worker",
+        expected_project_slug=SLUG,
     )
 
 
@@ -211,3 +212,18 @@ def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
     assert "parent.worker_id" in select
     assert "parent.state AS parent_attempt_state" in select
     assert result["worker_id"] == "trusted-worker"
+
+
+def test_rejects_persisted_project_slug_outside_configured_circleci_project():
+    authorize = PostgresCircleCIAttemptAuthorizer(
+        ledger=FakeLedger(circleci_project_slug="gh/attacker/fork"),
+        get_json=FakeCircleCI(),
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        worker_id="trusted-worker",
+        expected_job_name="omnis-validation-worker",
+        expected_project_slug=SLUG,
+    )
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="does not match configured project"):
+        authorize(identity, ATTEMPT)
