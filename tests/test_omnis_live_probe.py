@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from urllib.error import HTTPError
+from io import BytesIO
 
 from scripts import omnis_live_probe
 
@@ -11,7 +12,7 @@ class _RedirectingOpener:
 
     def open(self, request, timeout):
         self.calls += 1
-        raise HTTPError(request.full_url, 302, "redirect", {}, None)
+        raise HTTPError(request.full_url, 302, "redirect", {}, BytesIO(b""))
 
 
 def test_live_probe_does_not_forward_tenant_bearer_token_on_redirect(monkeypatch):
