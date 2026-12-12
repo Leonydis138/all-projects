@@ -27,8 +27,11 @@ the API key is not put in the URL or attached to spans.
 
 - Only inbound FastAPI request tracing is enabled by this integration.
 - `/health` is excluded to avoid noisy health-check spans.
-- The request hook replaces full URL attributes with the path and clears the
-  query attribute; query-string values are not intentionally exported.
+- The early ASGI request hook does not export raw URL paths because they can
+  contain tenant/resource identifiers before routing. URL fields are set to a
+  constant root path and query attributes are cleared.
+- Framework-generated `http.route` templates may identify route shape without
+  exporting concrete path values.
 - No request bodies, authorization headers, tenant IDs, evidence payloads, or SQL
   parameters are added as custom span attributes.
 - Do not enable header capture or additional instrumentation without a separate
@@ -50,8 +53,9 @@ correct. Do not claim catalog registration until it is visible in Datadog.
 3. Send a normal, non-secret request to an authenticated API route.
 4. In Datadog APM, filter `service:omnis-api env:production` and confirm fresh
    traces with the deployed version.
-5. Inspect a trace to confirm route, method, status and duration are present and
-   query values, request bodies, authorization headers and tenant IDs are absent.
+5. Inspect a trace to confirm route template, method, status and duration are present
+   and raw paths, query values, request bodies, authorization headers and tenant IDs
+   are absent.
 6. Only after traces arrive should dashboards and monitors be created against
    observed APM metrics and the exact service tags.
 
