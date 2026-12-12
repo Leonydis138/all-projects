@@ -208,3 +208,11 @@ def test_exchange_rejects_missing_transport_secret_before_attempt_authorization(
     )
     assert response.status_code == 401
     assert response.json() == {"detail": "exchange_transport_not_authorized"}
+
+
+def test_runtime_rejects_noncanonical_checkout_and_config_sources(monkeypatch):
+    _patch_runtime(monkeypatch)
+    env = configured_env()
+    env["OMNIS_CIRCLECI_CHECKOUT_SOURCE"] = "attacker.example/owner/repo"
+    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="source"):
+        runtime.build_circleci_credential_exchange_router_from_env(env)
