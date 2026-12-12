@@ -23,6 +23,7 @@ class FakeLedger:
     def __init__(self, **overrides):
         self.row = {
             "tenant_id": TENANT,
+            "principal_id": PRINCIPAL,
             "attempt_id": ATTEMPT,
             "circleci_project_id": PROJECT,
             "circleci_project_slug": SLUG,
@@ -175,7 +176,7 @@ def test_rejects_row_scope_mismatch():
 
 def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
     statements = []
-    row = {"tenant_id": TENANT, "attempt_id": ATTEMPT, "worker_id": "trusted-worker"}
+    row = {"tenant_id": TENANT, "principal_id": PRINCIPAL, "attempt_id": ATTEMPT, "worker_id": "trusted-worker"}
 
     class Cursor:
         def __enter__(self):
@@ -210,4 +211,12 @@ def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
     assert "JOIN omnis.tenant_validation_dispatch AS parent" in select
     assert "parent.worker_id" in select
     assert "parent.state AS parent_attempt_state" in select
+    assert result["principal_id"] == PRINCIPAL
     assert result["worker_id"] == "trusted-worker"
+
+
+def test_rejects_dispatch_principal_scope_mismatch():
+    authorize = build(FakeLedger(principal_id=str(uuid4())))
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="principal scope"):
+        authorize(identity, ATTEMPT)
