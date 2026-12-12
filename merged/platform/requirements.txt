@@ -9,5 +9,7 @@ certifi>=2025.1.31
 # Needed by OMNIS validation, identity, and signing modules.
 cryptography>=50.0.2
 
-# Optional Datadog APM tracer; activated only with DD_TRACE_ENABLED=true.
-ddtrace>=3.0.0,<4.0.0
+# Optional direct-to-Datadog OTLP tracing; activated only with DD_TRACE_ENABLED=true.
+opentelemetry-exporter-otlp-proto-http>=1.30.0,<2.0.0
+opentelemetry-instrumentation-fastapi>=0.51b0,<1.0.0
+opentelemetry-sdk>=1.30.0,<2.0.0
