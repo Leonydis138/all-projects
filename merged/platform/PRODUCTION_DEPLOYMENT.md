@@ -24,12 +24,33 @@ Deploy internal worker endpoints as separate Render web services (or equivalent 
 | Signed validation result collector | `omnis.validation_worker_result_app:app` |
 | Private validation artifact transfer | `omnis.validation_artifact_app:app` |
 
-Use `uvicorn <target> --host 0.0.0.0 --port $PORT` as the start command for each service. Each app returns HTTP 503 from `/health` until its own complete, explicitly enabled configuration is present; partial configurations fail closed. Do not enable any service until its dedicated LOGIN password, signing keyrings, HTTPS termination, private artifact volume, and service-to-service allowlist are configured and tested. Keep the scheduler and queue consumer as separate non-HTTP processes. These services are intentionally not provisioned by this repository guide; confirm the Render plan and cost before creating additional services.
+Use `uvicorn <target> --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=*` as the start command for each Render web service. Render terminates TLS at its edge and forwards HTTP to the process; Uvicorn must trust the forwarded scheme for the routes' HTTPS checks. The wildcard is only appropriate when the service is reachable exclusively through Render's edge proxy; for self-hosted deployments, replace it with the exact trusted proxy CIDRs and never trust arbitrary forwarded headers. Each app returns HTTP 503 from `/health` until its own complete, explicitly enabled configuration is present; partial configurations fail closed. Do not enable any service until its dedicated LOGIN password, signing keyrings, HTTPS termination, private artifact volume, and service-to-service allowlist are configured and tested. Keep the scheduler and queue consumer as separate non-HTTP processes. These services are intentionally not provisioned by this repository guide; confirm the Render plan and cost before creating additional services.
 
 - A trusted secret manager or protected host-side environment file.
 - Enough disk space for the API container, logs, and Caddy state.
-- A trusted secret manager or protected host-side environment file.
-- Enough disk space for the API container, logs, and Caddy state.
+
+## CircleCI one-attempt worker
+
+The repository now defines the API-triggered `omnis-validation-attempt` machine job and `omnis.circleci_validation_worker_runtime`. The pipeline runs only when the scheduler sends the attempt parameters, sets `run_omnis_circleci_attempt=true`, and includes the explicit `I_CONFIRMED_CIRCLECI_FREE_CREDITS` acknowledgement. The isolated worker uses CircleCI's `CIRCLE_OIDC_TOKEN_V3`, exchanges it for a 120-second attempt-bound claim credential, claims one persisted attempt, downloads the signed snapshot and patch, executes the fixed digest-pinned Docker policy, and submits the signed result. It has no database DSN.
+
+Before enabling the scheduler's CircleCI mode, create the CircleCI context `omnis-validation-worker` and provision these values there (never in Render's general API service):
+
+- `OMNIS_CIRCLECI_WORKER_ENABLED=true`
+- `OMNIS_CIRCLECI_WORKER_CREDENTIAL_EXCHANGE_URL=https://<exchange-service>/v1/internal/validation/circleci/credential`
+- `OMNIS_CIRCLECI_WORKER_EXCHANGE_TRANSPORT_SECRET` (32–512 random characters; must match the credential-exchange service)
+- `OMNIS_CIRCLECI_WORKER_CLAIM_URL=https://<claim-service>/v1/internal/validation/circleci/dispatch/claim`
+- `OMNIS_CIRCLECI_WORKER_RESULT_URL=https://<result-service>/v1/internal/validation/results`
+- `OMNIS_CIRCLECI_WORKER_ARTIFACT_BASE_URL=https://<artifact-service>/v1`
+- `OMNIS_CIRCLECI_WORKER_ARTIFACT_ROOT=/tmp/omnis-circleci-worker-artifacts`
+- `OMNIS_CIRCLECI_WORKER_ID` and `OMNIS_CIRCLECI_WORKER_JOB_NAME=omnis-validation-attempt`
+- `OMNIS_CIRCLECI_WORKER_RESULT_CREDENTIAL_PRIVATE_KEY_B64`
+- `OMNIS_CIRCLECI_WORKER_ARTIFACT_CREDENTIAL_PRIVATE_KEY_B64`
+- `OMNIS_CIRCLECI_WORKER_RESULT_SIGNING_PRIVATE_KEY_B64`
+- `OMNIS_CIRCLECI_WORKER_SCHEDULER_PUBLIC_KEYS_JSON`
+- `OMNIS_CIRCLECI_WORKER_RESULT_WORKER_IDS_JSON`
+- `OMNIS_CIRCLECI_WORKER_PROFILES_JSON`
+
+The scheduler process separately requires `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK=I_CONFIRMED_CIRCLECI_FREE_CREDITS` before it can enable CircleCI dispatch. This is a deliberate cost gate; do not set it until the CircleCI machine-executor credit use is approved. The worker context and the exchange/claim/result/artifact services are not yet provisioned, so this job is implemented but not yet live or end-to-end accepted.
 
 ## Configure
 
@@ -58,8 +79,8 @@ Run the issuer from a trusted administrative shell with `OMNIS_PROVISIONING_DATA
 ```bash
 cd merged/platform
 python -m omnis.issue_owner_credential \
-  --tenant-id '5a5c20af-b1f0-4c97-8917-169011ed294b' \
-  --email 'juanlouw.greyling@gmail.com' \
+  --tenant-id '<tenant-uuid>' \
+  --email '<owner-email>' \
   --label 'initial-owner' \
   --expires-in-days 90
 ```
