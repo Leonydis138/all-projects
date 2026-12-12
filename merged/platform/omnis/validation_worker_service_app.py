@@ -24,7 +24,7 @@ def create_worker_service_app(
     if not callable(router_builder):
         raise ValueError("router_builder must be callable")
 
-    app = FastAPI(title=f"OMNIS {service_name}", docs_url=None, redoc_url=None)
+    app = FastAPI(title=f"OMNIS {service_name}", docs_url=None, redoc_url=None, openapi_url=None)
     router = router_builder()
     if router is None:
         @app.get("/health")
