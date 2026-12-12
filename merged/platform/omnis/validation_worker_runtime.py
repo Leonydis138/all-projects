@@ -18,6 +18,7 @@ from .postgres_validation_dispatch import PostgresValidationDispatchLedger
 from .validation_dispatch_claim import ValidationDispatchClaimService
 from .validation_worker_credentials import (
     WorkerCredentialVerifier,
+    PostgresWorkerCredentialReplayGuard,
     WORKER_RESULT_CREDENTIAL_AUDIENCE,
     create_worker_claim_router,
 )
@@ -152,6 +153,7 @@ def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None)
     verifier = WorkerCredentialVerifier(
         trusted_public_keys=public_keys,
         trusted_worker_ids=worker_ids,
+        replay_guard=PostgresWorkerCredentialReplayGuard(dsn=dsn),
     )
     return create_worker_claim_router(service=service, verifier=verifier, require_https=True)
 
@@ -238,6 +240,7 @@ def build_worker_result_router_from_env(environ: Mapping[str, str] | None = None
         trusted_public_keys=credential_keys,
         trusted_worker_ids=credential_workers,
         audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+        replay_guard=PostgresWorkerCredentialReplayGuard(dsn=dsn),
     )
     collector = PostgresValidationEvidenceCollector(
         dsn,
