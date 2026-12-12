@@ -16,6 +16,10 @@ class CircleCIAttemptAuthorizationError(ValueError):
     """A CircleCI workload identity is not authorized for this OMNIS attempt."""
 
 
+class CircleCIAttemptAuthorizationUnavailable(RuntimeError):
+    """The trusted database or CircleCI lineage service could not authorize the attempt."""
+
+
 def _uuid(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise CircleCIAttemptAuthorizationError(f"{field} is not a canonical UUID")
@@ -77,11 +81,16 @@ class PostgresCircleCIAttemptAuthorizer:
     def __call__(self, identity: Any, attempt_id: str) -> str | None:
         attempt = _uuid(attempt_id, "attempt_id")
         try:
-            row = self.ledger.get(
-                tenant_id=self.tenant_id,
-                principal_id=self.principal_id,
-                attempt_id=attempt,
-            )
+            try:
+                row = self.ledger.get(
+                    tenant_id=self.tenant_id,
+                    principal_id=self.principal_id,
+                    attempt_id=attempt,
+                )
+            except Exception:
+                raise CircleCIAttemptAuthorizationUnavailable(
+                    "CircleCI attempt authorization lookup is unavailable"
+                ) from None
             if not isinstance(row, Mapping):
                 raise CircleCIAttemptAuthorizationError("dispatch record is malformed")
             if row.get("tenant_id") != self.tenant_id or row.get("attempt_id") != attempt:
@@ -120,9 +129,13 @@ class PostgresCircleCIAttemptAuthorizer:
             )
             verifier.verify(pipeline_id=pipeline_id, identity=identity)
             return self.worker_id
-        except CircleCIAttemptAuthorizationError:
+        except (CircleCIAttemptAuthorizationError, CircleCIAttemptAuthorizationUnavailable):
             raise
         except CircleCILineageError as exc:
-            raise CircleCIAttemptAuthorizationError("CircleCI pipeline/workflow/job lineage was not proven") from exc
+            raise CircleCIAttemptAuthorizationError(
+                "CircleCI pipeline/workflow/job lineage was not proven"
+            ) from exc
         except Exception:
-            raise CircleCIAttemptAuthorizationError("CircleCI attempt authorization failed closed") from None
+            raise CircleCIAttemptAuthorizationUnavailable(
+                "CircleCI attempt authorization is unavailable"
+            ) from None
