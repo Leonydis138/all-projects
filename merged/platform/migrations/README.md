@@ -506,5 +506,6 @@ separation from `omnis_app` and the worker. The claim router refuses to start un
 a durable replay guard is configured, and consumes the token only after
 cryptographic, audience, worker, attempt, and expiry validation. Deployments
 must apply migration 038 and configure `PostgresWorkerCredentialReplayGuard`
-before mounting the claim route. Expired token rows require a bounded retention
-cleanup policy before high-volume production use.
+before mounting the claim route. The consume function opportunistically removes up to 500 token rows that
+expired more than one day ago on each call, keeping retention bounded without
+a separate cleanup credential or direct table grant.
