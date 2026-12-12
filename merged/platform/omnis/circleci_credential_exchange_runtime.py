@@ -21,7 +21,6 @@ from .circleci_attempt_authorizer import PostgresCircleCIAttemptAuthorizer
 from .circleci_credential_exchange import create_circleci_credential_exchange_router
 from .circleci_lineage import CircleCIAPIv2Reader
 from .circleci_oidc import CircleCIOIDCVerifier
-from .postgres_circleci_pipeline_dispatch import PostgresCircleCIPipelineDispatchLedger
 from .validation_protocol import key_id_for_public_key, public_key_bytes
 from .validation_worker_credentials import issue_worker_credential
 
@@ -114,6 +113,75 @@ class PostgresCircleCIScopeResolver:
                 "CircleCI attempt scope is malformed"
             ) from None
         return {"tenant_id": tenant_id, "principal_id": principal_id}
+
+
+class PostgresCircleCIExchangeLedger:
+    """Read-only authorizer adapter backed only by a narrow SECURITY DEFINER function."""
+
+    def __init__(
+        self,
+        *,
+        connect_factory,
+        project_id: str,
+        project_slug: str,
+        pipeline_definition_id: str,
+        worker_id: str,
+    ):
+        if not callable(connect_factory):
+            raise ValueError("connect_factory must be callable")
+        self.connect_factory = connect_factory
+        self.project_id = _uuid(project_id, "project_id")
+        self.project_slug = project_slug
+        self.pipeline_definition_id = _uuid(
+            pipeline_definition_id, "pipeline_definition_id"
+        )
+        self.worker_id = worker_id
+
+    def get(self, *, tenant_id: str, principal_id: str, attempt_id: str):
+        tenant = _uuid(tenant_id, "tenant_id")
+        principal = _uuid(principal_id, "principal_id")
+        attempt = _uuid(attempt_id, "attempt_id")
+        try:
+            with self.connect_factory() as db:
+                with db.cursor() as cur:
+                    cur.execute(
+                        """SELECT tenant_id, principal_id, attempt_id,
+                                  circleci_project_id, circleci_project_slug,
+                                  state, circleci_pipeline_id, worker_id,
+                                  parent_attempt_state
+                             FROM omnis.get_circleci_attempt_authorization_record(
+                                  %s, %s, %s, %s, %s, %s, %s
+                             )""",
+                        (
+                            tenant,
+                            principal,
+                            attempt,
+                            self.project_id,
+                            self.project_slug,
+                            self.pipeline_definition_id,
+                            self.worker_id,
+                        ),
+                    )
+                    row = cur.fetchone()
+        except Exception:
+            raise RuntimeError("CircleCI dispatch authorization lookup unavailable") from None
+        if row is None:
+            return None
+        if not isinstance(row, Mapping):
+            raise RuntimeError("CircleCI dispatch authorization lookup returned an invalid record")
+        result = dict(row)
+        for key in (
+            "tenant_id", "principal_id", "attempt_id",
+            "circleci_project_id", "circleci_pipeline_id",
+        ):
+            if result.get(key) is not None:
+                try:
+                    result[key] = str(UUID(str(result[key])))
+                except (TypeError, ValueError, AttributeError):
+                    raise RuntimeError(
+                        "CircleCI dispatch authorization lookup returned malformed identifiers"
+                    ) from None
+        return result
 
 
 class CircleCICredentialExchangeRuntimeConfigurationError(ValueError):
@@ -245,12 +313,12 @@ def build_circleci_credential_exchange_router_from_env(
         ) from exc
     if (
         parsed.scheme not in {"postgresql", "postgres"}
-        or parsed.username != "omnis_validation_scheduler_login"
+        or parsed.username != "omnis_validation_circleci_exchange_login"
         or not parsed.hostname
         or not parsed.path.strip("/")
     ):
         raise CircleCICredentialExchangeRuntimeConfigurationError(
-            f"{_DSN} must use the dedicated non-owner omnis_validation_scheduler_login role"
+            f"{_DSN} must use the function-only omnis_validation_circleci_exchange_login role"
         )
 
     organization = _uuid(env[_ORGANIZATION].strip(), _ORGANIZATION)
@@ -312,8 +380,20 @@ def build_circleci_credential_exchange_router_from_env(
         allowed_config_ref=config_ref,
     )
     api_reader = CircleCIAPIv2Reader(api_token=api_token)
-    ledger = PostgresCircleCIPipelineDispatchLedger(dsn)
-    scope_resolver = PostgresCircleCIScopeResolver(connect_factory=ledger._connect)
+    from psycopg.rows import dict_row
+    from .postgres_connection import connect_postgres
+
+    def connect():
+        return connect_postgres(dsn, dict_row, statement_timeout_ms=5_000)
+
+    scope_resolver = PostgresCircleCIScopeResolver(connect_factory=connect)
+    ledger = PostgresCircleCIExchangeLedger(
+        connect_factory=connect,
+        project_id=project,
+        project_slug=project_slug,
+        pipeline_definition_id=pipeline_definition,
+        worker_id=worker_id,
+    )
 
     async def resolve_scope(request: Request) -> Mapping[str, str]:
         supplied = request.headers.get("x-omnis-circleci-exchange-key", "")
