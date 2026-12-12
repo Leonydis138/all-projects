@@ -75,10 +75,23 @@ class _SignedWorker:
         return {
             "payload": {
                 "attempt_id": self.attempt_id,
+                "manifest_sha256": sha256_hex(canonical_json({
+                    "payload": {
+                        "attempt_id": self.attempt_id,
+                        "tenant_id": kwargs["manifest_document"]["payload"]["tenant_id"],
+                        "job_id": kwargs["manifest_document"]["payload"]["job_id"],
+                        "audience": WORKER,
+                        "source_tree_sha256": kwargs["manifest_document"]["payload"]["source_tree_sha256"],
+                        "patch_sha256": kwargs["manifest_document"]["payload"]["patch_sha256"],
+                        "profile_id": "python-ci",
+                    },
+                    "signature": "signed-by-scheduler",
+                })),
                 "worker_id": WORKER,
+                "cleanup_verified": True,
                 "status": "passed",
             },
-            "signature": "worker-signature",
+            "signature": {"key_id": "test", "signature": "test-signature"},
         }
 
 
