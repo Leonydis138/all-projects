@@ -231,3 +231,23 @@ def test_circleci_scheduler_requires_complete_artifact_upload_configuration(tmp_
     env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
     with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="requires the complete scheduler artifact uploader"):
         build_validation_scheduler_service_from_env(env)
+
+
+
+def test_circleci_scheduler_mode_builds_only_with_separate_artifact_signing_key(tmp_path):
+    env = circleci_configuration()
+    artifact_key = Ed25519PrivateKey.generate()
+    artifact_seed = artifact_key.private_bytes(
+        encoding=serialization.Encoding.Raw,
+        format=serialization.PrivateFormat.Raw,
+        encryption_algorithm=serialization.NoEncryption(),
+    )
+    env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"] = "https://artifacts.example"
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64"] = (
+        base64.urlsafe_b64encode(artifact_seed).decode("ascii").rstrip("=")
+    )
+    env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID"] = "scheduler-control-01"
+    service = build_validation_scheduler_service_from_env(env)
+    assert isinstance(service.orchestrator.publisher, CircleCIPipelineDispatchPublisher)
+    assert service.artifact_uploader is not None
