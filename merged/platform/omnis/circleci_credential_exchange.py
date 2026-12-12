@@ -14,7 +14,10 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from .circleci_attempt_authorizer import CircleCIAttemptAuthorizationError
+from .circleci_attempt_authorizer import (
+    CircleCIAttemptAuthorizationError,
+    CircleCIAttemptAuthorizationUnavailable,
+)
 from .circleci_oidc import CircleCIOIDCError
 from .validation_worker_credentials import (
     WORKER_CREDENTIAL_AUDIENCE,
@@ -161,6 +164,10 @@ def create_circleci_credential_exchange_router(
                 audience=WORKER_CREDENTIAL_AUDIENCE,
             )
             return {"credential": credential, "token_type": "Bearer", "expires_in": lifetime_seconds}
+        except CircleCIAttemptAuthorizationUnavailable:
+            raise HTTPException(
+                status_code=503, detail="circleci_attempt_authorization_unavailable"
+            ) from None
         except CircleCIAttemptAuthorizationError:
             raise HTTPException(status_code=401, detail="circleci_identity_not_authorized") from None
         except WorkerCredentialError:
