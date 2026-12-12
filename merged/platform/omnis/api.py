@@ -43,7 +43,11 @@ from .source_fetch import (
     acquire_and_attest,
     public_key_document,
 )
-from .validation_worker_runtime import build_worker_claim_router_from_env, build_worker_result_router_from_env
+from .validation_worker_runtime import (
+    build_worker_claim_router_from_env,
+    build_worker_result_router_from_env,
+    build_circleci_worker_claim_router_from_env,
+)
 from .validation_artifact_runtime import build_artifact_transfer_router_from_env
 
 
@@ -121,6 +125,11 @@ tenant_code_analysis = TenantCodeAnalysisStore(config.DATABASE_URL) if config.DA
 _worker_claim_router = build_worker_claim_router_from_env()
 if _worker_claim_router is not None:
     app.include_router(_worker_claim_router, prefix="/v1")
+# CircleCI's per-attempt worker uses an attempt-only claim capability backed by
+# a dedicated function-only database role; it never receives queue/table access.
+_circleci_worker_claim_router = build_circleci_worker_claim_router_from_env()
+if _circleci_worker_claim_router is not None:
+    app.include_router(_circleci_worker_claim_router, prefix="/v1")
 _worker_result_router = build_worker_result_router_from_env()
 if _worker_result_router is not None:
     app.include_router(_worker_result_router, prefix="/v1")
