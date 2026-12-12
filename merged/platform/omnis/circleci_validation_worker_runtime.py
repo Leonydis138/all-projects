@@ -247,9 +247,13 @@ class CircleCIValidationAttemptWorker:
             "tenant_id", "job_id", "attempt_id", "worker_id", "manifest_sha256", "signed_manifest"
         }:
             raise CircleCIValidationWorkerError("dispatch claim response fields are invalid")
+        tenant_id = _canonical_uuid(claim["tenant_id"], "tenant_id")
+        job_id = _canonical_uuid(claim["job_id"], "job_id")
+        if not isinstance(claim["manifest_sha256"], str) or not _SHA256.fullmatch(claim["manifest_sha256"]):
+            raise CircleCIValidationWorkerError("dispatch claim manifest digest is malformed")
         message = {
-            "tenant_id": claim["tenant_id"],
-            "job_id": claim["job_id"],
+            "tenant_id": tenant_id,
+            "job_id": job_id,
             "attempt_id": attempt,
             "worker_id": self.worker_id,
             "manifest_sha256": claim["manifest_sha256"],
@@ -365,8 +369,15 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         result_worker_ids = json.loads(env[_RESULT_WORKER_IDS], object_pairs_hook=_unique_object)
     except (ValidationConsumerRuntimeConfigurationError, TypeError, ValueError) as exc:
         raise CircleCIValidationWorkerConfigurationError("CircleCI worker key/profile configuration is invalid") from exc
-    if not isinstance(result_worker_ids, dict) or not result_worker_ids:
-        raise CircleCIValidationWorkerConfigurationError(f"{_RESULT_WORKER_IDS} must be a non-empty JSON object")
+    if (
+        not isinstance(result_worker_ids, dict) or not result_worker_ids
+        or any(
+            not isinstance(key, str) or not _SHA256.fullmatch(key)
+            or not isinstance(value, str) or not _WORKER_NAME.fullmatch(value)
+            for key, value in result_worker_ids.items()
+        )
+    ):
+        raise CircleCIValidationWorkerConfigurationError(f"{_RESULT_WORKER_IDS} must map SHA-256 key IDs to worker identities")
     signing_key_id = key_id_for_public_key(public_key_bytes(signing_key))
     if result_worker_ids.get(signing_key_id) != worker_id:
         raise CircleCIValidationWorkerConfigurationError(
