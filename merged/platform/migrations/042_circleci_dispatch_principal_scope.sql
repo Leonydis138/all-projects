@@ -221,6 +221,67 @@ AS $function$
      LIMIT 1;
 $function$;
 
+CREATE OR REPLACE FUNCTION omnis.get_circleci_attempt_authorization_record(
+    p_tenant_id UUID,
+    p_principal_id UUID,
+    p_attempt_id UUID,
+    p_project_id UUID,
+    p_project_slug TEXT,
+    p_pipeline_definition_id UUID,
+    p_worker_id TEXT
+)
+RETURNS TABLE (
+    tenant_id UUID,
+    principal_id UUID,
+    attempt_id UUID,
+    circleci_project_id UUID,
+    circleci_project_slug TEXT,
+    state TEXT,
+    circleci_pipeline_id UUID,
+    worker_id TEXT,
+    parent_attempt_state TEXT
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, omnis
+SET row_security = off
+AS $function$
+    SELECT dispatch.tenant_id,
+           dispatch.principal_id,
+           dispatch.attempt_id,
+           dispatch.circleci_project_id,
+           dispatch.circleci_project_slug,
+           dispatch.state,
+           dispatch.circleci_pipeline_id,
+           parent.worker_id,
+           parent.state
+      FROM omnis.tenant_circleci_pipeline_dispatch AS dispatch
+      JOIN omnis.tenant_validation_dispatch AS parent
+        ON parent.tenant_id = dispatch.tenant_id
+       AND parent.attempt_id = dispatch.attempt_id
+      JOIN omnis.tenant_membership AS membership
+        ON membership.tenant_id = dispatch.tenant_id
+       AND membership.principal_id = dispatch.principal_id
+      JOIN omnis.principal AS principal
+        ON principal.principal_id = dispatch.principal_id
+      JOIN omnis.tenant AS tenant
+        ON tenant.tenant_id = dispatch.tenant_id
+     WHERE dispatch.tenant_id = p_tenant_id
+       AND dispatch.principal_id = p_principal_id
+       AND dispatch.attempt_id = p_attempt_id
+       AND dispatch.circleci_project_id = p_project_id
+       AND dispatch.circleci_project_slug = p_project_slug
+       AND dispatch.pipeline_definition_id = p_pipeline_definition_id
+       AND dispatch.state = 'triggered'
+       AND parent.worker_id = p_worker_id
+       AND parent.state IN ('published', 'running')
+       AND membership.status = 'active'
+       AND principal.status = 'active'
+       AND tenant.status = 'active'
+     LIMIT 1;
+$function$;
+
 REVOKE ALL ON FUNCTION omnis.resolve_circleci_exchange_scope(UUID, UUID, TEXT, UUID, TEXT)
     FROM PUBLIC;
 
