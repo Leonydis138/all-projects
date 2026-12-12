@@ -83,3 +83,20 @@ def test_replay_migration_is_narrow_and_durable():
     assert "REVOKE ALL ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) FROM PUBLIC" in migration
     assert "GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_app" in migration
     assert "GRANT SELECT" not in migration
+
+
+def test_postgres_guard_propagates_database_outage_for_fail_closed_verification():
+    from datetime import datetime, timedelta, timezone
+
+    class BrokenConnection(Connection):
+        def execute(self, query, params):
+            raise RuntimeError("database unavailable")
+
+    guard = PostgresWorkerCredentialReplayGuard(
+        connect_factory=lambda: BrokenConnection()
+    )
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        guard.consume(
+            token_id=str(uuid4()),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+        )
