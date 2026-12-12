@@ -172,7 +172,7 @@ def test_exchange_authenticates_transport_and_issues_attempt_bound_worker_creden
 
     response = client.post(
         "/v1/internal/validation/circleci/credential",
-        json={"attempt_id": ATTEMPT, "tenant_id": str(uuid4()), "principal_id": str(uuid4())},
+        json={"attempt_id": ATTEMPT},
         headers={
             "Authorization": "Bearer signed-circleci-oidc-token",
             "X-Omnis-CircleCI-Exchange-Key": TRANSPORT_SECRET,
