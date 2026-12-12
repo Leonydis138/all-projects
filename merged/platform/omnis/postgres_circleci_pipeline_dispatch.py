@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 from uuid import UUID
 
-from .circleci_pipeline_trigger import _fingerprint, _ref
+from .circleci_pipeline_trigger import CIRCLECI_WORKER_COST_ACK, _fingerprint, _ref
 
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -85,6 +85,8 @@ class PostgresCircleCIPipelineDispatchLedger:
                 "omnis_attempt_id": attempt_id,
                 "omnis_snapshot_sha256": snapshot_sha256,
                 "omnis_patch_sha256": patch_sha256,
+                "run_omnis_circleci_attempt": True,
+                "confirm_omnis_circleci_attempt_costs": CIRCLECI_WORKER_COST_ACK,
             },
         }
 

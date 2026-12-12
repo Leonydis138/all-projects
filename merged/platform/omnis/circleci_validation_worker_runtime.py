@@ -7,7 +7,6 @@ and submits a signed result over HTTPS.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -20,12 +19,12 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
 from .signed_validation_worker import SignedValidationWorker
-from .validation_artifact_service import _ARTIFACTS as _ALLOWED_ARTIFACT_NAMES
 from .validation_protocol import (
     canonical_json,
     key_id_for_public_key,
     public_key_bytes,
     sha256_hex,
+    verify_manifest_signature,
 )
 from .validation_queue_consumer import ValidationConsumerError, ValidationQueueConsumer
 from .validation_remote_artifacts import RemoteValidationArtifactStore
@@ -198,6 +197,7 @@ class CircleCIValidationAttemptWorker:
         signed_worker: SignedValidationWorker,
         policy_resolver: Callable[[str], object],
         result_credential: Callable[[str], str],
+        manifest_verifier: Callable[[Mapping], Mapping],
     ):
         if not isinstance(worker_id, str) or not _WORKER_NAME.fullmatch(worker_id):
             raise ValueError("worker_id is invalid")
@@ -207,6 +207,7 @@ class CircleCIValidationAttemptWorker:
             "result_transport": result_transport,
             "policy_resolver": policy_resolver,
             "result_credential": result_credential,
+            "manifest_verifier": manifest_verifier,
         }.items():
             if not callable(value):
                 raise ValueError(f"{name} must be callable")
@@ -222,6 +223,7 @@ class CircleCIValidationAttemptWorker:
         self.signed_worker = signed_worker
         self.policy_resolver = policy_resolver
         self.result_credential = result_credential
+        self.manifest_verifier = manifest_verifier
 
     def run_attempt(
         self,
@@ -233,7 +235,10 @@ class CircleCIValidationAttemptWorker:
         cancel_event: threading.Event | None = None,
     ) -> Mapping:
         attempt = _canonical_uuid(attempt_id, "attempt_id")
-        if not _SHA256.fullmatch(expected_snapshot_sha256) or not _SHA256.fullmatch(expected_patch_sha256):
+        if (
+            not isinstance(expected_snapshot_sha256, str) or not _SHA256.fullmatch(expected_snapshot_sha256)
+            or not isinstance(expected_patch_sha256, str) or not _SHA256.fullmatch(expected_patch_sha256)
+        ):
             raise CircleCIValidationWorkerError("pipeline snapshot or patch digest is malformed")
         if cancel_event is not None and cancel_event.is_set():
             raise CircleCIValidationWorkerError("worker was cancelled before credential exchange")
@@ -246,25 +251,39 @@ class CircleCIValidationAttemptWorker:
             "tenant_id", "job_id", "attempt_id", "worker_id", "manifest_sha256", "signed_manifest"
         }:
             raise CircleCIValidationWorkerError("dispatch claim response fields are invalid")
+        tenant_id = _canonical_uuid(claim["tenant_id"], "tenant_id")
+        job_id = _canonical_uuid(claim["job_id"], "job_id")
+        if not isinstance(claim["manifest_sha256"], str) or not _SHA256.fullmatch(claim["manifest_sha256"]):
+            raise CircleCIValidationWorkerError("dispatch claim manifest digest is malformed")
         message = {
-            "tenant_id": claim["tenant_id"],
-            "job_id": claim["job_id"],
+            "tenant_id": tenant_id,
+            "job_id": job_id,
             "attempt_id": attempt,
             "worker_id": self.worker_id,
             "manifest_sha256": claim["manifest_sha256"],
         }
         if claim.get("attempt_id") != attempt or claim.get("worker_id") != self.worker_id:
             raise CircleCIValidationWorkerError("dispatch claim identity does not match this worker")
-        manifest = ValidationQueueConsumer._validate_claim_response(claim, message)
+        try:
+            manifest = ValidationQueueConsumer._validate_claim_response(claim, message)
+        except ValidationConsumerError as exc:
+            raise CircleCIValidationWorkerError(
+                "claimed manifest identity does not match the persisted attempt"
+            ) from exc
         manifest_digest = sha256_hex(canonical_json(manifest))
         if manifest_digest != claim["manifest_sha256"]:
             raise CircleCIValidationWorkerError("claimed manifest digest does not match its signed content")
-        payload = manifest["payload"]
-        if (
+        try:
+            payload = self.manifest_verifier(manifest)
+        except Exception as exc:
+            raise CircleCIValidationWorkerError("scheduler manifest signature or policy verification failed") from exc
+        if not isinstance(payload, Mapping) or (
             payload.get("source_tree_sha256") != expected_snapshot_sha256
             or payload.get("patch_sha256") != expected_patch_sha256
             or payload.get("attempt_id") != attempt
             or payload.get("audience") != self.worker_id
+            or payload.get("tenant_id") != tenant_id
+            or payload.get("job_id") != job_id
         ):
             raise CircleCIValidationWorkerError("signed manifest does not match pipeline attempt parameters")
 
@@ -293,8 +312,11 @@ class CircleCIValidationAttemptWorker:
             result_payload = signed_result.get("payload") if isinstance(signed_result, Mapping) else None
             if (
                 not isinstance(result_payload, Mapping)
+                or not isinstance(signed_result.get("signature"), Mapping)
                 or result_payload.get("attempt_id") != attempt
+                or result_payload.get("manifest_sha256") != claim["manifest_sha256"]
                 or result_payload.get("worker_id") != self.worker_id
+                or result_payload.get("cleanup_verified") is not True
                 or result_payload.get("status") not in {"passed", "failed", "blocked"}
             ):
                 raise CircleCIValidationWorkerError("signed worker result identity or status is invalid")
@@ -334,8 +356,9 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         raise CircleCIValidationWorkerConfigurationError(f"{_ENABLED} must be true or false")
     if enabled != "true":
         if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
             raise CircleCIValidationWorkerConfigurationError(
-                f"CircleCI worker settings are present while the worker is {('explicitly disabled' if enabled == 'false' else 'missing its enable flag')}"
+                f"CircleCI worker settings are present while the worker is {state}"
             )
         return None
     missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
@@ -363,9 +386,20 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         allowed_profiles, policies = _profiles(env[_PROFILES])
         result_worker_ids = json.loads(env[_RESULT_WORKER_IDS], object_pairs_hook=_unique_object)
     except (ValidationConsumerRuntimeConfigurationError, TypeError, ValueError) as exc:
-        raise CircleCIValidationWorkerConfigurationError("CircleCI worker key/profile configuration is invalid") from exc
-    if not isinstance(result_worker_ids, dict) or not result_worker_ids:
-        raise CircleCIValidationWorkerConfigurationError(f"{_RESULT_WORKER_IDS} must be a non-empty JSON object")
+        raise CircleCIValidationWorkerConfigurationError(
+            "CircleCI worker key/profile configuration is invalid"
+        ) from exc
+    if (
+        not isinstance(result_worker_ids, dict) or not result_worker_ids
+        or any(
+            not isinstance(key, str) or not _SHA256.fullmatch(key)
+            or not isinstance(value, str) or not _WORKER_NAME.fullmatch(value)
+            for key, value in result_worker_ids.items()
+        )
+    ):
+        raise CircleCIValidationWorkerConfigurationError(
+            f"{_RESULT_WORKER_IDS} must map SHA-256 key IDs to worker identities"
+        )
     signing_key_id = key_id_for_public_key(public_key_bytes(signing_key))
     if result_worker_ids.get(signing_key_id) != worker_id:
         raise CircleCIValidationWorkerConfigurationError(
@@ -385,12 +419,23 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
             url=env[_EXCHANGE_URL].strip(),
             transport_secret=env[_EXCHANGE_SECRET].strip(),
         )
+        claim_url = _https_endpoint(
+            env[_CLAIM_URL].strip(), _CLAIM_URL,
+            "/v1/internal/validation/circleci/dispatch/claim",
+        )
+        result_url = _https_endpoint(
+            env[_RESULT_URL].strip(), _RESULT_URL,
+            "/v1/internal/validation/results",
+        )
+        artifact_url = _https_endpoint(
+            env[_ARTIFACT_URL].strip(), _ARTIFACT_URL, "/v1"
+        )
         transport = WorkerHTTPSControlPlaneClient(
-            claim_url=env[_CLAIM_URL].strip(),
-            result_url=env[_RESULT_URL].strip(),
+            claim_url=claim_url,
+            result_url=result_url,
         )
         artifact_store = RemoteValidationArtifactStore(
-            base_url=env[_ARTIFACT_URL].strip(),
+            base_url=artifact_url,
             root=env[_ARTIFACT_ROOT].strip(),
             credential_for_attempt=lambda attempt: issue_worker_credential(
                 worker_id=worker_id,
@@ -408,7 +453,9 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
             allowed_profiles=allowed_profiles,
         )
     except (TypeError, ValueError) as exc:
-        raise CircleCIValidationWorkerConfigurationError("CircleCI worker transport or sandbox configuration is invalid") from exc
+        raise CircleCIValidationWorkerConfigurationError(
+            "CircleCI worker transport or sandbox configuration is invalid"
+        ) from exc
 
     def result_credential(attempt: str) -> str:
         return issue_worker_credential(
@@ -427,6 +474,12 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         signed_worker=signed_worker,
         policy_resolver=policies.__getitem__,
         result_credential=result_credential,
+        manifest_verifier=lambda document: verify_manifest_signature(
+            dict(document),
+            scheduler_keys,
+            expected_audience=worker_id,
+            allowed_profiles=allowed_profiles,
+        ),
     )
 
 
