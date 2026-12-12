@@ -219,7 +219,7 @@ def build_validation_scheduler_from_env(environ: Mapping[str, str] | None = None
     """Build the isolated scheduler only when all operator settings are explicit.
 
     The scheduler DSN must connect as the non-owner
-    omnis_validation_scheduler role. Its service principal must be active in
+    omnis_validation_scheduler_login role. Its service principal must be active in
     each tenant it dispatches for. Never place the private key or DSN in the
     FastAPI/API environment or inside a validation worker.
     """
@@ -253,12 +253,12 @@ def build_validation_scheduler_from_env(environ: Mapping[str, str] | None = None
         ) from exc
     if (
         dsn_scheme not in {"postgresql", "postgres"}
-        or dsn_username != "omnis_validation_scheduler"
+        or dsn_username != "omnis_validation_scheduler_login"
         or not dsn_hostname
         or not parsed_dsn.path.strip("/")
     ):
         raise ValidationSchedulerRuntimeConfigurationError(
-            f"{_DSN} must connect directly as the non-owner omnis_validation_scheduler role"
+            f"{_DSN} must connect directly as the non-owner omnis_validation_scheduler_login role"
         )
     principal = env[_PRINCIPAL].strip()
     try:
