@@ -2,7 +2,6 @@
 """
 OMNIS live acceptance probe (Phase 0 / Phase 1 gate checks)
 
-Author:  Juan-Louw Greyling <juanlouw.greyling@gmail.com>
 Created: 2026-12-01
 
 Probes the REAL deployed OMNIS API. No mock data, no simulation.
@@ -30,8 +29,17 @@ import urllib.error
 import urllib.request
 
 DEFAULT_API = "https://omnis-api-p51m.onrender.com"
-DEFAULT_ORIGIN = "https://all-projects-two-beta.vercel.app"
+DEFAULT_ORIGIN = "https://all-projects-gamma-two.vercel.app"
 EXPECTED_MAIN = os.environ.get("OMNIS_EXPECTED_COMMIT", "").strip()
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Never forward a tenant bearer token to an HTTP redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 results = []
 
@@ -45,7 +53,7 @@ def request(method, url, headers=None, timeout=60):
     req = urllib.request.Request(url, method=method, headers=headers or {})
     start = time.monotonic()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _OPENER.open(req, timeout=timeout) as resp:
             body = resp.read(65536)
             return resp.status, dict(resp.headers), body, time.monotonic() - start
     except urllib.error.HTTPError as e:
