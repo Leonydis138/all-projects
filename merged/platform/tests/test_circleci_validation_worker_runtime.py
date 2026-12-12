@@ -11,6 +11,7 @@ from omnis.circleci_validation_worker_runtime import (
     CircleCICredentialExchangeClient,
     CircleCIValidationAttemptWorker,
     CircleCIValidationWorkerConfigurationError,
+    CircleCIValidationWorkerError,
     build_circleci_validation_worker_from_env,
 )
 from omnis.validation_protocol import canonical_json, sha256_hex
@@ -186,7 +187,7 @@ def test_circleci_worker_claims_one_attempt_downloads_verifies_and_submits_resul
 def test_circleci_worker_rejects_pipeline_digest_mismatch_before_artifact_download():
     attempt, snapshot, patch = str(uuid4()), "a" * 64, "b" * 64
     worker, store, receipts = _worker(attempt, snapshot, patch)
-    with pytest.raises(Exception, match="pipeline attempt parameters"):
+    with pytest.raises(CircleCIValidationWorkerError, match="pipeline attempt parameters"):
         worker.run_attempt(
             attempt_id=attempt,
             expected_snapshot_sha256="c" * 64,
@@ -203,7 +204,7 @@ def test_circleci_worker_rejects_manifest_digest_tampering():
     claim = _claim(attempt, tenant_id, job_id, snapshot, patch)
     claim["signed_manifest"]["payload"]["job_id"] = str(uuid4())
     worker, store, receipts = _worker(attempt, snapshot, patch, claim=claim)
-    with pytest.raises(Exception):
+    with pytest.raises(CircleCIValidationWorkerError):
         worker.run_attempt(
             attempt_id=attempt,
             expected_snapshot_sha256=snapshot,
