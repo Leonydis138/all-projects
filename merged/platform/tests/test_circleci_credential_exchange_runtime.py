@@ -19,10 +19,9 @@ from omnis.validation_worker_credentials import (
 )
 
 
-TENANT = str(uuid4())
-PRINCIPAL = str(uuid4())
 ORGANIZATION = str(uuid4())
 PROJECT = str(uuid4())
+PIPELINE_DEFINITION = str(uuid4())
 WORKFLOW = str(uuid4())
 JOB = str(uuid4())
 ATTEMPT = str(uuid4())
@@ -52,17 +51,16 @@ def configured_env():
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL": (
             "postgresql://omnis_validation_scheduler_login:secret@db.example/omnis"
         ),
-        "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_TENANT_ID": TENANT,
-        "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_PRINCIPAL_ID": PRINCIPAL,
         "OMNIS_CIRCLECI_ORGANIZATION_ID": ORGANIZATION,
         "OMNIS_CIRCLECI_PROJECT_ID": PROJECT,
+        "OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID": PIPELINE_DEFINITION,
         "OMNIS_CIRCLECI_PROJECT_SLUG": "gh/Leonydis138/all-projects",
         "OMNIS_CIRCLECI_CHECKOUT_SOURCE": "github.com/Leonydis138/all-projects",
         "OMNIS_CIRCLECI_CHECKOUT_REF": "refs/heads/main",
         "OMNIS_CIRCLECI_CONFIG_SOURCE": "github.com/Leonydis138/all-projects",
         "OMNIS_CIRCLECI_CONFIG_REF": "refs/heads/main",
         "OMNIS_CIRCLECI_WORKER_ID": WORKER,
-        "OMNIS_CIRCLECI_WORKER_JOB_NAME": "omnis-validation-worker",
+        "OMNIS_CIRCLECI_WORKER_JOB_NAME": "omnis-validation-attempt",
         "OMNIS_CIRCLECI_READ_API_TOKEN": "circleci-read-token",
         "OMNIS_CIRCLECI_WORKER_CREDENTIAL_PRIVATE_KEY_B64": _seed(key),
         "OMNIS_CIRCLECI_WORKER_PUBLIC_KEYS_JSON": json.dumps({key_id: encoded_public_key}),
@@ -86,6 +84,19 @@ class FakeOIDCVerifier:
         )
 
 
+class FakeScopeResolver:
+    def __init__(self, *, connect_factory):
+        self.connect_factory = connect_factory
+
+    def resolve(self, *, attempt_id, project_id, project_slug, pipeline_definition_id, worker_id):
+        assert attempt_id == ATTEMPT
+        assert project_id == PROJECT
+        assert project_slug == "gh/Leonydis138/all-projects"
+        assert pipeline_definition_id == PIPELINE_DEFINITION
+        assert worker_id == WORKER
+        return {"tenant_id": str(uuid4()), "principal_id": str(uuid4())}
+
+
 class FakeAuthorizer:
     def __call__(self, identity, attempt_id):
         assert identity.project_id == PROJECT
@@ -96,6 +107,10 @@ class FakeAuthorizer:
 def _patch_runtime(monkeypatch):
     monkeypatch.setattr(runtime, "CircleCIOIDCVerifier", lambda **_kwargs: FakeOIDCVerifier())
     monkeypatch.setattr(runtime, "CircleCIAPIv2Reader", lambda **_kwargs: object())
+    monkeypatch.setattr(
+        runtime, "PostgresCircleCIScopeResolver",
+        lambda **kwargs: FakeScopeResolver(**kwargs),
+    )
     monkeypatch.setattr(
         runtime, "PostgresCircleCIAttemptAuthorizer",
         lambda **_kwargs: FakeAuthorizer(),
