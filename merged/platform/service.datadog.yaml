@@ -3,7 +3,6 @@ dd-service: omnis-api
 application: omnis
 description: OMNIS FastAPI application gateway hosted on Render. Emits opt-in OpenTelemetry traces directly to Datadog OTLP/HTTP.
 lifecycle: production
-tier: "1"
 type: web
 languages:
   - python
