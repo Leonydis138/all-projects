@@ -33,7 +33,7 @@ _STORE_ROOT = "OMNIS_VALIDATION_ARTIFACT_STORE_ROOT"
 _PUBLIC_KEYS = "OMNIS_VALIDATION_ARTIFACT_WORKER_PUBLIC_KEYS_JSON"
 _WORKER_IDS = "OMNIS_VALIDATION_ARTIFACT_WORKER_IDS_JSON"
 _REQUIRED = (_TLS_ACK, _DSN, _STORE_ROOT, _PUBLIC_KEYS, _WORKER_IDS)
-_DB_ROLE = "omnis_validation_artifact_service"
+_DB_ROLE = "omnis_validation_artifact_service_login"
 
 
 class ArtifactTransferRuntimeConfigurationError(ValueError):
