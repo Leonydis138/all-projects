@@ -114,21 +114,31 @@ those tokens. The V3 verifier must be configured with the exact expected
 config source/ref and checkout source/ref. Never send an OIDC token or worker
 credential in pipeline parameters, logs, artifacts, or repository files.
 
-A future per-attempt execution design can trigger one CircleCI pipeline/job per
-authorized attempt and use the machine executor for that job. CircleCI
-documents each job as a separate execution environment and the machine
-executor as a dedicated ephemeral VM. Pass only non-secret identifiers such
-as the canonical attempt UUID and immutable artifact digests as pipeline
-parameters; CircleCI documents that pipeline parameters are not secret. The
-job should exchange its OIDC V3 token for a short-lived, attempt-bound
-credential through the existing `CircleCIAttemptCredentialExchange`, with
-authorization checked against the active queue dispatch.
+The repository contains the one-shot CircleCI trigger adapter
+(`omnis.circleci_pipeline_trigger.CircleCIPipelineTrigger`) and its
+PostgreSQL dispatch ledger. It also contains the opt-in HTTPS credential
+exchange router factory (`omnis.circleci_credential_exchange`) and the
+PostgreSQL-backed `PostgresCircleCIAttemptAuthorizer`, which verifies the
+persisted pipeline → workflow → job lineage through the authenticated
+CircleCI read API. PR #441 adds parent-attempt lifecycle enforcement so
+terminal or abandoned OMNIS attempts cannot obtain new CircleCI worker
+credentials. PR #442 adds durable one-time worker claim credential consumption
+through migration 038; the production database has the migration applied and
+the scheduler role has function-only access. These are implemented code and
+database controls, not proof of a live CircleCI run.
 
-This is an architecture direction, not a deployed integration: no scheduler
-pipeline-trigger client, credential-exchange HTTP endpoint, one-attempt
-machine workflow, or end-to-end result callback is wired yet. Do not mark
-per-attempt VM lifecycle or worker E2E accepted until those pieces are
-implemented and exercised with real attempt evidence.
+The remaining integration gap is explicit: `ValidationSchedulerService` and
+`build_validation_scheduler_service_from_env` do not yet reserve and trigger
+the CircleCI dispatch record as part of the authoritative attempt lifecycle;
+the credential-exchange router is not mounted in production; and a dedicated
+one-attempt machine workflow that fetches the staged artifacts, executes the
+fixed profile, submits the signed result, and verifies teardown is not yet
+operationally accepted. Host-side mTLS identity resolution, trusted OIDC V3
+JWKS/provenance configuration, CircleCI read/trigger credentials, tenant-scoped
+PostgreSQL role grants, and production keyrings still require independent
+provisioning and verification. Do not mark per-attempt VM lifecycle or worker
+E2E accepted until those items have real attempt evidence attached to issue
+#263.
 
 References:
 - CircleCI OIDC tokens: https://circleci.com/docs/guides/permissions-authentication/openid-connect-tokens/
