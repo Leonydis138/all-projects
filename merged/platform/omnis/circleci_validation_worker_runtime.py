@@ -24,6 +24,7 @@ from .validation_protocol import (
     key_id_for_public_key,
     public_key_bytes,
     sha256_hex,
+    verify_manifest_signature,
 )
 from .validation_queue_consumer import ValidationConsumerError, ValidationQueueConsumer
 from .validation_remote_artifacts import RemoteValidationArtifactStore
@@ -196,6 +197,7 @@ class CircleCIValidationAttemptWorker:
         signed_worker: SignedValidationWorker,
         policy_resolver: Callable[[str], object],
         result_credential: Callable[[str], str],
+        manifest_verifier: Callable[[Mapping], Mapping],
     ):
         if not isinstance(worker_id, str) or not _WORKER_NAME.fullmatch(worker_id):
             raise ValueError("worker_id is invalid")
@@ -205,6 +207,7 @@ class CircleCIValidationAttemptWorker:
             "result_transport": result_transport,
             "policy_resolver": policy_resolver,
             "result_credential": result_credential,
+            "manifest_verifier": manifest_verifier,
         }.items():
             if not callable(value):
                 raise ValueError(f"{name} must be callable")
@@ -220,6 +223,7 @@ class CircleCIValidationAttemptWorker:
         self.signed_worker = signed_worker
         self.policy_resolver = policy_resolver
         self.result_credential = result_credential
+        self.manifest_verifier = manifest_verifier
 
     def run_attempt(
         self,
@@ -264,12 +268,17 @@ class CircleCIValidationAttemptWorker:
         manifest_digest = sha256_hex(canonical_json(manifest))
         if manifest_digest != claim["manifest_sha256"]:
             raise CircleCIValidationWorkerError("claimed manifest digest does not match its signed content")
-        payload = manifest["payload"]
-        if (
+        try:
+            payload = self.manifest_verifier(manifest)
+        except Exception as exc:
+            raise CircleCIValidationWorkerError("scheduler manifest signature or policy verification failed") from exc
+        if not isinstance(payload, Mapping) or (
             payload.get("source_tree_sha256") != expected_snapshot_sha256
             or payload.get("patch_sha256") != expected_patch_sha256
             or payload.get("attempt_id") != attempt
             or payload.get("audience") != self.worker_id
+            or payload.get("tenant_id") != tenant_id
+            or payload.get("job_id") != job_id
         ):
             raise CircleCIValidationWorkerError("signed manifest does not match pipeline attempt parameters")
 
@@ -450,6 +459,12 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         signed_worker=signed_worker,
         policy_resolver=policies.__getitem__,
         result_credential=result_credential,
+        manifest_verifier=lambda document: verify_manifest_signature(
+            dict(document),
+            scheduler_keys,
+            expected_audience=worker_id,
+            allowed_profiles=allowed_profiles,
+        ),
     )
 
 
