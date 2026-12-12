@@ -92,7 +92,13 @@ def test_rejects_dispatch_without_confirmed_trigger(state):
         authorize(identity, ATTEMPT)
 
 
-@pytest.mark.parametrize("parent_state", ["passed", "failed", "blocked", "cancelled", "timed_out", "infrastructure_error", "abandoned", "prepared", "publishing"])
+@pytest.mark.parametrize(
+    "parent_state",
+    [
+        "passed", "failed", "blocked", "cancelled", "timed_out",
+        "infrastructure_error", "abandoned", "prepared", "publishing",
+    ],
+)
 def test_rejects_terminal_abandoned_or_not_yet_active_parent_attempt(parent_state):
     api = FakeCircleCI()
     authorize = build(FakeLedger(parent_attempt_state=parent_state), api)
