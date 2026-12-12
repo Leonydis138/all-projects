@@ -119,17 +119,17 @@ class PostgresCircleCIPipelineDispatchLedger:
                 self._scope(cur, tenant, principal)
                 cur.execute(
                     """INSERT INTO omnis.tenant_circleci_pipeline_dispatch
-                       (tenant_id, attempt_id, circleci_project_id, circleci_project_slug,
+                       (tenant_id, principal_id, attempt_id, circleci_project_id, circleci_project_slug,
                         pipeline_definition_id, checkout_source, checkout_ref,
                         config_source, config_ref, snapshot_sha256, patch_sha256,
                         request_fingerprint)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       RETURNING dispatch_id, tenant_id, attempt_id, circleci_project_id,
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING dispatch_id, tenant_id, principal_id, attempt_id, circleci_project_id,
                          circleci_project_slug, pipeline_definition_id, checkout_source,
                          checkout_ref, config_source, config_ref, snapshot_sha256,
                          patch_sha256, request_fingerprint, state, circleci_pipeline_id,
                          failure_code, created_at, triggering_at, triggered_at""",
-                    (tenant, attempt, project, project_slug, definition, checkout_source,
+                    (tenant, principal, attempt, project, project_slug, definition, checkout_source,
                      checkout_ref, config_source, config_ref, snapshot_sha256,
                      patch_sha256, fingerprint),
                 )
