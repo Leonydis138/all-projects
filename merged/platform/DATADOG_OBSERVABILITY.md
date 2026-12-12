@@ -2,7 +2,8 @@
 
 OMNIS supports opt-in OpenTelemetry tracing from the FastAPI API process directly
 to Datadog's OTLP/HTTP trace intake. A Datadog Agent or sidecar is not required.
-Tracing is disabled by default.
+Tracing is disabled by default. The accompanying `service.datadog.yaml` defines the
+OMNIS API Service Catalog metadata using Datadog's v2.2 service-definition schema.
 
 ## Render API service configuration
 
@@ -32,6 +33,15 @@ the API key is not put in the URL or attached to spans.
   parameters are added as custom span attributes.
 - Do not enable header capture or additional instrumentation without a separate
   privacy review.
+
+## Service Catalog ingestion
+
+The repository definition is source-controlled metadata; creating the file does not
+prove that Datadog has ingested it. Enable the Datadog GitHub integration for this
+repository with Service Catalog metadata ingestion, or submit the definition through
+the Service Definition API using an appropriately scoped credential. Verify that
+`omnis-api` appears in the Service Catalog and that its repository link and tags are
+correct. Do not claim catalog registration until it is visible in Datadog.
 
 ## Verification
 
