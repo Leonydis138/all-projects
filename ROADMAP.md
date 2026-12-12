@@ -184,3 +184,5 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 
 
 - **Rerun outcome:** the failed-job reruns completed and failed again. Latest-attempt job IDs included hygiene `150678751455`, CI platform `150678754612`, and CodeQL Python `150678764366`; all three again returned empty step arrays and missing log blobs. The same pattern was present across the other failed jobs in those reruns. This confirms the no-step/no-log symptom is reproducible, but still does not expose the runner's underlying reason.
+
+- **Runner assignment detail:** direct GitHub Actions REST inspection of the rerun job records shows `runner_id: 0`, `runner_name: ""`, `runner_group_id: 0`, and `runner_group_name: ""`, while the requested label is `ubuntu-latest`. This is stronger evidence that the jobs failed before a runner was assigned; it is not a failing application step. The account/repository Actions runner provisioning or eligibility cause still requires GitHub-side diagnostics that are not exposed through the connected repository API.
