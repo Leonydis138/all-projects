@@ -100,7 +100,13 @@ class FakeScopeResolver:
 
 
 class FakeAuthorizer:
+    def __init__(self, **kwargs):
+        self.tenant_id = kwargs["tenant_id"]
+        self.principal_id = kwargs["principal_id"]
+
     def __call__(self, identity, attempt_id):
+        assert self.tenant_id == TENANT
+        assert self.principal_id == PRINCIPAL
         assert identity.project_id == PROJECT
         assert attempt_id == ATTEMPT
         return WORKER
