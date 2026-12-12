@@ -10,6 +10,9 @@ dependencies = [
     "psycopg[binary]>=3.3.9",
     "certifi>=2025.1.31",
     "cryptography>=50.0.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.30.0,<2.0.0",
+    "opentelemetry-instrumentation-fastapi>=0.51b0,<1.0.0",
+    "opentelemetry-sdk>=1.30.0,<2.0.0",
 ]
 
 [project.optional-dependencies]

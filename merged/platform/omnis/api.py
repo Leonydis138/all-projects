@@ -8,6 +8,10 @@ from pathlib import Path
 from typing import Annotated, Any, Optional
 from urllib.parse import urlsplit
 
+from .observability import configure_tracing
+
+# Opt-in APM instrumentation; disabled unless explicitly enabled in the environment.
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -46,6 +50,7 @@ from .source_fetch import (
 
 sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
+configure_tracing(app)
 
 
 def _configured_cors_origins(value: str | None) -> list[str]:

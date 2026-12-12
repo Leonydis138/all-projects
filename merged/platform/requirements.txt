@@ -8,3 +8,8 @@ psycopg[binary]>=3.3.9
 certifi>=2025.1.31
 # Needed by OMNIS validation, identity, and signing modules.
 cryptography>=50.0.2
+
+# Optional direct-to-Datadog OTLP tracing; activated only with DD_TRACE_ENABLED=true.
+opentelemetry-exporter-otlp-proto-http>=1.30.0,<2.0.0
+opentelemetry-instrumentation-fastapi>=0.51b0,<1.0.0
+opentelemetry-sdk>=1.30.0,<2.0.0
