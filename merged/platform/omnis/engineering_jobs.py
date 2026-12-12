@@ -222,7 +222,6 @@ class EngineeringJobStore:
                         raise EngineeringJobError(
                             "approval is blocked while a validation dispatch is active"
                         )
-                    patch_digest = hashlib.sha256(normalized_proposal["patch"].encode("utf-8")).hexdigest()
                     # Migration 027's SECURITY DEFINER approval trigger is the
                     # authoritative evidence check. The API role deliberately has
                     # no SELECT privilege on tenant_engineering_validation; querying
