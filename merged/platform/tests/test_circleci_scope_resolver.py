@@ -10,6 +10,7 @@ from omnis.postgres_circleci_pipeline_dispatch import (
     PostgresCircleCIPipelineDispatchLedger,
 )
 from omnis.circleci_credential_exchange_runtime import (
+    CircleCIScopeDatabaseUnavailable,
     CircleCIScopeResolutionError,
     PostgresCircleCIScopeResolver,
 )
@@ -222,3 +223,19 @@ def test_dispatch_ledger_rejects_untrusted_source_host_before_database_access():
             patch_sha256="b" * 64,
         )
     assert called is False
+
+
+def test_scope_resolver_distinguishes_database_outage_from_unauthorized_attempt():
+    def unavailable():
+        raise RuntimeError("private connection detail must not escape")
+
+    resolver = PostgresCircleCIScopeResolver(connect_factory=unavailable)
+    with pytest.raises(CircleCIScopeDatabaseUnavailable, match="unavailable") as error:
+        resolver.resolve(
+            attempt_id=ATTEMPT,
+            project_id=PROJECT,
+            project_slug="gh/Leonydis138/all-projects",
+            pipeline_definition_id=DEFINITION,
+            worker_id=WORKER,
+        )
+    assert "private connection detail" not in str(error.value)
