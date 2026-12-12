@@ -29,12 +29,11 @@ def _uuid(value: Any, field: str) -> str:
 
 
 class PostgresCircleCIAttemptAuthorizer:
-    """Authorize one verified identity against one fixed tenant/principal scope.
+    """Authorize one verified identity against the tenant/principal persisted on its dispatch.
 
-    The caller must construct this object in the trusted credential-exchange
-    service with tenant/principal IDs and the expected worker job name from
-    authenticated server-side context. It must not derive these values from
-    request fields or OIDC claims.
+    The caller constructs this object per request only after the trusted scope
+    resolver returns the active principal for the persisted attempt. Project
+    and worker identity remain pinned by server-side configuration.
     """
 
     def __init__(
