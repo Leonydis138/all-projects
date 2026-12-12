@@ -58,6 +58,10 @@ class CircleCIScopeResolutionError(RuntimeError):
     """No active tenant principal is authorized for the verified CircleCI attempt."""
 
 
+class CircleCIScopeDatabaseUnavailable(RuntimeError):
+    """The trusted scope resolver database could not provide a safe answer."""
+
+
 class PostgresCircleCIScopeResolver:
     """Resolve tenant scope from the persisted attempt using a narrow SQL function."""
 
@@ -92,7 +96,9 @@ class PostgresCircleCIScopeResolver:
                     )
                     row = cur.fetchone()
         except Exception:
-            raise CircleCIScopeResolutionError("CircleCI attempt scope resolution is unavailable") from None
+            raise CircleCIScopeDatabaseUnavailable(
+                "CircleCI attempt scope resolution is unavailable"
+            ) from None
         if (
             not isinstance(row, Mapping)
             or set(row) != {"tenant_id", "principal_id"}
@@ -104,7 +110,9 @@ class PostgresCircleCIScopeResolver:
             tenant_id = str(UUID(str(row["tenant_id"])))
             principal_id = str(UUID(str(row["principal_id"])))
         except (TypeError, ValueError, AttributeError):
-            raise CircleCIScopeResolutionError("CircleCI attempt scope is malformed") from None
+            raise CircleCIScopeDatabaseUnavailable(
+                "CircleCI attempt scope is malformed"
+            ) from None
         return {"tenant_id": tenant_id, "principal_id": principal_id}
 
 
@@ -324,6 +332,10 @@ def build_circleci_credential_exchange_router_from_env(
                 pipeline_definition_id=pipeline_definition,
                 worker_id=worker_id,
             )
+        except CircleCIScopeDatabaseUnavailable:
+            raise HTTPException(
+                status_code=503, detail="circleci_scope_resolution_unavailable"
+            ) from None
         except CircleCIScopeResolutionError:
             raise HTTPException(
                 status_code=401, detail="circleci_attempt_scope_not_authorized"
