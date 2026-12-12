@@ -1,50 +1,51 @@
 # OMNIS Datadog APM
 
-OMNIS includes opt-in `ddtrace` auto-instrumentation for the FastAPI API process.
-It is disabled by default and does not change API behavior unless explicitly enabled.
+OMNIS supports opt-in OpenTelemetry tracing from the FastAPI API process directly
+to Datadog's OTLP/HTTP trace intake. A Datadog Agent or sidecar is not required.
+Tracing is disabled by default.
 
 ## Render API service configuration
 
-Configure these non-secret environment values on the Render service that runs
-`merged/platform`:
+Set these values on the Render service running `merged/platform`:
 
 | Variable | Value |
 | --- | --- |
 | `DD_TRACE_ENABLED` | `true` |
+| `DD_API_KEY` | Datadog API key stored as a Render secret; never commit or paste it into chat |
+| `DD_SITE` | `datadoghq.com` for this US1 organization |
 | `DD_SERVICE` | `omnis-api` |
 | `DD_ENV` | `production` |
-| `DD_VERSION` | the deployed Git commit SHA (or release version) |
-| `DD_TRACE_AGENT_URL` | reachable Datadog Agent trace endpoint, normally `http://<agent-host>:8126` |
+| `DD_VERSION` | deployed Git commit SHA (optional; falls back to `RENDER_GIT_COMMIT`) |
 
-The Datadog Agent must be reachable from the Render service and configured to
-accept APM traces. The API process does not contain or receive a Datadog API key;
-the Agent owns authentication and forwards telemetry to the Datadog site. Do not
-put an API key in `DD_TRACE_AGENT_URL` or commit it to the repository.
-
-If no reachable Agent endpoint exists, leave `DD_TRACE_ENABLED` unset/false.
-A running tracer without a reachable Agent does not constitute verified telemetry.
-Do not use a public unauthenticated trace receiver.
+The default endpoint is `https://otlp.<DD_SITE>/v1/traces`. An HTTPS
+override can be supplied with `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. The
+exporter sends `dd-api-key` and `compute_stats=true` headers over TLS;
+the API key is not put in the URL or attached to spans.
 
 ## Data minimization
 
-The integration uses the upstream `ddtrace.auto` instrumentation for supported
-FastAPI and outbound-client integrations. OMNIS does not attach request bodies,
-Authorization headers, tenant IDs, API tokens, evidence payloads, or SQL parameters
-as custom span attributes. Do not enable header capture or query-string capture
-without a separate privacy review. Review the service's Datadog retention and
-access controls before enabling production trace collection.
+- Only inbound FastAPI request tracing is enabled by this integration.
+- `/health` is excluded to avoid noisy health-check spans.
+- The request hook replaces full URL attributes with the path and clears the
+  query attribute; query-string values are not intentionally exported.
+- No request bodies, authorization headers, tenant IDs, evidence payloads, or SQL
+  parameters are added as custom span attributes.
+- Do not enable header capture or additional instrumentation without a separate
+  privacy review.
 
 ## Verification
 
-1. Confirm the Render deployment contains this change and the service starts with
-   `DD_TRACE_ENABLED=true`.
-2. Send a normal, non-secret request to `/health` and an approved API request.
-3. In Datadog APM, filter `service:omnis-api env:production` and confirm fresh
-   traces with the deployed `version`.
-4. Confirm the trace contains route, method, status and duration, but no request
-   body, authorization header, tenant identifier, or sensitive query values.
-5. Only after fresh traces are visible should monitors and dashboards be built
-   against the observed service and metric names.
+1. Merge and deploy the change through the normal CI and production release gates.
+2. Add the Render variables above; keep `DD_API_KEY` in Render's secret store.
+3. Send a normal, non-secret request to an authenticated API route.
+4. In Datadog APM, filter `service:omnis-api env:production` and confirm fresh
+   traces with the deployed version.
+5. Inspect a trace to confirm route, method, status and duration are present and
+   query values, request bodies, authorization headers and tenant IDs are absent.
+6. Only after traces arrive should dashboards and monitors be created against
+   observed APM metrics and the exact service tags.
 
-The tracer is opt-in so that a deployment without a Datadog Agent does not
-silently change startup behavior or claim to have telemetry.
+If tracing is not enabled or the API key is missing, behavior is explicit:
+tracing remains off unless `DD_TRACE_ENABLED=true`; when enabled, a missing
+key, invalid endpoint, or missing OpenTelemetry dependencies causes startup to
+fail rather than silently claiming telemetry is active.
