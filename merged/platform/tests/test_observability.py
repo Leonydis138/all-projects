@@ -2,39 +2,45 @@ from omnis.observability import configure_tracing
 
 
 def test_datadog_tracing_is_disabled_by_default():
-    imported = []
-    assert configure_tracing({}, imported.append) is False
-    assert imported == []
+    assert configure_tracing(object(), {}) is False
 
 
-def test_datadog_tracing_requires_explicit_opt_in():
-    imported = []
-    assert configure_tracing({"DD_TRACE_ENABLED": "false"}, imported.append) is False
-    assert imported == []
+def test_datadog_tracing_is_disabled_for_false_values():
+    assert configure_tracing(object(), {"DD_TRACE_ENABLED": "false"}) is False
 
 
-def test_datadog_tracing_imports_auto_instrumentation_when_enabled():
-    imported = []
-    assert configure_tracing(
-        {"DD_TRACE_ENABLED": "true"},
-        lambda name: imported.append(name),
-    ) is True
-    assert imported == ["ddtrace.auto"]
-
-
-def test_datadog_tracing_accepts_case_insensitive_true_values():
-    imported = []
-    assert configure_tracing({"DD_TRACE_ENABLED": "ON"}, imported.append) is True
-    assert imported == ["ddtrace.auto"]
-
-
-def test_datadog_tracing_fails_startup_if_tracer_is_missing():
-    def missing(_name):
-        raise ImportError("missing package")
-
+def test_datadog_tracing_requires_api_key_when_enabled():
     try:
-        configure_tracing({"DD_TRACE_ENABLED": "true"}, missing)
+        configure_tracing(object(), {"DD_TRACE_ENABLED": "true"})
     except RuntimeError as exc:
-        assert "DD_TRACE_ENABLED" in str(exc)
+        assert "DD_API_KEY" in str(exc)
     else:
-        raise AssertionError("enabled tracing must not silently fail open")
+        raise AssertionError("enabled tracing without an API key must fail")
+
+
+def test_datadog_tracing_rejects_invalid_site_before_importing_sdk():
+    try:
+        configure_tracing(
+            object(),
+            {"DD_TRACE_ENABLED": "true", "DD_API_KEY": "not-a-real-key", "DD_SITE": "https://evil.invalid"},
+        )
+    except RuntimeError as exc:
+        assert "DD_SITE" in str(exc)
+    else:
+        raise AssertionError("invalid Datadog site must fail")
+
+
+def test_datadog_tracing_rejects_non_https_endpoint_before_importing_sdk():
+    try:
+        configure_tracing(
+            object(),
+            {
+                "DD_TRACE_ENABLED": "true",
+                "DD_API_KEY": "not-a-real-key",
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://localhost:4318/v1/traces",
+            },
+        )
+    except RuntimeError as exc:
+        assert "HTTPS" in str(exc)
+    else:
+        raise AssertionError("non-HTTPS trace export must fail")
