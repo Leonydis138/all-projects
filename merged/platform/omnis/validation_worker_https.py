@@ -9,10 +9,17 @@ from __future__ import annotations
 import json
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from typing import Any, Mapping
 
 from .validation_queue_consumer import DefinitiveClaimRejected, WorkerTransportUncertain
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Never forward a worker bearer credential to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 class WorkerHTTPSConfigurationError(ValueError):
@@ -38,6 +45,7 @@ class WorkerHTTPSControlPlaneClient:
             raise WorkerHTTPSConfigurationError("max_response_bytes must be between 1 KiB and 1 MiB")
         self.timeout_seconds = timeout_seconds
         self.max_response_bytes = max_response_bytes
+        self._opener = build_opener(_NoRedirectHandler())
 
     @staticmethod
     def _https_url(value: str, field: str) -> str:
@@ -71,7 +79,7 @@ class WorkerHTTPSControlPlaneClient:
             },
         )
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with self._opener.open(request, timeout=self.timeout_seconds) as response:
                 if response.status < 200 or response.status >= 300:
                     raise WorkerTransportUncertain("control plane returned a non-success response")
                 raw = response.read(self.max_response_bytes + 1)
