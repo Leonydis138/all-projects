@@ -131,7 +131,7 @@ This roadmap describes the next engineering stages for the unified monorepo. Wor
 - [x] Connect mobile screens to live tenant identity, usage, persistent assistant conversations, and controlled source acquisition APIs.
 - [x] Add a CircleCI Free pipeline for catalog validation, PostgreSQL-backed platform tests, and Android APK build/test.
 - [x] Enable the repository in the owner's CircleCI account and obtain a passing pipeline (seven CircleCI jobs passed on 2026-11-28).
-- [ ] Deploy the FastAPI/PostgreSQL backend behind a trusted HTTPS endpoint reachable by the Android client; assistant inference is served by OpenRouter.
+- [x] Deploy the FastAPI/PostgreSQL backend behind a trusted HTTPS endpoint; the Render API is live and public HTTPS health/OpenAPI/unauthenticated-refusal smoke checks pass. Android-client reachability and authenticated tenant acceptance remain separate outstanding validations.
 - [ ] Verify the debug APK on a physical Android device, then add protected release signing and artifact publication.
 
 
