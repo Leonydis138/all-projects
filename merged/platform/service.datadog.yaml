@@ -1,0 +1,24 @@
+schema-version: v2.2
+dd-service: omnis-api
+application: omnis
+description: OMNIS FastAPI application gateway hosted on Render. Emits opt-in OpenTelemetry traces directly to Datadog OTLP/HTTP.
+lifecycle: production
+tier: "1"
+type: web
+languages:
+  - python
+links:
+  - name: Source repository
+    type: repo
+    url: https://github.com/Leonydis138/all-projects/tree/main/merged/platform/omnis
+  - name: Datadog APM service
+    type: url
+    url: https://app.datadoghq.com/apm/services/omnis-api
+  - name: Deployment runbook
+    type: doc
+    url: https://github.com/Leonydis138/all-projects/blob/main/merged/platform/DATADOG_OBSERVABILITY.md
+tags:
+  - service:omnis-api
+  - env:production
+  - platform:render
+  - runtime:python
