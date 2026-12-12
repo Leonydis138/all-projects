@@ -56,7 +56,7 @@ def _require_dedicated_postgres_login(dsn: str, setting: str, username: str) -> 
         or not parsed.path.strip("/")
     ):
         raise WorkerClaimRuntimeConfigurationError(
-            f"{setting} must use the dedicated {username} PostgreSQL LOGIN role"
+            f"{setting} must be a PostgreSQL DSN using the dedicated {username} LOGIN role"
         )
 
 
