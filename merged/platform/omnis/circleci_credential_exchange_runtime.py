@@ -265,6 +265,10 @@ def build_circleci_credential_exchange_router_from_env(
         raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI worker identity is invalid")
     if not job_name or len(job_name) > 128 or any(ord(c) < 32 or ord(c) == 127 for c in job_name):
         raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI worker job name is invalid")
+    if job_name != "omnis-validation-attempt":
+        raise CircleCICredentialExchangeRuntimeConfigurationError(
+            f"{_JOB_NAME} must equal omnis-validation-attempt"
+        )
     api_token = env[_API_TOKEN].strip()
     if not 1 <= len(api_token) <= 4096:
         raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI read API token is invalid")
