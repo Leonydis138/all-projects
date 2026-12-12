@@ -83,6 +83,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 035_scheduler_artifact_upload_s
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 036_validation_artifact_receipts.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 037_verify_validation_artifact_receipts.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 038_worker_credential_replay_protection.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 039_circleci_worker_claim_by_attempt.sql
 
 
 ```
