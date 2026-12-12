@@ -51,6 +51,7 @@ _REQUIRED = (
 )
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _SOURCE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_PROJECT_SLUG_PATTERN = re.compile(r"^(gh|github|bitbucket|bb|circleci)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
 class CircleCICredentialExchangeRuntimeConfigurationError(ValueError):
@@ -194,12 +195,15 @@ def build_circleci_credential_exchange_router_from_env(
     principal = _uuid(env[_PRINCIPAL].strip(), _PRINCIPAL)
     organization = _uuid(env[_ORGANIZATION].strip(), _ORGANIZATION)
     project = _uuid(env[_PROJECT].strip(), _PROJECT)
+    project_slug = env[_PROJECT_SLUG].strip()
     checkout_source = env[_CHECKOUT_SOURCE].strip()
     config_source = env[_CONFIG_SOURCE].strip()
     checkout_ref = env[_CHECKOUT_REF].strip()
     config_ref = env[_CONFIG_REF].strip()
     worker_id = env[_WORKER_ID].strip()
     job_name = env[_JOB_NAME].strip()
+    if not _PROJECT_SLUG_PATTERN.fullmatch(project_slug):
+        raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI project slug is invalid")
     if not _SOURCE.fullmatch(checkout_source) or not _SOURCE.fullmatch(config_source):
         raise CircleCICredentialExchangeRuntimeConfigurationError(
             "CircleCI checkout/config source must be owner/repository"
@@ -261,6 +265,7 @@ def build_circleci_credential_exchange_router_from_env(
             principal_id=principal,
             worker_id=worker_id,
             expected_job_name=job_name,
+            expected_project_slug=project_slug,
         )
 
     return create_circleci_credential_exchange_router(
