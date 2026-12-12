@@ -37,6 +37,8 @@ def dispatch_row():
             "omnis_attempt_id": row["attempt_id"],
             "omnis_snapshot_sha256": row["snapshot_sha256"],
             "omnis_patch_sha256": row["patch_sha256"],
+            "run_omnis_circleci_attempt": True,
+            "confirm_omnis_circleci_attempt_costs": "I_CONFIRMED_CIRCLECI_FREE_CREDITS",
         },
     }
     row["request_fingerprint"] = _fingerprint(body)
@@ -119,7 +121,8 @@ def test_success_triggers_once_and_sends_only_three_nonsecret_parameters():
     assert request["url"].endswith("/project/gh/example/omnis/pipeline/run")
     assert request["headers"]["Authorization"] == "Bearer test-secret-token"
     assert set(request["json_body"]["parameters"]) == {
-        "omnis_attempt_id", "omnis_snapshot_sha256", "omnis_patch_sha256"
+        "omnis_attempt_id", "omnis_snapshot_sha256", "omnis_patch_sha256",
+        "run_omnis_circleci_attempt", "confirm_omnis_circleci_attempt_costs"
     }
     assert "test-secret-token" not in json.dumps(request["json_body"])
 
