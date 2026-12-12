@@ -252,3 +252,10 @@ def test_circleci_scheduler_mode_builds_only_with_separate_artifact_signing_key(
     service = build_validation_scheduler_service_from_env(env)
     assert isinstance(service.orchestrator.publisher, CircleCIPipelineDispatchPublisher)
     assert service.artifact_uploader is not None
+
+
+def test_scheduler_rejects_circleci_mode_without_machine_cost_acknowledgement():
+    env = circleci_configuration()
+    env.pop("OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK")
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="CIRCLECI_MACHINE_COST_ACK"):
+        build_validation_scheduler_from_env(env)
