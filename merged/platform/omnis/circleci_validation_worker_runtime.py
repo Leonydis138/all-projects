@@ -348,8 +348,9 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         raise CircleCIValidationWorkerConfigurationError(f"{_ENABLED} must be true or false")
     if enabled != "true":
         if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
             raise CircleCIValidationWorkerConfigurationError(
-                f"CircleCI worker settings are present while the worker is {('explicitly disabled' if enabled == 'false' else 'missing its enable flag')}"
+                f"CircleCI worker settings are present while the worker is {state}"
             )
         return None
     missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
@@ -377,7 +378,9 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
         allowed_profiles, policies = _profiles(env[_PROFILES])
         result_worker_ids = json.loads(env[_RESULT_WORKER_IDS], object_pairs_hook=_unique_object)
     except (ValidationConsumerRuntimeConfigurationError, TypeError, ValueError) as exc:
-        raise CircleCIValidationWorkerConfigurationError("CircleCI worker key/profile configuration is invalid") from exc
+        raise CircleCIValidationWorkerConfigurationError(
+            "CircleCI worker key/profile configuration is invalid"
+        ) from exc
     if (
         not isinstance(result_worker_ids, dict) or not result_worker_ids
         or any(
@@ -386,7 +389,9 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
             for key, value in result_worker_ids.items()
         )
     ):
-        raise CircleCIValidationWorkerConfigurationError(f"{_RESULT_WORKER_IDS} must map SHA-256 key IDs to worker identities")
+        raise CircleCIValidationWorkerConfigurationError(
+            f"{_RESULT_WORKER_IDS} must map SHA-256 key IDs to worker identities"
+        )
     signing_key_id = key_id_for_public_key(public_key_bytes(signing_key))
     if result_worker_ids.get(signing_key_id) != worker_id:
         raise CircleCIValidationWorkerConfigurationError(
@@ -440,7 +445,9 @@ def build_circleci_validation_worker_from_env(environ: Mapping[str, str] | None 
             allowed_profiles=allowed_profiles,
         )
     except (TypeError, ValueError) as exc:
-        raise CircleCIValidationWorkerConfigurationError("CircleCI worker transport or sandbox configuration is invalid") from exc
+        raise CircleCIValidationWorkerConfigurationError(
+            "CircleCI worker transport or sandbox configuration is invalid"
+        ) from exc
 
     def result_credential(attempt: str) -> str:
         return issue_worker_credential(
