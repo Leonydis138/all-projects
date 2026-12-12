@@ -246,7 +246,8 @@ class WorkerCredentialVerifier:
 
 def create_worker_claim_router(*, service: ValidationDispatchClaimService,
                                verifier: WorkerCredentialVerifier,
-                               require_https: bool = False) -> APIRouter:
+                               require_https: bool = False,
+                               route_path: str = "/internal/validation/dispatch/claim") -> APIRouter:
     """Create the authenticated claim endpoint for inclusion by a host API.
 
     The host MUST serve this route only over HTTPS and provision verifier keys
@@ -263,8 +264,10 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
 
     if not isinstance(require_https, bool):
         raise ValueError("require_https must be boolean")
+    if route_path not in {"/internal/validation/dispatch/claim", "/internal/validation/circleci/dispatch/claim"}:
+        raise ValueError("worker claim route path is not allowlisted")
 
-    @router.post("/internal/validation/dispatch/claim")
+    @router.post(route_path)
     async def claim_dispatch(request: Request):
         if require_https and request.url.scheme != "https":
             raise HTTPException(status_code=400, detail="https_required")
