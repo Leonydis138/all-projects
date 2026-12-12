@@ -59,9 +59,9 @@ ALTER TABLE omnis.tenant_circleci_pipeline_dispatch
 
 ALTER TABLE omnis.tenant_circleci_pipeline_dispatch
     ADD CONSTRAINT tenant_circleci_pipeline_dispatch_checkout_source_check
-        CHECK (checkout_source ~ '^(github\\.com|bitbucket\\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
+        CHECK (checkout_source ~ '^(github[.]com|bitbucket[.]org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'),
     ADD CONSTRAINT tenant_circleci_pipeline_dispatch_config_source_check
-        CHECK (config_source ~ '^(github\\.com|bitbucket\\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
+        CHECK (config_source ~ '^(github[.]com|bitbucket[.]org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
 
 -- Attempt UUIDs are globally unique in the exchange boundary. This makes the
 -- scope resolver unambiguous even though the parent ledger is tenant-scoped.
