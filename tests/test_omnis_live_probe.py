@@ -1,0 +1,26 @@
+from __future__ import annotations
+
+from urllib.error import HTTPError
+
+from scripts import omnis_live_probe
+
+
+class _RedirectingOpener:
+    def __init__(self):
+        self.calls = 0
+
+    def open(self, request, timeout):
+        self.calls += 1
+        raise HTTPError(request.full_url, 302, "redirect", {}, None)
+
+
+def test_live_probe_does_not_forward_tenant_bearer_token_on_redirect(monkeypatch):
+    opener = _RedirectingOpener()
+    monkeypatch.setattr(omnis_live_probe, "_OPENER", opener)
+    status, headers, body, _elapsed = omnis_live_probe.request(
+        "GET",
+        "https://omnis-api.example/v1/identity/me",
+        headers={"Authorization": "Bearer short-lived-tenant-token"},
+    )
+    assert status == 302
+    assert opener.calls == 1
