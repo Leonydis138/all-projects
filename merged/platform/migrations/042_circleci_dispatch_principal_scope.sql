@@ -43,7 +43,7 @@ ALTER TABLE omnis.tenant_circleci_pipeline_dispatch
 
 ALTER TABLE omnis.tenant_circleci_pipeline_dispatch
     ADD CONSTRAINT tenant_circleci_pipeline_dispatch_checkout_source_check
-        CHECK (checkout_source ~ '^(github\\.com|bitbucket\\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+
+        CHECK (checkout_source ~ '^(github\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+
     ON omnis.tenant_circleci_pipeline_dispatch (attempt_id);
 
 -- The scheduler can see only dispatches created by its current principal.
