@@ -259,7 +259,7 @@ def build_circleci_credential_exchange_router_from_env(
         raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI project slug is invalid")
     if not _SOURCE.fullmatch(checkout_source) or not _SOURCE.fullmatch(config_source):
         raise CircleCICredentialExchangeRuntimeConfigurationError(
-            "CircleCI checkout/config source must be owner/repository"
+            "CircleCI checkout/config source must be provider/owner/repository"
         )
     if not _IDENTITY.fullmatch(worker_id):
         raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI worker identity is invalid")
