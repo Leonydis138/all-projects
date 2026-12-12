@@ -227,7 +227,9 @@ def test_circleci_worker_runtime_is_disabled_by_default_and_fails_closed():
 def test_circleci_worker_requires_exact_job_name_and_v3_token():
     env = {
         "OMNIS_CIRCLECI_WORKER_ENABLED": "true",
-        "OMNIS_CIRCLECI_WORKER_CREDENTIAL_EXCHANGE_URL": "https://exchange.example.com/v1/internal/validation/circleci/credential",
+        "OMNIS_CIRCLECI_WORKER_CREDENTIAL_EXCHANGE_URL": (
+            "https://exchange.example.com/v1/internal/validation/circleci/credential"
+        ),
         "OMNIS_CIRCLECI_WORKER_EXCHANGE_TRANSPORT_SECRET": "x" * 48,
         "OMNIS_CIRCLECI_WORKER_CLAIM_URL": "https://claim.example.com/v1/internal/validation/circleci/dispatch/claim",
         "OMNIS_CIRCLECI_WORKER_RESULT_URL": "https://result.example.com/v1/internal/validation/results",
