@@ -111,6 +111,7 @@ def _worker(attempt_id, snapshot, patch, *, claim=None):
         signed_worker=_SignedWorker(attempt_id),
         policy_resolver=lambda profile: {"profile_id": profile},
         result_credential=lambda attempt: "result-token",
+        manifest_verifier=lambda document: document["payload"],
     )
     return worker, store, receipts
 
