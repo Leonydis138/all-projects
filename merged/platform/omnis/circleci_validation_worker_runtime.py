@@ -312,8 +312,11 @@ class CircleCIValidationAttemptWorker:
             result_payload = signed_result.get("payload") if isinstance(signed_result, Mapping) else None
             if (
                 not isinstance(result_payload, Mapping)
+                or not isinstance(signed_result.get("signature"), Mapping)
                 or result_payload.get("attempt_id") != attempt
+                or result_payload.get("manifest_sha256") != claim["manifest_sha256"]
                 or result_payload.get("worker_id") != self.worker_id
+                or result_payload.get("cleanup_verified") is not True
                 or result_payload.get("status") not in {"passed", "failed", "blocked"}
             ):
                 raise CircleCIValidationWorkerError("signed worker result identity or status is invalid")
