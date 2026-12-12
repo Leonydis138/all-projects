@@ -264,7 +264,12 @@ class CircleCIValidationAttemptWorker:
         }
         if claim.get("attempt_id") != attempt or claim.get("worker_id") != self.worker_id:
             raise CircleCIValidationWorkerError("dispatch claim identity does not match this worker")
-        manifest = ValidationQueueConsumer._validate_claim_response(claim, message)
+        try:
+            manifest = ValidationQueueConsumer._validate_claim_response(claim, message)
+        except ValidationConsumerError as exc:
+            raise CircleCIValidationWorkerError(
+                "claimed manifest identity does not match the persisted attempt"
+            ) from exc
         manifest_digest = sha256_hex(canonical_json(manifest))
         if manifest_digest != claim["manifest_sha256"]:
             raise CircleCIValidationWorkerError("claimed manifest digest does not match its signed content")
