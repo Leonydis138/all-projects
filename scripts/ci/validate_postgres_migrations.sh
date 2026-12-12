@@ -443,5 +443,6 @@ SQL
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_scheduler_artifact_upload_gate.sql
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_validation_artifact_receipts.sql
 psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_circleci_worker_claim_gate.sql
+psql "$OMNIS_TEST_DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/ci/test_circleci_exchange_scope_gate.sql
 
 printf 'Validated %d PostgreSQL migrations and critical schema invariants.\n' "${#migrations[@]}"

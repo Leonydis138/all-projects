@@ -58,8 +58,11 @@ def build_app(*, resolver=None, authorizer_factory=None, verifier=None):
     scope_calls = []
     authorizer_calls = []
 
-    async def default_resolver(_request):
-        scope_calls.append(True)
+    async def default_resolver(request):
+        identity = request.state.circleci_identity
+        assert request.state.circleci_attempt_id == ATTEMPT
+        assert identity.token_version == "v3"
+        scope_calls.append((request.state.circleci_attempt_id, identity.token_version))
         return {"tenant_id": TENANT, "principal_id": PRINCIPAL}
 
     def default_authorizer_factory(tenant_id, principal_id):
@@ -106,7 +109,7 @@ def test_exchange_returns_short_lived_attempt_bound_worker_credential():
     assert credential_verifier.verify(
         payload["credential"], expected_attempt_id=ATTEMPT
     ) == WORKER
-    assert scope_calls == [True]
+    assert scope_calls == [(ATTEMPT, "v3")]
     assert authorizer_calls[0] == (TENANT, PRINCIPAL)
     assert authorizer_calls[-1][1] == ATTEMPT
 

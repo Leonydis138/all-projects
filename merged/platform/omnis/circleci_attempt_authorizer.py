@@ -16,6 +16,10 @@ class CircleCIAttemptAuthorizationError(ValueError):
     """A CircleCI workload identity is not authorized for this OMNIS attempt."""
 
 
+class CircleCIAttemptAuthorizationUnavailable(RuntimeError):
+    """The trusted database or CircleCI lineage service could not authorize the attempt."""
+
+
 def _uuid(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise CircleCIAttemptAuthorizationError(f"{field} is not a canonical UUID")
@@ -29,12 +33,11 @@ def _uuid(value: Any, field: str) -> str:
 
 
 class PostgresCircleCIAttemptAuthorizer:
-    """Authorize one verified identity against one fixed tenant/principal scope.
+    """Authorize one verified identity against the tenant/principal persisted on its dispatch.
 
-    The caller must construct this object in the trusted credential-exchange
-    service with tenant/principal IDs and the expected worker job name from
-    authenticated server-side context. It must not derive these values from
-    request fields or OIDC claims.
+    The caller constructs this object per request only after the trusted scope
+    resolver returns the active principal for the persisted attempt. Project
+    and worker identity remain pinned by server-side configuration.
     """
 
     def __init__(
@@ -78,15 +81,22 @@ class PostgresCircleCIAttemptAuthorizer:
     def __call__(self, identity: Any, attempt_id: str) -> str | None:
         attempt = _uuid(attempt_id, "attempt_id")
         try:
-            row = self.ledger.get(
-                tenant_id=self.tenant_id,
-                principal_id=self.principal_id,
-                attempt_id=attempt,
-            )
+            try:
+                row = self.ledger.get(
+                    tenant_id=self.tenant_id,
+                    principal_id=self.principal_id,
+                    attempt_id=attempt,
+                )
+            except Exception:
+                raise CircleCIAttemptAuthorizationUnavailable(
+                    "CircleCI attempt authorization lookup is unavailable"
+                ) from None
             if not isinstance(row, Mapping):
                 raise CircleCIAttemptAuthorizationError("dispatch record is malformed")
             if row.get("tenant_id") != self.tenant_id or row.get("attempt_id") != attempt:
                 raise CircleCIAttemptAuthorizationError("dispatch record scope does not match")
+            if row.get("principal_id") != self.principal_id:
+                raise CircleCIAttemptAuthorizationError("dispatch principal scope does not match")
             assigned_worker = row.get("worker_id")
             if not isinstance(assigned_worker, str) or assigned_worker != self.worker_id:
                 raise CircleCIAttemptAuthorizationError(
@@ -95,7 +105,9 @@ class PostgresCircleCIAttemptAuthorizer:
             if row.get("state") != "triggered":
                 raise CircleCIAttemptAuthorizationError("attempt has no confirmed CircleCI pipeline")
             if row.get("parent_attempt_state") not in {"published", "running"}:
-                raise CircleCIAttemptAuthorizationError("parent validation attempt is terminal, abandoned, or not active")
+                raise CircleCIAttemptAuthorizationError(
+                    "parent validation attempt is terminal, abandoned, or not active"
+                )
             project_id = _uuid(row.get("circleci_project_id"), "persisted CircleCI project ID")
             pipeline_id = _uuid(row.get("circleci_pipeline_id"), "persisted CircleCI pipeline ID")
             identity_project = _uuid(getattr(identity, "project_id", None), "OIDC project ID")
@@ -105,7 +117,9 @@ class PostgresCircleCIAttemptAuthorizer:
             if not isinstance(project_slug, str) or not project_slug:
                 raise CircleCIAttemptAuthorizationError("persisted CircleCI project slug is invalid")
             if self.expected_project_slug is not None and project_slug != self.expected_project_slug:
-                raise CircleCIAttemptAuthorizationError("persisted CircleCI project slug does not match configured project")
+                raise CircleCIAttemptAuthorizationError(
+                    "persisted CircleCI project slug does not match configured project"
+                )
             verifier = CircleCIPipelineLineageVerifier(
                 get_json=self.get_json,
                 expected_project_slug=project_slug,
@@ -115,9 +129,13 @@ class PostgresCircleCIAttemptAuthorizer:
             )
             verifier.verify(pipeline_id=pipeline_id, identity=identity)
             return self.worker_id
-        except CircleCIAttemptAuthorizationError:
+        except (CircleCIAttemptAuthorizationError, CircleCIAttemptAuthorizationUnavailable):
             raise
         except CircleCILineageError as exc:
-            raise CircleCIAttemptAuthorizationError("CircleCI pipeline/workflow/job lineage was not proven") from exc
+            raise CircleCIAttemptAuthorizationError(
+                "CircleCI pipeline/workflow/job lineage was not proven"
+            ) from exc
         except Exception:
-            raise CircleCIAttemptAuthorizationError("CircleCI attempt authorization failed closed") from None
+            raise CircleCIAttemptAuthorizationUnavailable(
+                "CircleCI attempt authorization is unavailable"
+            ) from None

@@ -95,7 +95,7 @@ Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all forty migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all forty-two migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
@@ -528,3 +528,6 @@ this function and on the migration-038 replay-consumption function only; it
 receives no SELECT/UPDATE access to dispatch or queue tables. A separately
 provisioned LOGIN role must be granted membership in this NOLOGIN group and
 used only by the dedicated CircleCI claim endpoint.
+
+
+42. `042_circleci_dispatch_principal_scope.sql` persists the scheduler principal on each CircleCI dispatch, tightens forced RLS to that principal, and adds a narrow SECURITY DEFINER resolver. The resolver returns only the active tenant/principal for a verified attempt, pinned project, pipeline definition, and worker identity. It refuses unresolved pre-existing dispatch rows, enforces immutable principal ownership, and creates the function-only `omnis_validation_circleci_exchange_login` identity, which inherits a NOLOGIN capability group with EXECUTE only on the two narrow resolver/authorization functions and no direct tenant-table privileges. Production dispatch ledgers were empty when this additive migration was prepared; reconcile any non-empty rows before applying it.

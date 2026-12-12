@@ -14,7 +14,10 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from .circleci_attempt_authorizer import CircleCIAttemptAuthorizationError
+from .circleci_attempt_authorizer import (
+    CircleCIAttemptAuthorizationError,
+    CircleCIAttemptAuthorizationUnavailable,
+)
 from .circleci_oidc import CircleCIOIDCError
 from .validation_worker_credentials import (
     WORKER_CREDENTIAL_AUDIENCE,
@@ -74,7 +77,9 @@ def create_circleci_credential_exchange_router(
         raise CircleCICredentialRouteConfigurationError("CircleCI credential exchange requires OIDC V3")
     for claim in ("allowed_checkout_ref", "allowed_config_source", "allowed_config_ref"):
         if not isinstance(getattr(verifier, claim, None), str) or not getattr(verifier, claim):
-            raise CircleCICredentialRouteConfigurationError("CircleCI OIDC V3 verifier must pin checkout and config provenance")
+            raise CircleCICredentialRouteConfigurationError(
+                "CircleCI OIDC V3 verifier must pin checkout and config provenance"
+            )
     if not callable(resolve_scope) or not callable(authorizer_factory):
         raise CircleCICredentialRouteConfigurationError("trusted scope resolver and authorizer factory are required")
     if worker_signing_private_key is None:
@@ -117,7 +122,13 @@ def create_circleci_credential_exchange_router(
 
         authorization = request.headers.get("authorization", "")
         scheme, separator, oidc_token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not separator or not oidc_token or oidc_token != oidc_token.strip() or " " in oidc_token:
+        if (
+            scheme.lower() != "bearer"
+            or not separator
+            or not oidc_token
+            or oidc_token != oidc_token.strip()
+            or " " in oidc_token
+        ):
             raise HTTPException(status_code=401, detail="circleci_oidc_token_required")
         if len(oidc_token) > _MAX_OIDC_TOKEN_BYTES:
             raise HTTPException(status_code=401, detail="circleci_oidc_token_invalid")
@@ -127,6 +138,9 @@ def create_circleci_credential_exchange_router(
             identity = await run_in_threadpool(verifier.verify, oidc_token)
         except CircleCIOIDCError:
             raise HTTPException(status_code=401, detail="circleci_identity_not_authorized") from None
+
+        request.state.circleci_attempt_id = attempt_id
+        request.state.circleci_identity = identity
 
         try:
             scope = await resolve_scope(request)
@@ -150,6 +164,10 @@ def create_circleci_credential_exchange_router(
                 audience=WORKER_CREDENTIAL_AUDIENCE,
             )
             return {"credential": credential, "token_type": "Bearer", "expires_in": lifetime_seconds}
+        except CircleCIAttemptAuthorizationUnavailable:
+            raise HTTPException(
+                status_code=503, detail="circleci_attempt_authorization_unavailable"
+            ) from None
         except CircleCIAttemptAuthorizationError:
             raise HTTPException(status_code=401, detail="circleci_identity_not_authorized") from None
         except WorkerCredentialError:

@@ -13,7 +13,7 @@ from .circleci_pipeline_trigger import CIRCLECI_WORKER_COST_ACK, _fingerprint, _
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _PROJECT_SLUG = re.compile(r"^(gh|github|bitbucket|bb|circleci)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_SOURCE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SOURCE = re.compile(r"^(?:github\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
 class CircleCIPipelineDispatchLedgerError(ValueError):
@@ -60,7 +60,7 @@ class PostgresCircleCIPipelineDispatchLedger:
     def _dict(row: Any) -> dict[str, Any]:
         if not isinstance(row, dict):
             raise CircleCIPipelineDispatchLedgerError("database returned an invalid dispatch record")
-        for key in ("dispatch_id", "tenant_id", "attempt_id", "circleci_project_id",
+        for key in ("dispatch_id", "tenant_id", "principal_id", "attempt_id", "circleci_project_id",
                     "pipeline_definition_id", "circleci_pipeline_id"):
             if row.get(key) is not None:
                 row[key] = str(row[key])
@@ -119,17 +119,17 @@ class PostgresCircleCIPipelineDispatchLedger:
                 self._scope(cur, tenant, principal)
                 cur.execute(
                     """INSERT INTO omnis.tenant_circleci_pipeline_dispatch
-                       (tenant_id, attempt_id, circleci_project_id, circleci_project_slug,
+                       (tenant_id, principal_id, attempt_id, circleci_project_id, circleci_project_slug,
                         pipeline_definition_id, checkout_source, checkout_ref,
                         config_source, config_ref, snapshot_sha256, patch_sha256,
                         request_fingerprint)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       RETURNING dispatch_id, tenant_id, attempt_id, circleci_project_id,
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       RETURNING dispatch_id, tenant_id, principal_id, attempt_id, circleci_project_id,
                          circleci_project_slug, pipeline_definition_id, checkout_source,
                          checkout_ref, config_source, config_ref, snapshot_sha256,
                          patch_sha256, request_fingerprint, state, circleci_pipeline_id,
                          failure_code, created_at, triggering_at, triggered_at""",
-                    (tenant, attempt, project, project_slug, definition, checkout_source,
+                    (tenant, principal, attempt, project, project_slug, definition, checkout_source,
                      checkout_ref, config_source, config_ref, snapshot_sha256,
                      patch_sha256, fingerprint),
                 )
@@ -144,7 +144,7 @@ class PostgresCircleCIPipelineDispatchLedger:
             with db.cursor() as cur:
                 self._scope(cur, tenant, principal)
                 cur.execute(
-                    """SELECT dispatch.dispatch_id, dispatch.tenant_id, dispatch.attempt_id,
+                    """SELECT dispatch.dispatch_id, dispatch.tenant_id, dispatch.principal_id, dispatch.attempt_id,
                          dispatch.circleci_project_id, dispatch.circleci_project_slug,
                          dispatch.pipeline_definition_id, dispatch.checkout_source,
                          dispatch.checkout_ref, dispatch.config_source, dispatch.config_ref,
@@ -196,7 +196,7 @@ class PostgresCircleCIPipelineDispatchLedger:
                     f"""UPDATE omnis.tenant_circleci_pipeline_dispatch
                         SET {", ".join(assignments)}
                         WHERE tenant_id=%s AND attempt_id=%s AND state=%s
-                        RETURNING dispatch_id, tenant_id, attempt_id, circleci_project_id,
+                        RETURNING dispatch_id, tenant_id, principal_id, attempt_id, circleci_project_id,
                           circleci_project_slug, pipeline_definition_id, checkout_source,
                           checkout_ref, config_source, config_ref, snapshot_sha256,
                           patch_sha256, request_fingerprint, state, circleci_pipeline_id,

@@ -23,6 +23,7 @@ TENANT = str(uuid4())
 PRINCIPAL = str(uuid4())
 ORGANIZATION = str(uuid4())
 PROJECT = str(uuid4())
+PIPELINE_DEFINITION = str(uuid4())
 WORKFLOW = str(uuid4())
 JOB = str(uuid4())
 ATTEMPT = str(uuid4())
@@ -50,19 +51,18 @@ def configured_env():
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_HTTPS_TERMINATION_CONFIRMED": "true",
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_TRANSPORT_SECRET": TRANSPORT_SECRET,
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL": (
-            "postgresql://omnis_validation_scheduler_login:secret@db.example/omnis"
+            "postgresql://omnis_validation_circleci_exchange_login:secret@db.example/omnis"
         ),
-        "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_TENANT_ID": TENANT,
-        "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_PRINCIPAL_ID": PRINCIPAL,
         "OMNIS_CIRCLECI_ORGANIZATION_ID": ORGANIZATION,
         "OMNIS_CIRCLECI_PROJECT_ID": PROJECT,
+        "OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID": PIPELINE_DEFINITION,
         "OMNIS_CIRCLECI_PROJECT_SLUG": "gh/Leonydis138/all-projects",
         "OMNIS_CIRCLECI_CHECKOUT_SOURCE": "github.com/Leonydis138/all-projects",
         "OMNIS_CIRCLECI_CHECKOUT_REF": "refs/heads/main",
         "OMNIS_CIRCLECI_CONFIG_SOURCE": "github.com/Leonydis138/all-projects",
         "OMNIS_CIRCLECI_CONFIG_REF": "refs/heads/main",
         "OMNIS_CIRCLECI_WORKER_ID": WORKER,
-        "OMNIS_CIRCLECI_WORKER_JOB_NAME": "omnis-validation-worker",
+        "OMNIS_CIRCLECI_WORKER_JOB_NAME": "omnis-validation-attempt",
         "OMNIS_CIRCLECI_READ_API_TOKEN": "circleci-read-token",
         "OMNIS_CIRCLECI_WORKER_CREDENTIAL_PRIVATE_KEY_B64": _seed(key),
         "OMNIS_CIRCLECI_WORKER_PUBLIC_KEYS_JSON": json.dumps({key_id: encoded_public_key}),
@@ -86,8 +86,27 @@ class FakeOIDCVerifier:
         )
 
 
+class FakeScopeResolver:
+    def __init__(self, *, connect_factory):
+        self.connect_factory = connect_factory
+
+    def resolve(self, *, attempt_id, project_id, project_slug, pipeline_definition_id, worker_id):
+        assert attempt_id == ATTEMPT
+        assert project_id == PROJECT
+        assert project_slug == "gh/Leonydis138/all-projects"
+        assert pipeline_definition_id == PIPELINE_DEFINITION
+        assert worker_id == WORKER
+        return {"tenant_id": TENANT, "principal_id": PRINCIPAL}
+
+
 class FakeAuthorizer:
+    def __init__(self, **kwargs):
+        self.tenant_id = kwargs["tenant_id"]
+        self.principal_id = kwargs["principal_id"]
+
     def __call__(self, identity, attempt_id):
+        assert self.tenant_id == TENANT
+        assert self.principal_id == PRINCIPAL
         assert identity.project_id == PROJECT
         assert attempt_id == ATTEMPT
         return WORKER
@@ -96,6 +115,10 @@ class FakeAuthorizer:
 def _patch_runtime(monkeypatch):
     monkeypatch.setattr(runtime, "CircleCIOIDCVerifier", lambda **_kwargs: FakeOIDCVerifier())
     monkeypatch.setattr(runtime, "CircleCIAPIv2Reader", lambda **_kwargs: object())
+    monkeypatch.setattr(
+        runtime, "PostgresCircleCIScopeResolver",
+        lambda **kwargs: FakeScopeResolver(**kwargs),
+    )
     monkeypatch.setattr(
         runtime, "PostgresCircleCIAttemptAuthorizer",
         lambda **_kwargs: FakeAuthorizer(),
@@ -113,12 +136,12 @@ def test_enabled_exchange_requires_complete_configuration():
         })
 
 
-def test_exchange_requires_the_dedicated_scheduler_login_role():
+def test_exchange_requires_the_function_only_exchange_login_role():
     env, _ = configured_env()
     env["OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL"] = (
         "postgresql://neondb_owner:secret@db.example/omnis"
     )
-    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="scheduler_login"):
+    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="omnis_validation_circleci_exchange_login"):
         runtime.build_circleci_credential_exchange_router_from_env(env)
 
 
@@ -191,3 +214,11 @@ def test_exchange_rejects_missing_transport_secret_before_attempt_authorization(
     )
     assert response.status_code == 401
     assert response.json() == {"detail": "exchange_transport_not_authorized"}
+
+
+def test_runtime_rejects_noncanonical_checkout_and_config_sources(monkeypatch):
+    _patch_runtime(monkeypatch)
+    env = configured_env()
+    env["OMNIS_CIRCLECI_CHECKOUT_SOURCE"] = "attacker.example/owner/repo"
+    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="source"):
+        runtime.build_circleci_credential_exchange_router_from_env(env)

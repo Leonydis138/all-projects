@@ -23,6 +23,7 @@ class FakeLedger:
     def __init__(self, **overrides):
         self.row = {
             "tenant_id": TENANT,
+            "principal_id": PRINCIPAL,
             "attempt_id": ATTEMPT,
             "circleci_project_id": PROJECT,
             "circleci_project_slug": SLUG,
@@ -40,7 +41,7 @@ class FakeLedger:
 
 
 class FakeCircleCI:
-    def __init__(self, *, job_name="omnis-validation-worker", job_status="running"):
+    def __init__(self, *, job_name="omnis-validation-attempt", job_status="running"):
         self.calls = []
         self.job_name = job_name
         self.job_status = job_status
@@ -67,7 +68,7 @@ def build(ledger=None, api=None):
         tenant_id=TENANT,
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
-        expected_job_name="omnis-validation-worker",
+        expected_job_name="omnis-validation-attempt",
     )
 
 
@@ -91,7 +92,13 @@ def test_rejects_dispatch_without_confirmed_trigger(state):
         authorize(identity, ATTEMPT)
 
 
-@pytest.mark.parametrize("parent_state", ["passed", "failed", "blocked", "cancelled", "timed_out", "infrastructure_error", "abandoned", "prepared", "publishing"])
+@pytest.mark.parametrize(
+    "parent_state",
+    [
+        "passed", "failed", "blocked", "cancelled", "timed_out",
+        "infrastructure_error", "abandoned", "prepared", "publishing",
+    ],
+)
 def test_rejects_terminal_abandoned_or_not_yet_active_parent_attempt(parent_state):
     api = FakeCircleCI()
     authorize = build(FakeLedger(parent_attempt_state=parent_state), api)
@@ -116,7 +123,7 @@ def test_rejects_attempt_assigned_to_a_different_worker_before_circleci_lookup()
         tenant_id=TENANT,
         principal_id=PRINCIPAL,
         worker_id="trusted-worker",
-        expected_job_name="omnis-validation-worker",
+        expected_job_name="omnis-validation-attempt",
     )
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
 
@@ -135,7 +142,7 @@ def test_rejects_pipeline_lineage_mismatch():
     authorize = PostgresCircleCIAttemptAuthorizer(
         ledger=FakeLedger(), get_json=WrongPipeline(), tenant_id=TENANT,
         principal_id=PRINCIPAL, worker_id="trusted-worker",
-        expected_job_name="omnis-validation-worker",
+        expected_job_name="omnis-validation-attempt",
     )
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
     with pytest.raises(CircleCIAttemptAuthorizationError, match="lineage"):
@@ -175,7 +182,7 @@ def test_rejects_row_scope_mismatch():
 
 def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
     statements = []
-    row = {"tenant_id": TENANT, "attempt_id": ATTEMPT, "worker_id": "trusted-worker"}
+    row = {"tenant_id": TENANT, "principal_id": PRINCIPAL, "attempt_id": ATTEMPT, "worker_id": "trusted-worker"}
 
     class Cursor:
         def __enter__(self):
@@ -210,4 +217,12 @@ def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
     assert "JOIN omnis.tenant_validation_dispatch AS parent" in select
     assert "parent.worker_id" in select
     assert "parent.state AS parent_attempt_state" in select
+    assert result["principal_id"] == PRINCIPAL
     assert result["worker_id"] == "trusted-worker"
+
+
+def test_rejects_dispatch_principal_scope_mismatch():
+    authorize = build(FakeLedger(principal_id=str(uuid4())))
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="principal scope"):
+        authorize(identity, ATTEMPT)
