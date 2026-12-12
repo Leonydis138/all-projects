@@ -1,33 +1,31 @@
 -- Dedicated database capability for the generic signed-manifest worker claim endpoint.
 -- The worker may read a dispatch manifest and atomically transition only
 -- state/started_at; it cannot prepare, publish, cancel, or complete attempts.
+-- Passwords are deliberately provisioned out-of-band after this migration.
 DO $migration$
-DECLARE
-    role_exists BOOLEAN;
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_dispatch_claim') THEN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (
+        'omnis_validation_dispatch_claim',
+        'omnis_validation_dispatch_claim_login'
+    )) THEN
         RAISE EXCEPTION
-            'omnis_validation_dispatch_claim already exists; audit its memberships, ownership, and ACLs before applying migration 041';
+            'a migration 041 role name already exists; audit memberships, ownership, and ACLs before applying this migration';
     END IF;
 
-    CREATE ROLE omnis_validation_dispatch_claim NOLOGIN INHERIT
-        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    EXECUTE
+        'CREATE ROLE omnis_validation_dispatch_claim NOLOGIN INHERIT '
+        'NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS';
 
-    GRANT USAGE ON SCHEMA omnis TO omnis_validation_dispatch_claim;
-    GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim;
-    GRANT UPDATE (state, started_at) ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim;
-    GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ)
-        TO omnis_validation_dispatch_claim;
+    EXECUTE
+        'CREATE ROLE omnis_validation_dispatch_claim_login LOGIN INHERIT '
+        'NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS '
+        'CONNECTION LIMIT 10';
 
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_dispatch_claim_login') THEN
-        RAISE EXCEPTION
-            'omnis_validation_dispatch_claim_login already exists; audit memberships, ownership, and ACLs before applying migration 041';
-    END IF;
-
-    CREATE ROLE omnis_validation_dispatch_claim_login LOGIN INHERIT
-        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-        CONNECTION LIMIT 10;
-    GRANT omnis_validation_dispatch_claim TO omnis_validation_dispatch_claim_login;
+    EXECUTE 'GRANT USAGE ON SCHEMA omnis TO omnis_validation_dispatch_claim';
+    EXECUTE 'GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim';
+    EXECUTE 'GRANT UPDATE (state, started_at) ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_validation_dispatch_claim';
+    EXECUTE 'GRANT omnis_validation_dispatch_claim TO omnis_validation_dispatch_claim_login';
 END;
 $migration$;
 
