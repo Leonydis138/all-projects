@@ -1,6 +1,6 @@
 # OMNIS CircleCI per-attempt dispatch design
 
-**Status:** migrations 032–033, the one-shot trigger/ledger adapters, CircleCI pipeline/workflow/job lineage verification, and the PostgreSQL-backed OIDC attempt authorizer/credential-exchange router factory are implemented with contract tests. PR #441 adds parent-attempt lifecycle enforcement; PR #442 adds durable one-time worker claim credential consumption and migration 038. Scheduler wiring, the dedicated one-attempt machine workflow, live CircleCI execution, and operational acceptance remain outstanding.
+**Status (2026-12-12):** migrations 032–040, the one-shot trigger/ledger adapters, CircleCI pipeline/workflow/job lineage verification, the scheduler publisher wiring (PR #445), and the conditional API OIDC credential-exchange route (PR #450) are implemented with contract tests. Migration 040 provisions five dedicated runtime LOGIN identities, currently passwordless. The scheduler and OIDC route remain disabled in production because runtime secrets and service boundaries are not configured. The dedicated one-attempt worker job, artifact download/upload flow for CircleCI, lease/cancellation handling, live CircleCI execution, and operational acceptance remain outstanding.
 
 **Scope:** define the missing CircleCI-specific dispatch layer between the existing OMNIS validation scheduler and CircleCI's GitHub App pipeline-run API. This document deliberately does not replace the existing tenant validation dispatch ledger or PostgreSQL queue.
 
@@ -65,7 +65,7 @@ A row in `triggered` requires a valid CircleCI pipeline UUID and acknowledgement
 
 ## 3. Trigger adapter contract
 
-Implemented as `omnis/circleci_pipeline_trigger.py` with a PostgreSQL adapter in `omnis/postgres_circleci_pipeline_dispatch.py`. The adapter is not yet wired into the scheduler service or enabled in any deployment.
+Implemented as `omnis/circleci_pipeline_trigger.py` with a PostgreSQL adapter in `omnis/postgres_circleci_pipeline_dispatch.py`. PR #445 wires the adapter into the scheduler publisher; it remains disabled in deployment until its pinned CircleCI settings and secrets are provisioned.
 
 Responsibilities:
 
@@ -85,7 +85,7 @@ The CircleCI API token belongs only in the isolated scheduler's secret environme
 
 ## 4. OIDC V3 attempt authorizer
 
-`omnis.circleci_attempt_authorizer.PostgresCircleCIAttemptAuthorizer` is implemented behind the opt-in `create_circleci_credential_exchange_router` factory. It uses the tenant-scoped dispatch ledger and `CircleCIPipelineLineageVerifier` to bind the verified OIDC project/workflow/job identity to the exact persisted CircleCI pipeline. PR #441 also ensures that the parent OMNIS attempt is still `published` or `running` before authorizing credentials; PR #442 adds durable one-time claim credential consumption backed by migration 038. These safeguards are merged and contract-tested, but the route is not mounted in production or verified against a live CircleCI execution.
+`omnis.circleci_attempt_authorizer.PostgresCircleCIAttemptAuthorizer` is implemented behind the opt-in `create_circleci_credential_exchange_router` factory. PR #450 adds the fail-closed conditional API mount, pinned CircleCI OIDC V3 provenance/JWKS, a fixed server-side tenant/principal scope authenticated by a dedicated transport secret, and a short-lived attempt-bound worker credential. PR #441 enforces active parent-attempt lifecycle and PR #442 adds durable one-time claim credential replay protection. The code is present in the production API, but the route is disabled because its environment settings are absent; it has not been verified against a live CircleCI execution.
 
 The implementation must:
 
@@ -156,7 +156,7 @@ Unit tests with injected fake HTTP and clock providers:
 
 Migration tests:
 
-- migration sequence remains contiguous at 032;
+- migration sequence remains contiguous through 040;
 - table has ENABLE and FORCE ROW LEVEL SECURITY;
 - uniqueness, foreign keys, digest checks, immutable identity and state transitions are tested;
 - runtime role can perform only the intended column-scoped operations;
@@ -179,9 +179,9 @@ The current implementation consists of:
 
 The trigger adapter accepts only a persisted prepared record and the three approved non-secret parameters (attempt UUID, snapshot digest, patch digest). The API token is supplied only as an in-memory constructor secret and is used only in the Authorization header. The production transport enforces TLS verification, disables redirects, uses a bounded timeout and response body, and performs no retry.
 
-This adapter is not yet invoked by the scheduler runtime. There is no automatic or live CircleCI trigger. The read-side lineage verifier and production-shaped authenticated API v2 reader are implemented in `omnis/circleci_lineage.py`. The PostgreSQL-backed OIDC attempt authorizer and opt-in HTTPS credential-exchange router factory are implemented; PR #441 adds the parent-attempt lifecycle check and PR #442 adds one-time claim credential replay protection. Scheduler integration remains outstanding: the scheduler service does not yet create and trigger the CircleCI dispatch record as part of its authoritative attempt lifecycle. Fake-transport tests are not operational acceptance.
+PR #445 wires this adapter into the scheduler runtime's opt-in CircleCI publisher. No automatic or live CircleCI trigger is active in production because the feature flags, pinned project/definition/ref settings, API token, and dedicated runtime DSNs are not configured. The read-side lineage verifier and authenticated API v2 reader are implemented in `omnis/circleci_lineage.py`. PR #450 conditionally mounts the OIDC credential-exchange router with pinned V3 provenance and fixed server-side scope; it remains disabled until its secrets are provisioned. Fake-transport tests are not operational acceptance.
 
 
 ## 11. CircleCI GitHub App slug compatibility and lineage verifier
 
-Migration 033 widens the migration-032 slug constraint for CircleCI's GitHub App project slug form (`circleci/{organization UUID}/{project UUID}`), while retaining legacy VCS slug formats. `omnis/circleci_lineage.py` verifies the exact persisted pipeline UUID, configured project slug, OIDC workflow UUID, and OIDC job UUID using CircleCI API v2 read endpoints. It bounds pagination, rejects duplicate resource IDs and repeated cursors, and fails closed on missing or mismatched lineage. The verifier accepts an injected reader; `CircleCIAPIv2Reader` supplies a production-shaped bearer-token HTTPS reader with bounded response handling. The PostgreSQL-backed attempt authorizer and opt-in credential-exchange router factory are implemented, but neither is deployed. PR #441 enforces the active parent-attempt lifecycle and PR #442 adds durable one-time claim credential replay protection. Scheduler integration, the dedicated one-attempt machine workflow, live-provider execution, and operational acceptance remain outstanding. Tests use a fake reader and are not live-provider or operational acceptance.
+Migration 033 widens the migration-032 slug constraint for CircleCI's GitHub App project slug form (`circleci/{organization UUID}/{project UUID}`), while retaining legacy VCS slug formats. `omnis/circleci_lineage.py` verifies the exact persisted pipeline UUID, configured project slug, OIDC workflow UUID, and OIDC job UUID using CircleCI API v2 read endpoints. It bounds pagination, rejects duplicate resource IDs and repeated cursors, and fails closed on missing or mismatched lineage. The verifier accepts an injected reader; `CircleCIAPIv2Reader` supplies a production-shaped bearer-token HTTPS reader with bounded response handling. PR #450 mounts the OIDC route conditionally, but it remains disabled and has not been verified against live CircleCI. The scheduler publisher is wired by PR #445 but also remains disabled. The dedicated one-attempt machine workflow, artifact handoff, live-provider execution, and operational acceptance remain outstanding. Tests use fake readers and transports and are not live-provider or operational acceptance.
