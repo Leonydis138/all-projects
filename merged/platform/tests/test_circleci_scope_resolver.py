@@ -12,6 +12,7 @@ from omnis.postgres_circleci_pipeline_dispatch import (
 from omnis.circleci_credential_exchange_runtime import (
     CircleCIScopeDatabaseUnavailable,
     CircleCIScopeResolutionError,
+    PostgresCircleCIExchangeLedger,
     PostgresCircleCIScopeResolver,
 )
 
@@ -239,3 +240,61 @@ def test_scope_resolver_distinguishes_database_outage_from_unauthorized_attempt(
             worker_id=WORKER,
         )
     assert "private connection detail" not in str(error.value)
+
+
+def test_exchange_ledger_reads_only_the_narrow_authorization_function():
+    row = {
+        "tenant_id": TENANT,
+        "principal_id": PRINCIPAL,
+        "attempt_id": ATTEMPT,
+        "circleci_project_id": PROJECT,
+        "circleci_project_slug": "gh/Leonydis138/all-projects",
+        "state": "triggered",
+        "circleci_pipeline_id": str(uuid4()),
+        "worker_id": WORKER,
+        "parent_attempt_state": "published",
+    }
+    connection = _Connection(row)
+    ledger = PostgresCircleCIExchangeLedger(
+        connect_factory=lambda: connection,
+        project_id=PROJECT,
+        project_slug="gh/Leonydis138/all-projects",
+        pipeline_definition_id=DEFINITION,
+        worker_id=WORKER,
+    )
+
+    result = ledger.get(
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        attempt_id=ATTEMPT,
+    )
+
+    assert result["tenant_id"] == TENANT
+    assert result["principal_id"] == PRINCIPAL
+    assert result["circleci_pipeline_id"] == row["circleci_pipeline_id"]
+    assert "omnis.get_circleci_attempt_authorization_record" in connection._cursor.sql
+    assert connection._cursor.params == (
+        TENANT,
+        PRINCIPAL,
+        ATTEMPT,
+        PROJECT,
+        "gh/Leonydis138/all-projects",
+        DEFINITION,
+        WORKER,
+    )
+
+
+def test_exchange_ledger_returns_no_record_for_unresolved_attempt():
+    connection = _Connection(None)
+    ledger = PostgresCircleCIExchangeLedger(
+        connect_factory=lambda: connection,
+        project_id=PROJECT,
+        project_slug="gh/Leonydis138/all-projects",
+        pipeline_definition_id=DEFINITION,
+        worker_id=WORKER,
+    )
+    assert ledger.get(
+        tenant_id=TENANT,
+        principal_id=PRINCIPAL,
+        attempt_id=ATTEMPT,
+    ) is None
