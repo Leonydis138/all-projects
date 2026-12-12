@@ -87,8 +87,8 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 037_verify_validation_artifact_
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 038_worker_credential_replay_protection.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 039_circleci_worker_claim_by_attempt.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 040_validation_runtime_login_roles.sql
-
-
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 041_validation_dispatch_claim_login.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 042_circleci_dispatch_principal_scope.sql
 ```
 
 Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be wrapped in an explicit transaction. If an interrupted concurrent index build leaves an invalid index, inspect `pg_index.indisvalid`, drop that invalid index with `DROP INDEX CONCURRENTLY omnis.evidence_idempotency_key_uq`, and rerun migration 004.
