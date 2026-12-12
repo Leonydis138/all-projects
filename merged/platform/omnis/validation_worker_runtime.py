@@ -240,7 +240,6 @@ def build_worker_result_router_from_env(environ: Mapping[str, str] | None = None
         trusted_public_keys=credential_keys,
         trusted_worker_ids=credential_workers,
         audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
-        replay_guard=PostgresWorkerCredentialReplayGuard(dsn=dsn),
     )
     collector = PostgresValidationEvidenceCollector(
         dsn,
