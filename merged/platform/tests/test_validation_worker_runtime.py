@@ -27,7 +27,7 @@ def configured_env():
     env = {
         "OMNIS_VALIDATION_WORKER_CLAIM_ENABLED": "true",
         "OMNIS_VALIDATION_WORKER_HTTPS_TERMINATION_CONFIRMED": "true",
-        "OMNIS_VALIDATION_DISPATCH_DATABASE_URL": "postgresql://omnis_validation_scheduler_login:secret@db.example/omnis",
+        "OMNIS_VALIDATION_DISPATCH_DATABASE_URL": "postgresql://omnis_validation_dispatch_claim_login:secret@db.example/omnis",
         "OMNIS_VALIDATION_DISPATCH_PRINCIPAL_ID": str(uuid4()),
         "OMNIS_VALIDATION_WORKER_PUBLIC_KEYS_JSON": json.dumps({
             key_id: base64.urlsafe_b64encode(public).decode("ascii").rstrip("=")
@@ -193,10 +193,10 @@ def test_circleci_worker_claim_endpoint_requires_https_before_authentication():
     assert response.json()["detail"] == "https_required"
 
 
-def test_worker_dispatch_database_requires_dedicated_scheduler_login():
+def test_worker_dispatch_database_requires_dedicated_dispatch_claim_login():
     env, _, _ = configured_env()
     env["OMNIS_VALIDATION_DISPATCH_DATABASE_URL"] = (
         "postgresql://neondb_owner:secret@db.example/omnis"
     )
-    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="omnis_validation_scheduler_login"):
+    with pytest.raises(WorkerClaimRuntimeConfigurationError, match="omnis_validation_dispatch_claim_login"):
         build_worker_claim_router_from_env(env)

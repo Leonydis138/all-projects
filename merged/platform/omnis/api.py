@@ -43,16 +43,6 @@ from .source_fetch import (
     acquire_and_attest,
     public_key_document,
 )
-from .circleci_credential_exchange_runtime import (
-    build_circleci_credential_exchange_router_from_env,
-)
-from .validation_worker_runtime import (
-    build_worker_claim_router_from_env,
-    build_worker_result_router_from_env,
-    build_circleci_worker_claim_router_from_env,
-)
-from .validation_artifact_runtime import build_artifact_transfer_router_from_env
-
 
 sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
@@ -123,32 +113,6 @@ tenant_assistant = TenantAssistantStore(config.DATABASE_URL) if config.DATABASE_
 tenant_usage = TenantUsageStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_engineering_jobs = EngineeringJobStore(config.DATABASE_URL) if config.DATABASE_URL else None
 tenant_code_analysis = TenantCodeAnalysisStore(config.DATABASE_URL) if config.DATABASE_URL else None
-# The remote worker claim endpoint is opt-in and requires a dedicated control-plane
-# DSN, provisioned worker keys, a fixed principal, and confirmed HTTPS termination.
-_worker_claim_router = build_worker_claim_router_from_env()
-if _worker_claim_router is not None:
-    app.include_router(_worker_claim_router, prefix="/v1")
-# CircleCI's OIDC credential exchange is opt-in and uses pinned V3 provenance,
-# authenticated transport scope, and a tenant-scoped persisted-pipeline authorizer.
-_circleci_credential_exchange_router = build_circleci_credential_exchange_router_from_env()
-if _circleci_credential_exchange_router is not None:
-    app.include_router(_circleci_credential_exchange_router, prefix="/v1")
-
-# CircleCI's per-attempt worker uses an attempt-only claim capability backed by
-# a dedicated function-only database role; it never receives queue/table access.
-_circleci_worker_claim_router = build_circleci_worker_claim_router_from_env()
-if _circleci_worker_claim_router is not None:
-    app.include_router(_circleci_worker_claim_router, prefix="/v1")
-_worker_result_router = build_worker_result_router_from_env()
-if _worker_result_router is not None:
-    app.include_router(_worker_result_router, prefix="/v1")
-
-# Artifact transfer is opt-in and uses its own non-owner database role, keyring,
-# private volume, and HTTPS confirmation. It never inherits the API DSN.
-_artifact_transfer_router = build_artifact_transfer_router_from_env()
-if _artifact_transfer_router is not None:
-    app.include_router(_artifact_transfer_router, prefix="/v1")
-
 STATIC = Path(__file__).parent / "static"
 _HEALTH_CACHE_TTL_SECONDS = 2.0
 _health_lock = threading.Lock()
