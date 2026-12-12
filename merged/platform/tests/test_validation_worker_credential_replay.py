@@ -80,6 +80,8 @@ def test_replay_migration_is_narrow_and_durable():
     assert "SET search_path = pg_catalog" in migration
     assert "SET row_security = off" in migration
     assert "ON CONFLICT (token_id) DO NOTHING" in migration
+    assert "LIMIT 500" in migration
+    assert "INTERVAL '1 day'" in migration
     assert "REVOKE ALL ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) FROM PUBLIC" in migration
     assert "GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_validation_scheduler" in migration
     assert "GRANT SELECT" not in migration
