@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -9,7 +10,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 if str(REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(REPOSITORY_ROOT))
 
-from scripts import omnis_live_probe
+omnis_live_probe = importlib.import_module("scripts.omnis_live_probe")
 
 
 class _RedirectingOpener:
@@ -24,7 +25,7 @@ class _RedirectingOpener:
 def test_live_probe_does_not_forward_tenant_bearer_token_on_redirect(monkeypatch):
     opener = _RedirectingOpener()
     monkeypatch.setattr(omnis_live_probe, "_OPENER", opener)
-    status, headers, body, _elapsed = omnis_live_probe.request(
+    status, _headers, _body, _elapsed = omnis_live_probe.request(
         "GET",
         "https://omnis-api.example/v1/identity/me",
         headers={"Authorization": "Bearer short-lived-tenant-token"},
