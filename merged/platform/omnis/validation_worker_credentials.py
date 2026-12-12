@@ -67,10 +67,25 @@ class WorkerCredentialReplayGuard(Protocol):
 class PostgresWorkerCredentialReplayGuard:
     """Persist one-use worker credential IDs through a narrow database function."""
 
-    def __init__(self, *, connect_factory: Any) -> None:
-        if not callable(connect_factory):
-            raise ValueError("worker credential replay connection factory is required")
+    def __init__(self, *, dsn: str | None = None, connect_factory: Any = None) -> None:
+        if (dsn is None) == (connect_factory is None):
+            raise ValueError("provide exactly one worker credential replay DSN or connection factory")
+        if dsn is not None and (not isinstance(dsn, str) or not dsn.strip()):
+            raise ValueError("worker credential replay DSN is invalid")
+        if connect_factory is not None and not callable(connect_factory):
+            raise ValueError("worker credential replay connection factory is invalid")
+        self.dsn = dsn
         self.connect_factory = connect_factory
+
+    def _connect(self):
+        if self.connect_factory is not None:
+            return self.connect_factory()
+        try:
+            from psycopg.rows import tuple_row
+            from .postgres_connection import connect_postgres
+            return connect_postgres(self.dsn, tuple_row, statement_timeout_ms=5000)
+        except Exception:
+            raise RuntimeError("worker credential replay store is unavailable") from None
 
     def consume(self, *, token_id: str, expires_at: datetime) -> bool:
         try:
@@ -79,7 +94,7 @@ class PostgresWorkerCredentialReplayGuard:
             return False
         if canonical != token_id or expires_at.tzinfo is None or expires_at.utcoffset() is None:
             return False
-        with self.connect_factory() as db:
+        with self._connect() as db:
             row = db.execute(
                 "SELECT omnis.consume_validation_worker_credential(%s, %s)",
                 (canonical, expires_at),
