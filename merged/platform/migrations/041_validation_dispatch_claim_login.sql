@@ -22,6 +22,7 @@ BEGIN
         'CONNECTION LIMIT 10';
 
     EXECUTE 'GRANT USAGE ON SCHEMA omnis TO omnis_validation_dispatch_claim';
+    EXECUTE 'GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership TO omnis_validation_dispatch_claim';
     EXECUTE 'GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim';
     EXECUTE 'GRANT UPDATE (state, started_at) ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim';
     EXECUTE 'GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_validation_dispatch_claim';
