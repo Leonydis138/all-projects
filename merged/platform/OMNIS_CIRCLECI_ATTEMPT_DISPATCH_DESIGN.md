@@ -1,6 +1,6 @@
 # OMNIS CircleCI per-attempt dispatch design
 
-**Status:** partially implemented in migrations 032–033, the one-shot trigger/ledger adapters, and an injected-reader CircleCI pipeline/workflow/job lineage verifier with contract tests. Scheduler wiring, OIDC attempt authorization, live CircleCI execution, and operational acceptance remain unimplemented.
+**Status:** migrations 032–033, the one-shot trigger/ledger adapters, the CircleCI pipeline/workflow/job lineage verifier, the PostgreSQL-backed attempt authorizer, and the opt-in HTTPS OIDC credential-exchange router factory are implemented with contract tests. The credential-exchange route and authorizer were merged in PR #363. Scheduler wiring, the dedicated one-attempt machine workflow, live CircleCI execution, and operational acceptance remain outstanding.
 
 **Scope:** define the missing CircleCI-specific dispatch layer between the existing OMNIS validation scheduler and CircleCI's GitHub App pipeline-run API. This document deliberately does not replace the existing tenant validation dispatch ledger or PostgreSQL queue.
 
