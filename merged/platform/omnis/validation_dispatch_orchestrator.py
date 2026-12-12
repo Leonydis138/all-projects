@@ -118,7 +118,7 @@ class ValidationDispatchOrchestrator:
             raise ValidationDispatchOrchestrationError(
                 "prepared validation dispatch could not be published; do not reuse its attempt"
             ) from exc
-        return {
+        result = {
             "tenant_id": tenant,
             "job_id": job,
             "attempt_id": prepared["attempt_id"],
@@ -127,3 +127,6 @@ class ValidationDispatchOrchestrator:
             "state": published["state"],
             "broker_message_id": published["broker_message_id"],
         }
+        if isinstance(published.get("circleci_pipeline_id"), str):
+            result["circleci_pipeline_id"] = published["circleci_pipeline_id"]
+        return result
