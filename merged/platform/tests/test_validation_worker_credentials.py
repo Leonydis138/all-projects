@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from omnis.validation_dispatch_claim import ValidationDispatchClaimService
-from omnis.validation_protocol import key_id_for_public_key, public_key_bytes, sign_document
+from omnis.validation_protocol import canonical_json, key_id_for_public_key, public_key_bytes, sha256_hex, sign_document
 from omnis.validation_worker_credentials import (
     WORKER_ARTIFACT_TRANSFER_CREDENTIAL_AUDIENCE,
     WORKER_CREDENTIAL_AUDIENCE,
@@ -26,6 +26,33 @@ from omnis.validation_dispatch_publisher import MESSAGE_SCHEMA
 
 WORKER = "worker-vm-17"
 ATTEMPT = str(uuid4())
+
+
+class FakeAttemptClaimLedger:
+    def __init__(self):
+        self.manifest = {
+            "key_id": "scheduler-test-key",
+            "signature": "test-signature",
+            "payload": {
+                "tenant_id": str(uuid4()),
+                "job_id": str(uuid4()),
+                "attempt_id": ATTEMPT,
+                "audience": WORKER,
+            },
+        }
+        self.calls = []
+
+    def claim_for_worker_by_attempt(self, *, attempt_id, worker_id):
+        self.calls.append((attempt_id, worker_id))
+        return {
+            "tenant_id": self.manifest["payload"]["tenant_id"],
+            "job_id": self.manifest["payload"]["job_id"],
+            "attempt_id": attempt_id,
+            "worker_id": worker_id,
+            "manifest_sha256": sha256_hex(canonical_json(self.manifest)),
+            "signed_manifest": self.manifest,
+            "state": "running",
+        }
 
 
 class FakeReplayGuard:
@@ -227,6 +254,30 @@ def test_credential_cannot_be_replayed_for_a_different_attempt():
     token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
     with pytest.raises(WorkerCredentialError, match="not bound to this attempt"):
         verifier.verify(token, expected_attempt_id=str(uuid4()))
+
+
+def test_circleci_attempt_only_claim_uses_authenticated_attempt_and_worker():
+    key, _, _, verifier = fixture()
+    ledger = FakeAttemptClaimLedger()
+    service = ValidationDispatchClaimService(ledger=ledger)
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(
+        service=service, verifier=verifier,
+        route_path="/internal/validation/circleci/dispatch/claim",
+    ))
+    client = TestClient(app)
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
+    response = client.post(
+        "/internal/validation/circleci/dispatch/claim",
+        json={"attempt_id": ATTEMPT},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["attempt_id"] == ATTEMPT
+    assert payload["worker_id"] == WORKER
+    assert payload["signed_manifest"]["payload"]["attempt_id"] == ATTEMPT
+    assert ledger.calls == [(ATTEMPT, WORKER)]
 
 
 def test_claim_route_rejects_replayed_bearer_before_second_ledger_access():
