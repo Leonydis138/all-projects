@@ -64,10 +64,6 @@ BEGIN
         EXECUTE 'GRANT USAGE ON SCHEMA omnis TO omnis_app';
         EXECUTE 'GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_app';
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_collector') THEN
-        EXECUTE 'GRANT USAGE ON SCHEMA omnis TO omnis_validation_collector';
-        EXECUTE 'GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_validation_collector';
-    END IF;
 END;
 $grant$;
 
