@@ -60,7 +60,7 @@ class PostgresCircleCIPipelineDispatchLedger:
     def _dict(row: Any) -> dict[str, Any]:
         if not isinstance(row, dict):
             raise CircleCIPipelineDispatchLedgerError("database returned an invalid dispatch record")
-        for key in ("dispatch_id", "tenant_id", "attempt_id", "circleci_project_id",
+        for key in ("dispatch_id", "tenant_id", "principal_id", "attempt_id", "circleci_project_id",
                     "pipeline_definition_id", "circleci_pipeline_id"):
             if row.get(key) is not None:
                 row[key] = str(row[key])
@@ -144,7 +144,7 @@ class PostgresCircleCIPipelineDispatchLedger:
             with db.cursor() as cur:
                 self._scope(cur, tenant, principal)
                 cur.execute(
-                    """SELECT dispatch.dispatch_id, dispatch.tenant_id, dispatch.attempt_id,
+                    """SELECT dispatch.dispatch_id, dispatch.tenant_id, dispatch.principal_id, dispatch.attempt_id,
                          dispatch.circleci_project_id, dispatch.circleci_project_slug,
                          dispatch.pipeline_definition_id, dispatch.checkout_source,
                          dispatch.checkout_ref, dispatch.config_source, dispatch.config_ref,
