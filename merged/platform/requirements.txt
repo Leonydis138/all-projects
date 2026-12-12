@@ -8,3 +8,6 @@ psycopg[binary]>=3.3.9
 certifi>=2025.1.31
 # Needed by OMNIS validation, identity, and signing modules.
 cryptography>=50.0.2
+
+# Optional Datadog APM tracer; activated only with DD_TRACE_ENABLED=true.
+ddtrace>=3.0.0,<4.0.0
