@@ -87,6 +87,8 @@ class PostgresCircleCIAttemptAuthorizer:
                 raise CircleCIAttemptAuthorizationError("dispatch record is malformed")
             if row.get("tenant_id") != self.tenant_id or row.get("attempt_id") != attempt:
                 raise CircleCIAttemptAuthorizationError("dispatch record scope does not match")
+            if row.get("principal_id") != self.principal_id:
+                raise CircleCIAttemptAuthorizationError("dispatch principal scope does not match")
             assigned_worker = row.get("worker_id")
             if not isinstance(assigned_worker, str) or assigned_worker != self.worker_id:
                 raise CircleCIAttemptAuthorizationError(
