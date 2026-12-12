@@ -196,7 +196,7 @@ class PostgresCircleCIPipelineDispatchLedger:
                     f"""UPDATE omnis.tenant_circleci_pipeline_dispatch
                         SET {", ".join(assignments)}
                         WHERE tenant_id=%s AND attempt_id=%s AND state=%s
-                        RETURNING dispatch_id, tenant_id, attempt_id, circleci_project_id,
+                        RETURNING dispatch_id, tenant_id, principal_id, attempt_id, circleci_project_id,
                           circleci_project_slug, pipeline_definition_id, checkout_source,
                           checkout_ref, config_source, config_ref, snapshot_sha256,
                           patch_sha256, request_fingerprint, state, circleci_pipeline_id,
