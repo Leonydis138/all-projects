@@ -7,7 +7,7 @@ This deployment runs the FastAPI API and Caddy for automatic HTTPS. PostgreSQL r
 - A Linux host with Docker Engine and Docker Compose v2.24+.
 - A DNS A/AAAA record for the API hostname pointing to the host.
 - Inbound TCP 80/443 (and optionally UDP 443) permitted by the host firewall.
-- Neon migrations 001–041 applied, including migration 040's five service LOGIN identities and migration 041's sixth dispatch-claim LOGIN identity. Passwords for scheduler, queue consumer, collector, artifact service, CircleCI worker claim, and generic dispatch claim must be provisioned out-of-band and stored only in their respective service secret stores; do not put worker or scheduler DSNs in the general API service.
+- Neon migrations 001–040 applied, including migration 040's five service LOGIN identities. Apply migration 041 before enabling the generic dispatch-claim service; it creates the sixth, narrowly scoped LOGIN identity. Passwords for scheduler, queue consumer, collector, artifact service, CircleCI worker claim, and generic dispatch claim must be provisioned out-of-band and stored only in their respective service secret stores; do not put worker or scheduler DSNs in the general API service.
 - The dedicated non-owner `omnis_app` database role and exact least-privilege grants from [migrations/README.md](./migrations/README.md).
 
 ## Isolated validation service processes
