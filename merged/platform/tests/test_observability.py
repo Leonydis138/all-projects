@@ -44,3 +44,21 @@ def test_datadog_tracing_rejects_non_https_endpoint_before_importing_sdk():
         assert "HTTPS" in str(exc)
     else:
         raise AssertionError("non-HTTPS trace export must fail")
+
+
+
+def test_datadog_tracing_rejects_https_endpoint_outside_configured_site():
+    try:
+        configure_tracing(
+            object(),
+            {
+                "DD_TRACE_ENABLED": "true",
+                "DD_API_KEY": "not-a-real-key",
+                "DD_SITE": "datadoghq.com",
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "https://collector.attacker.invalid/v1/traces",
+            },
+        )
+    except RuntimeError as exc:
+        assert "configured Datadog site" in str(exc)
+    else:
+        raise AssertionError("trace API key must never be sent to a non-Datadog host")
