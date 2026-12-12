@@ -125,28 +125,21 @@ def validation_dsn():
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
         db.execute("GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO omnis_validation_scheduler")
-    # Mirror the production API role's allowlist. It must not receive SELECT
-    # on tenant_engineering_validation; the approval trigger owns that check.
-    db.execute(
-        f"""
-        DO $
-        BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}') THEN
-                CREATE ROLE {APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
-            END IF;
-        END
-        $;
-        """
-    )
-    db.execute(f"GRANT USAGE ON SCHEMA omnis TO {APP_ROLE}")
-    db.execute(
-        f"GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, "
-        f"omnis.tenant_engineering_job TO {APP_ROLE}"
-    )
-    db.execute(f"GRANT UPDATE ON omnis.tenant_engineering_job TO {APP_ROLE}")
-    db.execute(
-        f"GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO {APP_ROLE}"
-    )
+        # Mirror the production API role's allowlist. It must not receive
+        # SELECT on tenant_engineering_validation; the approval trigger owns that check.
+        if not db.execute(
+            "SELECT 1 FROM pg_roles WHERE rolname = %s", (APP_ROLE,)
+        ).fetchone():
+            db.execute(f"CREATE ROLE {APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        db.execute(f"GRANT USAGE ON SCHEMA omnis TO {APP_ROLE}")
+        db.execute(
+            f"GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, "
+            f"omnis.tenant_engineering_job TO {APP_ROLE}"
+        )
+        db.execute(f"GRANT UPDATE ON omnis.tenant_engineering_job TO {APP_ROLE}")
+        db.execute(
+            f"GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO {APP_ROLE}"
+        )
     return DSN
 
 
