@@ -11,8 +11,11 @@ from uuid import uuid4
 
 import pytest
 
+from omnis.engineering_jobs import EngineeringJobError, EngineeringJobStore
+
 DSN = os.environ.get("OMNIS_TEST_DATABASE_URL", "").strip()
 TEST_ROLE = "omnis_validation_evidence_test"
+APP_ROLE = "omnis_app_engineering_test"
 MIGRATIONS = (
     "001_evidence_and_audit.sql",
     "002_ledger_immutability.sql",
@@ -122,6 +125,28 @@ def validation_dsn():
         db.execute("GRANT SELECT, INSERT ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
         db.execute("GRANT UPDATE (consumed_at) ON omnis.tenant_validation_nonce TO omnis_validation_scheduler")
         db.execute("GRANT EXECUTE ON FUNCTION omnis.consume_tenant_validation_nonce(UUID, UUID, TEXT, TEXT) TO omnis_validation_scheduler")
+    # Mirror the production API role's allowlist. It must not receive SELECT
+    # on tenant_engineering_validation; the approval trigger owns that check.
+    db.execute(
+        f"""
+        DO $
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{APP_ROLE}') THEN
+                CREATE ROLE {APP_ROLE} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+            END IF;
+        END
+        $;
+        """
+    )
+    db.execute(f"GRANT USAGE ON SCHEMA omnis TO {APP_ROLE}")
+    db.execute(
+        f"GRANT SELECT ON omnis.tenant, omnis.principal, omnis.tenant_membership, "
+        f"omnis.tenant_engineering_job TO {APP_ROLE}"
+    )
+    db.execute(f"GRANT UPDATE ON omnis.tenant_engineering_job TO {APP_ROLE}")
+    db.execute(
+        f"GRANT EXECUTE ON FUNCTION omnis.has_active_validation_dispatch(UUID, UUID) TO {APP_ROLE}"
+    )
     return DSN
 
 
@@ -180,6 +205,55 @@ def _worker_connection(dsn: str, tenant_id: str, actor_id: str):
     db.execute("SELECT set_config('omnis.tenant_id', %s, true)", (tenant_id,))
     db.execute("SELECT set_config('omnis.principal_id', %s, true)", (actor_id,))
     return db
+
+
+def _app_connection(dsn: str):
+    import psycopg
+    from psycopg.rows import dict_row
+
+    db = psycopg.connect(dsn, row_factory=dict_row)
+    db.execute(f"SET ROLE {APP_ROLE}")
+    return db
+
+
+class _NoopAudit:
+    def record_in_transaction(self, db, event_type, payload, actor=None):
+        return None
+
+
+def test_api_role_can_approve_without_validation_table_read_grant(validation_dsn):
+    import psycopg
+
+    job = _seed_job(validation_dsn)
+    with _worker_connection(validation_dsn, job["tenant_id"], job["actor_id"]) as db:
+        _insert_evidence(db, job)
+
+    with _app_connection(validation_dsn) as db:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            db.execute("SELECT validation_id FROM omnis.tenant_engineering_validation")
+
+    store = EngineeringJobStore(
+        validation_dsn,
+        connect_factory=lambda: _app_connection(validation_dsn),
+    )
+    approved = store.decide(
+        job["tenant_id"], job["actor_id"], job["job_id"],
+        "approved", "Reviewed and approved", _NoopAudit(),
+    )
+    assert approved["status"] == "approved"
+
+
+def test_api_role_gets_domain_error_when_approval_evidence_is_missing(validation_dsn):
+    job = _seed_job(validation_dsn)
+    store = EngineeringJobStore(
+        validation_dsn,
+        connect_factory=lambda: _app_connection(validation_dsn),
+    )
+    with pytest.raises(EngineeringJobError, match="approval requires passed validation evidence"):
+        store.decide(
+            job["tenant_id"], job["actor_id"], job["job_id"],
+            "approved", "Reviewed and approved", _NoopAudit(),
+        )
 
 
 def _insert_evidence(db, job: dict, *, patch_digest: str | None = None,
