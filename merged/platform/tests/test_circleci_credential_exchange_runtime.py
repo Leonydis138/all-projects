@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -41,6 +42,9 @@ def _seed(key):
 
 def configured_env():
     key = Ed25519PrivateKey.generate()
+    public_key = public_key_bytes(key)
+    key_id = key_id_for_public_key(public_key)
+    encoded_public_key = base64.urlsafe_b64encode(public_key).decode("ascii").rstrip("=")
     return {
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_ENABLED": "true",
         "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_HTTPS_TERMINATION_CONFIRMED": "true",
@@ -61,6 +65,8 @@ def configured_env():
         "OMNIS_CIRCLECI_WORKER_JOB_NAME": "omnis-validation-worker",
         "OMNIS_CIRCLECI_READ_API_TOKEN": "circleci-read-token",
         "OMNIS_CIRCLECI_WORKER_CREDENTIAL_PRIVATE_KEY_B64": _seed(key),
+        "OMNIS_CIRCLECI_WORKER_PUBLIC_KEYS_JSON": json.dumps({key_id: encoded_public_key}),
+        "OMNIS_CIRCLECI_WORKER_IDS_JSON": json.dumps({key_id: WORKER}),
     }, key
 
 
@@ -113,6 +119,13 @@ def test_exchange_requires_the_dedicated_scheduler_login_role():
         "postgresql://neondb_owner:secret@db.example/omnis"
     )
     with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="scheduler_login"):
+        runtime.build_circleci_credential_exchange_router_from_env(env)
+
+
+def test_exchange_rejects_signing_key_not_present_in_claim_keyring():
+    env, _ = configured_env()
+    env["OMNIS_CIRCLECI_WORKER_IDS_JSON"] = "{}"
+    with pytest.raises(runtime.CircleCICredentialExchangeRuntimeConfigurationError, match="key mappings"):
         runtime.build_circleci_credential_exchange_router_from_env(env)
 
 
