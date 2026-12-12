@@ -246,7 +246,8 @@ class WorkerCredentialVerifier:
 
 def create_worker_claim_router(*, service: ValidationDispatchClaimService,
                                verifier: WorkerCredentialVerifier,
-                               require_https: bool = False) -> APIRouter:
+                               require_https: bool = False,
+                               route_path: str = "/internal/validation/dispatch/claim") -> APIRouter:
     """Create the authenticated claim endpoint for inclusion by a host API.
 
     The host MUST serve this route only over HTTPS and provision verifier keys
@@ -263,8 +264,10 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
 
     if not isinstance(require_https, bool):
         raise ValueError("require_https must be boolean")
+    if route_path not in {"/internal/validation/dispatch/claim", "/internal/validation/circleci/dispatch/claim"}:
+        raise ValueError("worker claim route path is not allowlisted")
 
-    @router.post("/internal/validation/dispatch/claim")
+    @router.post(route_path)
     async def claim_dispatch(request: Request):
         if require_https and request.url.scheme != "https":
             raise HTTPException(status_code=400, detail="https_required")
@@ -295,6 +298,7 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token or " " in token.strip():
             raise HTTPException(status_code=401, detail="worker_credential_required")
+        attempt_only = set(envelope) == {"attempt_id"}
         try:
             worker_id = verifier.verify(
                 token.strip(), expected_attempt_id=envelope.get("attempt_id"), consume=True
@@ -303,11 +307,18 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
 
         try:
-            result = await run_in_threadpool(
-                service.claim,
-                queue_message=envelope,
-                authenticated_worker_id=worker_id,
-            )
+            if attempt_only:
+                result = await run_in_threadpool(
+                    service.claim_by_attempt,
+                    attempt_id=envelope.get("attempt_id"),
+                    authenticated_worker_id=worker_id,
+                )
+            else:
+                result = await run_in_threadpool(
+                    service.claim,
+                    queue_message=envelope,
+                    authenticated_worker_id=worker_id,
+                )
             return result
         except ValidationDispatchClaimError as exc:
             if "does not match" in str(exc):

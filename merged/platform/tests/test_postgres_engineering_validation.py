@@ -467,6 +467,7 @@ def _signed_test_manifest(job: dict, attempt_id):
             "nonce": "test-only-never-a-real-credential",
             "proposal_sha256": job["proposal_sha256"],
             "patch_sha256": job["patch_sha256"],
+            "source_tree_sha256": "e" * 64,
         },
     }
 
@@ -482,6 +483,8 @@ def test_postgres_dispatch_adapter_persists_and_advances_attempt(validation_dsn)
     )
     assert prepared["state"] == "prepared"
     assert len(prepared["manifest_sha256"]) == 64
+    assert prepared["source_tree_sha256"] == "e" * 64
+    assert prepared["patch_sha256"] == job["patch_sha256"]
 
     publishing = ledger.begin_publish(
         tenant_id=job["tenant_id"], principal_id=job["actor_id"], attempt_id=str(attempt_id)

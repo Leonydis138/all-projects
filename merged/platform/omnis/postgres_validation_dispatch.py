@@ -128,8 +128,10 @@ class PostgresValidationDispatchLedger:
                 row = cur.fetchone()
         return {"dispatch_id": str(row["dispatch_id"]), "tenant_id": tenant,
                 "job_id": job, "attempt_id": attempt, "worker_id": worker,
-                "manifest_sha256": digest, "state": row["state"],
-                "created_at": row["created_at"]}
+                "manifest_sha256": digest,
+                "source_tree_sha256": payload.get("source_tree_sha256"),
+                "patch_sha256": payload.get("patch_sha256"),
+                "state": row["state"], "created_at": row["created_at"]}
 
     def _transition(self, *, tenant_id: str, principal_id: str, attempt_id: str,
                     expected_state: str, next_state: str, timestamp_column: str,

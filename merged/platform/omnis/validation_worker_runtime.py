@@ -15,6 +15,7 @@ from typing import Mapping
 from uuid import UUID
 
 from .postgres_validation_dispatch import PostgresValidationDispatchLedger
+from .postgres_validation_dispatch_claim import PostgresValidationDispatchAttemptClaimLedger
 from .validation_dispatch_claim import ValidationDispatchClaimService
 from .validation_worker_credentials import (
     WorkerCredentialVerifier,
@@ -157,6 +158,87 @@ def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None)
     )
     return create_worker_claim_router(service=service, verifier=verifier, require_https=True)
 
+
+
+_CIRCLECI_CLAIM_ENABLED = "OMNIS_CIRCLECI_WORKER_CLAIM_ENABLED"
+_CIRCLECI_CLAIM_TLS_ACK = "OMNIS_CIRCLECI_WORKER_CLAIM_HTTPS_TERMINATION_CONFIRMED"
+_CIRCLECI_CLAIM_DSN = "OMNIS_CIRCLECI_WORKER_CLAIM_DATABASE_URL"
+_CIRCLECI_CLAIM_PUBLIC_KEYS = "OMNIS_CIRCLECI_WORKER_PUBLIC_KEYS_JSON"
+_CIRCLECI_CLAIM_WORKER_IDS = "OMNIS_CIRCLECI_WORKER_IDS_JSON"
+
+
+def build_circleci_worker_claim_router_from_env(environ: Mapping[str, str] | None = None):
+    """Build the attempt-only CircleCI claim route with a function-only DB role."""
+    from urllib.parse import urlsplit
+
+    env = os.environ if environ is None else environ
+    enabled = env.get(_CIRCLECI_CLAIM_ENABLED, "").strip().lower()
+    required = (
+        _CIRCLECI_CLAIM_TLS_ACK, _CIRCLECI_CLAIM_DSN,
+        _CIRCLECI_CLAIM_PUBLIC_KEYS, _CIRCLECI_CLAIM_WORKER_IDS,
+    )
+    present = [name for name in required if env.get(name)]
+    if enabled not in {"", "true", "false"}:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_CIRCLECI_CLAIM_ENABLED} must be true or false"
+        )
+    if enabled != "true":
+        if present:
+            state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
+            raise WorkerClaimRuntimeConfigurationError(
+                f"CircleCI worker claim settings are present while the route is {state}"
+            )
+        return None
+    missing = [name for name in required if not env.get(name, "").strip()]
+    if missing:
+        raise WorkerClaimRuntimeConfigurationError(
+            "CircleCI worker claim route is enabled but settings are missing: " + ", ".join(missing)
+        )
+    if env[_CIRCLECI_CLAIM_TLS_ACK].strip().lower() != "true":
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_CIRCLECI_CLAIM_TLS_ACK} must be true before mounting the bearer-token endpoint"
+        )
+    dsn = env[_CIRCLECI_CLAIM_DSN].strip()
+    try:
+        parsed = urlsplit(dsn)
+    except ValueError as exc:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_CIRCLECI_CLAIM_DSN} must be a valid PostgreSQL URL"
+        ) from exc
+    if (
+        parsed.scheme not in {"postgresql", "postgres"}
+        or parsed.username != "omnis_validation_worker_claim_login"
+        or not parsed.hostname
+        or not parsed.path.strip("/")
+    ):
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{_CIRCLECI_CLAIM_DSN} must use the dedicated omnis_validation_worker_claim_login role"
+        )
+
+    public_keys = _public_keyring(env[_CIRCLECI_CLAIM_PUBLIC_KEYS])
+    worker_ids_raw = _json_object(env[_CIRCLECI_CLAIM_WORKER_IDS], _CIRCLECI_CLAIM_WORKER_IDS)
+    worker_ids = {
+        key: value for key, value in worker_ids_raw.items()
+        if isinstance(value, str) and value.strip()
+    }
+    if set(public_keys) != set(worker_ids) or len(worker_ids) != len(worker_ids_raw):
+        raise WorkerClaimRuntimeConfigurationError(
+            "CircleCI worker public-key and identity mappings must match exactly"
+        )
+
+    ledger = PostgresValidationDispatchAttemptClaimLedger(dsn)
+    service = ValidationDispatchClaimService(ledger=ledger)
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys=public_keys,
+        trusted_worker_ids=worker_ids,
+        replay_guard=PostgresWorkerCredentialReplayGuard(dsn=dsn),
+    )
+    return create_worker_claim_router(
+        service=service,
+        verifier=verifier,
+        require_https=True,
+        route_path="/internal/validation/circleci/dispatch/claim",
+    )
 
 
 _RESULT_ENABLED = "OMNIS_VALIDATION_RESULT_SUBMIT_ENABLED"

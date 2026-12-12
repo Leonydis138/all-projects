@@ -637,3 +637,44 @@ gates.
 The opt-in FastAPI router factory `omnis.circleci_credential_exchange.create_circleci_credential_exchange_router` exposes `POST /internal/validation/circleci/credential`. It accepts only `{\"attempt_id\": \"<canonical UUID>\"}` and a CircleCI OIDC bearer token. It rejects plain HTTP, duplicate JSON keys, oversized requests/tokens, and caller-supplied tenant, principal, worker, or pipeline selectors. Tenant/principal scope comes only from an injected authenticated server-side resolver; the resolved scope is used to construct the PostgreSQL attempt authorizer only after the CircleCI OIDC signature has been verified. A successful exchange returns an existing-protocol worker bearer credential with the dispatch-claim audience and a maximum 300-second lifetime (default 120 seconds).
 
 This is a route factory, not an enabled endpoint. The host still must supply trusted mTLS/transport identity resolution, CircleCI V3 verifier with pinned checkout/config refs and trusted JWKS retrieval, a tenant-scoped authorizer factory, and an out-of-band worker signing key/public-key mapping. Do not mount the route or enable CircleCI triggering until those dependencies and PostgreSQL/RLS behavior are verified in the target environment.
+
+
+## Opt-in CircleCI scheduler path (implementation in review)
+
+The scheduler runtime now supports a disabled-by-default CircleCI publisher mode.
+Set `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED=true` only after the CircleCI
+project, pipeline definition, API token, scheduler role, signing keys, artifact
+uploader, and worker claim endpoint have been provisioned. Its pinned settings
+are `OMNIS_CIRCLECI_PROJECT_ID`, `OMNIS_CIRCLECI_PROJECT_SLUG`,
+`OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID`, `OMNIS_CIRCLECI_CHECKOUT_SOURCE`,
+`OMNIS_CIRCLECI_CHECKOUT_REF`, `OMNIS_CIRCLECI_CONFIG_SOURCE`,
+`OMNIS_CIRCLECI_CONFIG_REF`, and `OMNIS_CIRCLECI_API_TOKEN`.
+The optional request timeout is `OMNIS_CIRCLECI_TIMEOUT_SECONDS`.
+
+When enabled, the publisher persists the CircleCI dispatch mapping, advances
+the generic parent attempt to `published`, and only then sends the external
+pipeline request. It does not also publish to the generic validation queue;
+this prevents two independent consumers from claiming the same attempt. A
+trigger rejection or uncertain outcome abandons the parent attempt, and the
+attempt must never be retried with a new pipeline under the same UUID.
+
+The CircleCI worker claim endpoint is separate from the queue-consumer route:
+`POST /v1/internal/validation/circleci/dispatch/claim` accepts only
+`{"attempt_id":"<canonical UUID>"}`. Its worker identity comes exclusively
+from the verified, attempt-bound bearer credential. Migration 039 provides
+the `omnis_validation_worker_claim` NOLOGIN capability role, which has
+function EXECUTE but no dispatch-table or queue-table access. A separate
+`omnis_validation_worker_claim_login` role must be provisioned with membership
+in that group and supplied through
+`OMNIS_CIRCLECI_WORKER_CLAIM_DATABASE_URL`. The route is disabled unless
+`OMNIS_CIRCLECI_WORKER_CLAIM_ENABLED=true`,
+`OMNIS_CIRCLECI_WORKER_CLAIM_HTTPS_TERMINATION_CONFIRMED=true`, the dedicated
+DSN, public-key ring, and worker mapping are all present.
+
+This code path is not production-enabled. The production Neon database has
+migration 038 applied; migration 039 and the dedicated LOGIN credential are
+still pending review/provisioning. The Render API does not yet have the CircleCI
+scheduler or claim-route environment settings. Do not set either feature flag
+until the CircleCI worker workflow, OIDC exchange route, result callback,
+artifact transfer, free-credit approval, and per-attempt teardown checks are
+all operationally verified.
