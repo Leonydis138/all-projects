@@ -50,7 +50,7 @@ _REQUIRED = (
     _JOB_NAME, _API_TOKEN, _PRIVATE_KEY, _PUBLIC_KEYS, _WORKER_IDS,
 )
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
-_SOURCE = re.compile(r"(?:github\\.com|bitbucket\\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_SOURCE = re.compile(r"(?:github\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _PROJECT_SLUG_PATTERN = re.compile(r"^(gh|github|bitbucket|bb|circleci)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
