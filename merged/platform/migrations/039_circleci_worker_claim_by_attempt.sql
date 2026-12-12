@@ -4,10 +4,23 @@
 DO $roles$
 BEGIN
     IF NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = current_user AND rolbypassrls
+    ) THEN
+        RAISE EXCEPTION 'migration 039 requires a BYPASSRLS migration owner';
+    END IF;
+
+    IF NOT EXISTS (
         SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_worker_claim'
     ) THEN
         CREATE ROLE omnis_validation_worker_claim
             NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+    ELSIF EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = 'omnis_validation_worker_claim'
+          AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls)
+    ) THEN
+        RAISE EXCEPTION 'omnis_validation_worker_claim exists with unsafe role attributes';
     END IF;
 END;
 $roles$;
