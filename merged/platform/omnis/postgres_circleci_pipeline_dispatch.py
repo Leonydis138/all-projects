@@ -13,7 +13,7 @@ from .circleci_pipeline_trigger import CIRCLECI_WORKER_COST_ACK, _fingerprint, _
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _PROJECT_SLUG = re.compile(r"^(gh|github|bitbucket|bb|circleci)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_SOURCE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SOURCE = re.compile(r"^(?:github\\.com|bitbucket\\.org)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
 
 class CircleCIPipelineDispatchLedgerError(ValueError):
