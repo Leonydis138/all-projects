@@ -4,6 +4,22 @@ parameters:
   run_omnis_worker_vm_acceptance:
     type: boolean
     default: false
+  run_omnis_circleci_attempt:
+    type: boolean
+    default: false
+  confirm_omnis_circleci_attempt_costs:
+    type: enum
+    enum: [not-confirmed, I_CONFIRMED_CIRCLECI_FREE_CREDITS]
+    default: "not-confirmed"
+  omnis_attempt_id:
+    type: string
+    default: ""
+  omnis_snapshot_sha256:
+    type: string
+    default: ""
+  omnis_patch_sha256:
+    type: string
+    default: ""
   confirm_omnis_worker_vm_costs:
     type: enum
     enum: [not-confirmed, I_CONFIRMED_CIRCLECI_FREE_CREDITS]
@@ -537,6 +553,41 @@ jobs:
           path: /tmp/vantage-sentinel-worker
           destination: vantage-sentinel-worker
 
+  omnis-validation-attempt:
+    machine:
+      image: ubuntu-2204:current
+    resource_class: medium
+    environment:
+      OMNIS_CIRCLECI_WORKER_ATTEMPT_ID: << pipeline.parameters.omnis_attempt_id >>
+      OMNIS_CIRCLECI_WORKER_SNAPSHOT_SHA256: << pipeline.parameters.omnis_snapshot_sha256 >>
+      OMNIS_CIRCLECI_WORKER_PATCH_SHA256: << pipeline.parameters.omnis_patch_sha256 >>
+    steps:
+      - checkout
+      - run:
+          name: Validate signed attempt parameters and V3 identity
+          command: |
+            set -euo pipefail
+            [[ "$OMNIS_CIRCLECI_WORKER_ATTEMPT_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]
+            [[ "$OMNIS_CIRCLECI_WORKER_SNAPSHOT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            [[ "$OMNIS_CIRCLECI_WORKER_PATCH_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            [[ -n "${CIRCLE_OIDC_TOKEN_V3:-}" ]]
+            [[ "$CIRCLE_JOB" == "omnis-validation-attempt" ]]
+      - run:
+          name: Install isolated worker runtime dependencies
+          command: |
+            set -euo pipefail
+            python3 -m pip install --disable-pip-version-check -r merged/platform/requirements.txt
+      - run:
+          name: Execute one OIDC-bound validation attempt
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/omnis-circleci-worker
+            export PYTHONPATH="$PWD/merged/platform${PYTHONPATH:+:$PYTHONPATH}"
+            python3 -m omnis.circleci_validation_worker_runtime | tee /tmp/omnis-circleci-worker/result.json
+      - store_artifacts:
+          path: /tmp/omnis-circleci-worker
+          destination: omnis-circleci-worker
+
 workflows:
   omnis-improvement-inspection-workflow:
     when: << pipeline.parameters.run_omnis_improvement_inspection >>
@@ -564,6 +615,20 @@ workflows:
     jobs:
       - omnis-digitalocean-worker-acceptance:
           context: digitalocean-worker-acceptance
+  omnis-circleci-attempt-workflow:
+    # The scheduler can trigger this only after its explicit machine-credit acknowledgement.
+    when:
+      and:
+        - equal: [ api, << pipeline.trigger.type >> ]
+        - << pipeline.parameters.run_omnis_circleci_attempt >>
+        - equal: [ I_CONFIRMED_CIRCLECI_FREE_CREDITS, << pipeline.parameters.confirm_omnis_circleci_attempt_costs >> ]
+        - not:
+            equal: [ "", << pipeline.parameters.omnis_attempt_id >> ]
+    jobs:
+      - omnis-validation-attempt:
+          context: omnis-validation-worker
+
+
   omnIs-platform:
     jobs:
       - turborepo-toolchain
