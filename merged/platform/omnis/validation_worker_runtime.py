@@ -40,6 +40,26 @@ class WorkerClaimRuntimeConfigurationError(ValueError):
     """The worker claim endpoint was enabled with incomplete or unsafe config."""
 
 
+def _require_dedicated_postgres_login(dsn: str, setting: str, username: str) -> None:
+    from urllib.parse import urlsplit
+
+    try:
+        parsed = urlsplit(dsn)
+    except ValueError as exc:
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{setting} must be a valid PostgreSQL DSN"
+        ) from exc
+    if (
+        parsed.scheme not in {"postgresql", "postgres"}
+        or parsed.username != username
+        or not parsed.hostname
+        or not parsed.path.strip("/")
+    ):
+        raise WorkerClaimRuntimeConfigurationError(
+            f"{setting} must use the dedicated {username} PostgreSQL LOGIN role"
+        )
+
+
 def _json_object(raw: str, name: str) -> dict[str, object]:
     def unique_object(pairs):
         value = {}
@@ -118,10 +138,9 @@ def build_worker_claim_router_from_env(environ: Mapping[str, str] | None = None)
         )
 
     dsn = env[_DSN].strip()
-    if not dsn.startswith(("postgresql://", "postgres://")):
-        raise WorkerClaimRuntimeConfigurationError(
-            f"{_DSN} must be a PostgreSQL DSN dedicated to the dispatch control plane"
-        )
+    _require_dedicated_postgres_login(
+        dsn, _DSN, "omnis_validation_scheduler_login"
+    )
     principal = env[_PRINCIPAL].strip()
     try:
         normalized = str(UUID(principal))
@@ -282,10 +301,9 @@ def build_worker_result_router_from_env(environ: Mapping[str, str] | None = None
             f"{_RESULT_TLS_ACK} must be true before mounting result ingress"
         )
     dsn = env[_RESULT_DSN].strip()
-    if not dsn.startswith(("postgresql://", "postgres://")):
-        raise WorkerClaimRuntimeConfigurationError(
-            f"{_RESULT_DSN} must be a dedicated PostgreSQL collector DSN"
-        )
+    _require_dedicated_postgres_login(
+        dsn, _RESULT_DSN, "omnis_validation_collector_login"
+    )
     principal = env[_RESULT_PRINCIPAL].strip()
     try:
         if str(UUID(principal)) != principal:
