@@ -295,6 +295,7 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "bearer" or not token or " " in token.strip():
             raise HTTPException(status_code=401, detail="worker_credential_required")
+        attempt_only = set(envelope) == {"attempt_id"}
         try:
             worker_id = verifier.verify(
                 token.strip(), expected_attempt_id=envelope.get("attempt_id"), consume=True
@@ -303,11 +304,18 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
 
         try:
-            result = await run_in_threadpool(
-                service.claim,
-                queue_message=envelope,
-                authenticated_worker_id=worker_id,
-            )
+            if attempt_only:
+                result = await run_in_threadpool(
+                    service.claim_by_attempt,
+                    attempt_id=envelope.get("attempt_id"),
+                    authenticated_worker_id=worker_id,
+                )
+            else:
+                result = await run_in_threadpool(
+                    service.claim,
+                    queue_message=envelope,
+                    authenticated_worker_id=worker_id,
+                )
             return result
         except ValidationDispatchClaimError as exc:
             if "does not match" in str(exc):
