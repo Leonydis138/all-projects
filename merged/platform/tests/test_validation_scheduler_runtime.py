@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from omnis.signed_validation_scheduler import ValidationDispatchIssuer
 from omnis.validation_dispatch_orchestrator import ValidationDispatchOrchestrator
+from omnis.circleci_pipeline_publisher import CircleCIPipelineDispatchPublisher
 from omnis.validation_scheduler_runtime import (
     ValidationSchedulerRuntimeConfigurationError,
     build_validation_scheduler_from_env,
@@ -182,4 +183,51 @@ def test_complete_scheduler_service_rejects_reused_manifest_signing_key(tmp_path
     ]
     env["OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID"] = "scheduler-control-01"
     with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="distinct"):
+        build_validation_scheduler_service_from_env(env)
+
+
+
+def circleci_configuration():
+    env = configuration()
+    env.update({
+        "OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED": "true",
+        "OMNIS_CIRCLECI_PROJECT_ID": "00000000-0000-4000-8000-000000000101",
+        "OMNIS_CIRCLECI_PROJECT_SLUG": "gh/owner/repository",
+        "OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID": "00000000-0000-4000-8000-000000000102",
+        "OMNIS_CIRCLECI_CHECKOUT_SOURCE": "owner/repository",
+        "OMNIS_CIRCLECI_CHECKOUT_REF": "refs/heads/main",
+        "OMNIS_CIRCLECI_CONFIG_SOURCE": "owner/repository",
+        "OMNIS_CIRCLECI_CONFIG_REF": "refs/heads/main",
+        "OMNIS_CIRCLECI_API_TOKEN": "circleci-test-token",
+        "OMNIS_CIRCLECI_TIMEOUT_SECONDS": "5",
+    })
+    return env
+
+
+def test_scheduler_rejects_circleci_settings_when_feature_flag_is_disabled():
+    env = configuration()
+    env["OMNIS_CIRCLECI_API_TOKEN"] = "must-not-be-silently-ignored"
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="disabled"):
+        build_validation_scheduler_from_env(env)
+
+
+def test_scheduler_rejects_circleci_mode_without_all_pinned_settings():
+    env = configuration()
+    env["OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED"] = "true"
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="CircleCI scheduler mode"):
+        build_validation_scheduler_from_env(env)
+
+
+def test_scheduler_builds_circleci_publisher_only_when_explicitly_enabled():
+    runtime = build_validation_scheduler_from_env(circleci_configuration())
+    assert isinstance(runtime.publisher, CircleCIPipelineDispatchPublisher)
+    assert runtime.publisher.ledger is runtime.ledger
+    assert runtime.publisher.trigger.project_slug == "gh/owner/repository"
+    assert runtime.publisher.trigger.checkout_ref == "refs/heads/main"
+
+
+def test_circleci_scheduler_requires_complete_artifact_upload_configuration(tmp_path):
+    env = circleci_configuration()
+    env["OMNIS_VALIDATION_ARTIFACT_ROOT"] = str(tmp_path / "private-artifacts")
+    with pytest.raises(ValidationSchedulerRuntimeConfigurationError, match="requires the complete scheduler artifact uploader"):
         build_validation_scheduler_service_from_env(env)
