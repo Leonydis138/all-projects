@@ -45,6 +45,19 @@ BEGIN
         RETURN FALSE;
     END IF;
 
+    -- Bounded opportunistic retention: expired credentials are rejected by
+    -- the verifier long before this one-day cleanup horizon.
+    WITH expired AS (
+        SELECT ctid
+          FROM omnis.validation_worker_credential_consumption
+         WHERE expires_at < current_time_utc - INTERVAL '1 day'
+         ORDER BY expires_at
+         LIMIT 500
+    )
+    DELETE FROM omnis.validation_worker_credential_consumption AS stored
+     USING expired
+     WHERE stored.ctid = expired.ctid;
+
     INSERT INTO omnis.validation_worker_credential_consumption
         (token_id, expires_at)
     VALUES
