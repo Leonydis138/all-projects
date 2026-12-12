@@ -40,6 +40,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 36. `036_validation_artifact_receipts.sql` adds immutable tenant-scoped receipt evidence and a scheduler-only SECURITY DEFINER gate that commits both verified artifact receipts before publication.
 37. `037_verify_validation_artifact_receipts.sql` adds a boolean-only artifact-service capability that checks each worker download against its durable receipt.
 38. `038_worker_credential_replay_protection.sql` adds an atomic, durable one-use token-ID gate for signed worker claim credentials; bearer tokens are never persisted.
+39. `039_circleci_worker_claim_by_attempt.sql` adds a function-only, single-attempt claim capability for CircleCI workers and a dedicated NOLOGIN group role; no worker-control table grants are added.
 
 Example:
 
@@ -509,3 +510,17 @@ must apply migration 038 and configure `PostgresWorkerCredentialReplayGuard`
 before mounting the claim route. The consume function opportunistically removes up to 500 token rows that
 expired more than one day ago on each call, keeping retention bounded without
 a separate cleanup credential or direct table grant.
+
+
+### Migration 039 — CircleCI attempt-only worker claim
+
+Migration 039 creates the NOLOGIN `omnis_validation_worker_claim` capability
+role and a SECURITY DEFINER function that atomically claims exactly one
+published dispatch by the OIDC-bound attempt UUID and authenticated worker ID.
+The function fails closed if the attempt/worker pair is absent or ambiguous,
+and checks that the immutable manifest payload matches the persisted tenant,
+job, attempt, and worker audience. The capability role receives EXECUTE on
+this function and on the migration-038 replay-consumption function only; it
+receives no SELECT/UPDATE access to dispatch or queue tables. A separately
+provisioned LOGIN role must be granted membership in this NOLOGIN group and
+used only by the dedicated CircleCI claim endpoint.
