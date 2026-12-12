@@ -42,6 +42,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 38. `038_worker_credential_replay_protection.sql` adds an atomic, durable one-use token-ID gate for signed worker claim credentials; bearer tokens are never persisted.
 39. `039_circleci_worker_claim_by_attempt.sql` adds a function-only, single-attempt claim capability for CircleCI workers and a dedicated NOLOGIN group role; no worker-control table grants are added.
 40. `040_validation_runtime_login_roles.sql` provisions separate passwordless LOGIN identities for the existing scheduler, queue-consumer, collector, artifact-service, and CircleCI claim capability groups. Passwords are set out-of-band; each login inherits only its matching NOLOGIN capability group. Migration 040 refuses to adopt any pre-existing login name so unknown memberships, object ownership, and ACLs cannot be silently inherited; audit and remediate collisions before applying it.
+41. `041_validation_dispatch_claim_login.sql` adds a separate dispatch-claim capability and passwordless LOGIN identity. It grants only dispatch SELECT, `state`/`started_at` updates, and execution of the one-time worker-credential consumption function; it cannot prepare or publish attempts. It refuses to adopt any pre-existing capability or LOGIN role name so unknown memberships, ownership, and ACLs cannot be silently inherited.
 
 Example:
 
@@ -94,7 +95,7 @@ Migration 004 intentionally contains `CREATE INDEX CONCURRENTLY` and must not be
 
 Migration 005 wraps its constraint replacement in one transaction. If validation finds legacy rows with non-HTTP(S) URIs, the transaction rolls back and the original constraint remains in place; clean those rows before retrying.
 
-Set `OMNIS_DATABASE_URL` only after all forty migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
+Set `OMNIS_DATABASE_URL` only after all forty-one migrations have completed. This switches both evidence and audit storage from their local fallback implementations to PostgreSQL. During a rolling deployment, drain old application instances before relying on the durable audit chain; older instances do not write to PostgreSQL.
 
 ## Application-role provisioning
 
