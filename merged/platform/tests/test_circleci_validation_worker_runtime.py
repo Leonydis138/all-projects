@@ -222,3 +222,47 @@ def test_circleci_worker_runtime_is_disabled_by_default_and_fails_closed():
         build_circleci_validation_worker_from_env({
             "OMNIS_CIRCLECI_WORKER_ENABLED": "true",
         })
+
+
+def test_circleci_worker_requires_exact_job_name_and_v3_token():
+    env = {
+        "OMNIS_CIRCLECI_WORKER_ENABLED": "true",
+        "OMNIS_CIRCLECI_WORKER_CREDENTIAL_EXCHANGE_URL": "https://exchange.example.com/v1/internal/validation/circleci/credential",
+        "OMNIS_CIRCLECI_WORKER_EXCHANGE_TRANSPORT_SECRET": "x" * 48,
+        "OMNIS_CIRCLECI_WORKER_CLAIM_URL": "https://claim.example.com/v1/internal/validation/circleci/dispatch/claim",
+        "OMNIS_CIRCLECI_WORKER_RESULT_URL": "https://result.example.com/v1/internal/validation/results",
+        "OMNIS_CIRCLECI_WORKER_ARTIFACT_BASE_URL": "https://artifact.example.com/v1",
+        "OMNIS_CIRCLECI_WORKER_ARTIFACT_ROOT": "/tmp/omnis-circleci-worker",
+        "OMNIS_CIRCLECI_WORKER_ID": WORKER,
+        "OMNIS_CIRCLECI_WORKER_JOB_NAME": "omnis-validation-attempt",
+        "OMNIS_CIRCLECI_WORKER_RESULT_CREDENTIAL_PRIVATE_KEY_B64": "x",
+        "OMNIS_CIRCLECI_WORKER_ARTIFACT_CREDENTIAL_PRIVATE_KEY_B64": "y",
+        "OMNIS_CIRCLECI_WORKER_RESULT_SIGNING_PRIVATE_KEY_B64": "z",
+        "OMNIS_CIRCLECI_WORKER_SCHEDULER_PUBLIC_KEYS_JSON": "{}",
+        "OMNIS_CIRCLECI_WORKER_RESULT_WORKER_IDS_JSON": "{}",
+        "OMNIS_CIRCLECI_WORKER_PROFILES_JSON": "{}",
+        "CIRCLE_OIDC_TOKEN_V3": "token",
+        "CIRCLE_JOB": "different-job",
+    }
+    with pytest.raises(CircleCIValidationWorkerConfigurationError, match="CIRCLE_JOB"):
+        build_circleci_validation_worker_from_env(env)
+
+    env["CIRCLE_JOB"] = "omnis-validation-attempt"
+    env.pop("CIRCLE_OIDC_TOKEN_V3")
+    with pytest.raises(CircleCIValidationWorkerConfigurationError, match="CIRCLE_OIDC_TOKEN_V3"):
+        build_circleci_validation_worker_from_env(env)
+
+
+def test_circleci_worker_verifies_manifest_before_fetching_artifacts():
+    attempt, snapshot, patch = str(uuid4()), "a" * 64, "b" * 64
+    worker, store, receipts = _worker(attempt, snapshot, patch)
+    worker.manifest_verifier = lambda document: (_ for _ in ()).throw(ValueError("bad signature"))
+    with pytest.raises(CircleCIValidationWorkerError, match="signature or policy"):
+        worker.run_attempt(
+            attempt_id=attempt,
+            expected_snapshot_sha256=snapshot,
+            expected_patch_sha256=patch,
+            oidc_token="circleci-v3-jwt",
+        )
+    assert store.get_called is False
+    assert receipts == []
