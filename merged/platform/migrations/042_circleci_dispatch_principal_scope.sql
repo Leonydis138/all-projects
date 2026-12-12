@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Bind each CircleCI dispatch to the active tenant principal that created it.
 -- The exchange runtime receives no tenant selectors from callers; it resolves
 -- scope only through the two SECURITY DEFINER functions at the end of this file.
@@ -328,3 +330,5 @@ COMMENT ON FUNCTION omnis.resolve_circleci_exchange_scope(UUID, UUID, TEXT, UUID
     'Maps a verified CircleCI attempt/project/definition/worker to its active tenant principal without exposing cross-tenant dispatch data.';
 COMMENT ON FUNCTION omnis.get_circleci_attempt_authorization_record(UUID, UUID, UUID, UUID, TEXT, UUID, TEXT) IS
     'Narrow lookup for the active CircleCI attempt after tenant scope resolution; returns only fields required for persisted pipeline/workflow/job lineage.';
+
+COMMIT;
