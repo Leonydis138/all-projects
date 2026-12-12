@@ -20,6 +20,8 @@ _PROJECT_SLUG = re.compile(r"^(gh|github|bitbucket|bb|circleci)/[A-Za-z0-9_.-]+/
 _SOURCE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _MAX_RESPONSE_BYTES = 16 * 1024
 
+CIRCLECI_WORKER_COST_ACK = "I_CONFIRMED_CIRCLECI_FREE_CREDITS"
+
 
 class CircleCIPipelineTriggerError(RuntimeError):
     """CircleCI trigger was rejected or its outcome cannot safely be retried."""
@@ -218,6 +220,8 @@ class CircleCIPipelineTrigger:
                 "omnis_attempt_id": attempt,
                 "omnis_snapshot_sha256": snapshot,
                 "omnis_patch_sha256": patch,
+                "run_omnis_circleci_attempt": True,
+                "confirm_omnis_circleci_attempt_costs": CIRCLECI_WORKER_COST_ACK,
             },
         }
         fingerprint = _fingerprint(body)
