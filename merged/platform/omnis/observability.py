@@ -7,6 +7,11 @@ from urllib.parse import urlsplit
 
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
+_ALLOWED_SITES = frozenset({
+    "datadoghq.com", "us3.datadoghq.com", "us5.datadoghq.com",
+    "datadoghq.eu", "ap1.datadoghq.com", "ap2.datadoghq.com",
+    "ddog-gov.com", "us1-fed.ddog-gov.com",
+})
 
 
 def configure_tracing(app, environ: Mapping[str, str] | None = None) -> bool:
@@ -24,14 +29,21 @@ def configure_tracing(app, environ: Mapping[str, str] | None = None) -> bool:
         raise RuntimeError("DD_TRACE_ENABLED requires DD_API_KEY to be configured")
 
     site = str(settings.get("DD_SITE", "datadoghq.com")).strip().lower()
-    if not re.fullmatch(r"[a-z0-9.-]+", site) or site.startswith(".") or site.endswith("."):
-        raise RuntimeError("DD_SITE must be a Datadog site hostname such as datadoghq.com")
+    if site not in _ALLOWED_SITES:
+        raise RuntimeError("DD_SITE must be a supported Datadog site hostname")
     endpoint = str(
         settings.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", f"https://otlp.{site}/v1/traces")
     ).strip()
     parsed = urlsplit(endpoint)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-        raise RuntimeError("Datadog OTLP trace endpoint must be an HTTPS URL without credentials")
+    expected_host = f"otlp.{site}"
+    if (
+        parsed.scheme != "https"
+        or parsed.netloc.lower() != expected_host
+        or parsed.path != "/v1/traces"
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError("Datadog OTLP trace endpoint must use the configured Datadog site and /v1/traces over HTTPS")
 
     try:
         from opentelemetry import trace
