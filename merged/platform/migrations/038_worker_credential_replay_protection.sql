@@ -60,9 +60,9 @@ REVOKE ALL ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAM
 
 DO $grant$
 BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_app') THEN
-        EXECUTE 'GRANT USAGE ON SCHEMA omnis TO omnis_app';
-        EXECUTE 'GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_app';
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_scheduler') THEN
+        EXECUTE 'GRANT USAGE ON SCHEMA omnis TO omnis_validation_scheduler';
+        EXECUTE 'GRANT EXECUTE ON FUNCTION omnis.consume_validation_worker_credential(UUID, TIMESTAMPTZ) TO omnis_validation_scheduler';
     END IF;
 END;
 $grant$;
