@@ -500,8 +500,9 @@ atomically inserts the token ID and returns true exactly once. It rejects null,
 expired, and overlong claims; duplicate IDs return false. The function exposes
 no worker, tenant, or dispatch data and stores no bearer token. The migration
 owner must have BYPASSRLS and remain separate from runtime roles. When
-`omnis_app` exists, it receives only schema USAGE and EXECUTE on this function;
-it receives no direct table privileges. The claim router refuses to start unless
+`omnis_validation_scheduler` exists, it receives only schema USAGE and EXECUTE
+on this function; it receives no direct table privileges. This preserves the
+separation from `omnis_app` and the worker. The claim router refuses to start unless
 a durable replay guard is configured, and consumes the token only after
 cryptographic, audience, worker, attempt, and expiry validation. Deployments
 must apply migration 038 and configure `PostgresWorkerCredentialReplayGuard`
