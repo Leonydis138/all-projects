@@ -229,6 +229,28 @@ def test_credential_cannot_be_replayed_for_a_different_attempt():
         verifier.verify(token, expected_attempt_id=str(uuid4()))
 
 
+def test_claim_route_rejects_replayed_bearer_before_second_ledger_access():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    body = envelope()
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    first = client.post("/internal/validation/dispatch/claim", json=body, headers=headers)
+    replay = client.post("/internal/validation/dispatch/claim", json=body, headers=headers)
+
+    assert first.status_code == 200
+    assert replay.status_code == 401
+    assert replay.json()["detail"] == "worker_credential_invalid"
+    assert len(ledger.calls) == 1
+
+
 def test_claim_route_rejects_attempt_mismatch_before_ledger_access():
     key, _, _, verifier = fixture()
     ledger = FakeLedger()
