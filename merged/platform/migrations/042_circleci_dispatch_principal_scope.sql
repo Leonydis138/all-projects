@@ -1,3 +1,22 @@
+-- The exchange API is read-only at the table layer. Its LOGIN identity can
+-- invoke only the two narrow SECURITY DEFINER lookup functions below.
+DO $roles$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_circleci_exchange')
+       OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_circleci_exchange_login') THEN
+        RAISE EXCEPTION
+            'CircleCI exchange role name already exists; audit its attributes, memberships, ownership, and ACLs before applying migration 042';
+    END IF;
+
+    CREATE ROLE omnis_validation_circleci_exchange NOLOGIN INHERIT
+        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+    CREATE ROLE omnis_validation_circleci_exchange_login LOGIN INHERIT
+        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+        CONNECTION LIMIT 10;
+    GRANT omnis_validation_circleci_exchange TO omnis_validation_circleci_exchange_login;
+END;
+$roles$;
+
 -- Persist the scheduler principal on each CircleCI dispatch and resolve
 -- the tenant/principal scope only from a verified, active, persisted attempt.
 DO $migration$
@@ -205,14 +224,27 @@ $function$;
 REVOKE ALL ON FUNCTION omnis.resolve_circleci_exchange_scope(UUID, UUID, TEXT, UUID, TEXT)
     FROM PUBLIC;
 
-DO $grants$
-BEGIN
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_scheduler') THEN
-        GRANT EXECUTE ON FUNCTION omnis.resolve_circleci_exchange_scope(UUID, UUID, TEXT, UUID, TEXT)
-            TO omnis_validation_scheduler;
-    END IF;
-END;
-$grants$;
+REVOKE ALL ON FUNCTION omnis.get_circleci_attempt_authorization_record(UUID, UUID, UUID, UUID, TEXT, UUID, TEXT)
+    FROM PUBLIC;
+
+-- The exchange identity has schema access and function EXECUTE only; it has
+-- no direct SELECT/INSERT/UPDATE rights on tenant tables.
+GRANT USAGE ON SCHEMA omnis TO omnis_validation_circleci_exchange;
+REVOKE ALL ON ALL TABLES IN SCHEMA omnis FROM omnis_validation_circleci_exchange;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA omnis FROM omnis_validation_circleci_exchange;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA omnis FROM omnis_validation_circleci_exchange;
+GRANT EXECUTE ON FUNCTION omnis.resolve_circleci_exchange_scope(UUID, UUID, TEXT, UUID, TEXT)
+    TO omnis_validation_circleci_exchange;
+GRANT EXECUTE ON FUNCTION omnis.get_circleci_attempt_authorization_record(UUID, UUID, UUID, UUID, TEXT, UUID, TEXT)
+    TO omnis_validation_circleci_exchange;
+
+COMMENT ON ROLE omnis_validation_circleci_exchange IS
+    'NOLOGIN capability restricted to the two SECURITY DEFINER CircleCI attempt scope/authorization lookup functions.';
+COMMENT ON ROLE omnis_validation_circleci_exchange_login IS
+    'Dedicated LOGIN identity for the CircleCI OIDC credential-exchange service; no direct tenant table privileges, password provisioned out-of-band.';
+COMMENT ON FUNCTION omnis.get_circleci_attempt_authorization_record(UUID, UUID, UUID, UUID, TEXT, UUID, TEXT) IS
+    'Narrow SECURITY DEFINER lookup for the active CircleCI attempt after tenant scope resolution; returns only the fields required to authorize persisted pipeline/workflow/job lineage.';
+
 
 COMMENT ON COLUMN omnis.tenant_circleci_pipeline_dispatch.principal_id IS
     'Active tenant principal that prepared the CircleCI dispatch; immutable and used to resolve the exchange scope.';
