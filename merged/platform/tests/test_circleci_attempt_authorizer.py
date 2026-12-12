@@ -28,6 +28,7 @@ class FakeLedger:
             "circleci_project_slug": SLUG,
             "worker_id": "trusted-worker",
             "state": "triggered",
+            "parent_attempt_state": "running",
             "circleci_pipeline_id": PIPELINE,
         }
         self.row.update(overrides)
@@ -88,6 +89,16 @@ def test_rejects_dispatch_without_confirmed_trigger(state):
     identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
     with pytest.raises(CircleCIAttemptAuthorizationError, match="no confirmed"):
         authorize(identity, ATTEMPT)
+
+
+@pytest.mark.parametrize("parent_state", ["passed", "failed", "blocked", "cancelled", "timed_out", "infrastructure_error", "abandoned", "prepared", "publishing"])
+def test_rejects_terminal_abandoned_or_not_yet_active_parent_attempt(parent_state):
+    api = FakeCircleCI()
+    authorize = build(FakeLedger(parent_attempt_state=parent_state), api)
+    identity = SimpleNamespace(project_id=PROJECT, workflow_id=WORKFLOW, job_id=JOB)
+    with pytest.raises(CircleCIAttemptAuthorizationError, match="parent validation attempt"):
+        authorize(identity, ATTEMPT)
+    assert api.calls == []
 
 
 def test_rejects_project_mismatch_before_circleci_api_lookup():
@@ -198,4 +209,5 @@ def test_postgres_dispatch_lookup_returns_parent_worker_assignment():
     select = next(statement for statement in statements if "SELECT dispatch.dispatch_id" in statement)
     assert "JOIN omnis.tenant_validation_dispatch AS parent" in select
     assert "parent.worker_id" in select
+    assert "parent.state AS parent_attempt_state" in select
     assert result["worker_id"] == "trusted-worker"
