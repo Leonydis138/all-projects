@@ -60,7 +60,12 @@ BEGIN
       FROM omnis.tenant_validation_dispatch AS dispatch
      WHERE dispatch.attempt_id = p_attempt_id
        AND dispatch.worker_id = p_worker_id
-       AND dispatch.state = 'published';
+       AND dispatch.state = 'published'
+       AND jsonb_typeof(dispatch.signed_manifest->'payload') = 'object'
+       AND dispatch.signed_manifest->'payload'->>'tenant_id' = dispatch.tenant_id::TEXT
+       AND dispatch.signed_manifest->'payload'->>'job_id' = dispatch.job_id::TEXT
+       AND dispatch.signed_manifest->'payload'->>'attempt_id' = dispatch.attempt_id::TEXT
+       AND dispatch.signed_manifest->'payload'->>'audience' = dispatch.worker_id;
 
     IF matching_rows <> 1 THEN
         RETURN;
@@ -73,6 +78,11 @@ BEGIN
      WHERE dispatch.attempt_id = p_attempt_id
        AND dispatch.worker_id = p_worker_id
        AND dispatch.state = 'published'
+       AND jsonb_typeof(dispatch.signed_manifest->'payload') = 'object'
+       AND dispatch.signed_manifest->'payload'->>'tenant_id' = dispatch.tenant_id::TEXT
+       AND dispatch.signed_manifest->'payload'->>'job_id' = dispatch.job_id::TEXT
+       AND dispatch.signed_manifest->'payload'->>'attempt_id' = dispatch.attempt_id::TEXT
+       AND dispatch.signed_manifest->'payload'->>'audience' = dispatch.worker_id
     RETURNING dispatch.tenant_id,
               dispatch.job_id,
               dispatch.attempt_id,
