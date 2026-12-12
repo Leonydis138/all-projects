@@ -11,7 +11,7 @@ import binascii
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping
+from typing import Any, Mapping, Protocol
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -55,6 +55,51 @@ def _unique_json_object(pairs):
 
 class WorkerCredentialError(ValueError):
     """A workload credential is invalid, expired, or not trusted."""
+
+
+class WorkerCredentialReplayGuard(Protocol):
+    """Atomically consume a signed credential token identifier until expiry."""
+
+    def consume(self, *, token_id: str, expires_at: datetime) -> bool:
+        """Return true exactly once; fail closed on replay or storage failure."""
+
+
+class PostgresWorkerCredentialReplayGuard:
+    """Persist one-use worker credential IDs through a narrow database function."""
+
+    def __init__(self, *, dsn: str | None = None, connect_factory: Any = None) -> None:
+        if (dsn is None) == (connect_factory is None):
+            raise ValueError("provide exactly one worker credential replay DSN or connection factory")
+        if dsn is not None and (not isinstance(dsn, str) or not dsn.strip()):
+            raise ValueError("worker credential replay DSN is invalid")
+        if connect_factory is not None and not callable(connect_factory):
+            raise ValueError("worker credential replay connection factory is invalid")
+        self.dsn = dsn
+        self.connect_factory = connect_factory
+
+    def _connect(self):
+        if self.connect_factory is not None:
+            return self.connect_factory()
+        try:
+            from psycopg.rows import tuple_row
+            from .postgres_connection import connect_postgres
+            return connect_postgres(self.dsn, tuple_row, statement_timeout_ms=5000)
+        except Exception:
+            raise RuntimeError("worker credential replay store is unavailable") from None
+
+    def consume(self, *, token_id: str, expires_at: datetime) -> bool:
+        try:
+            canonical = str(UUID(token_id))
+        except (TypeError, ValueError, AttributeError):
+            return False
+        if canonical != token_id or expires_at.tzinfo is None or expires_at.utcoffset() is None:
+            return False
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT omnis.consume_validation_worker_credential(%s, %s)",
+                (canonical, expires_at),
+            ).fetchone()
+        return bool(row and row[0] is True)
 
 
 def _parse_time(value: Any, field: str) -> datetime:
@@ -114,7 +159,8 @@ class WorkerCredentialVerifier:
                  trusted_worker_ids: Mapping[str, str],
                  audience: str = WORKER_CREDENTIAL_AUDIENCE,
                  clock_skew_seconds: int = _CLOCK_SKEW_SECONDS,
-                 max_lifetime_seconds: int = _MAX_CREDENTIAL_LIFETIME_SECONDS) -> None:
+                 max_lifetime_seconds: int = _MAX_CREDENTIAL_LIFETIME_SECONDS,
+                 replay_guard: WorkerCredentialReplayGuard | None = None) -> None:
         if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
             raise ValueError("trusted worker public keys are required")
         if not isinstance(trusted_worker_ids, Mapping) or not trusted_worker_ids:
@@ -130,8 +176,10 @@ class WorkerCredentialVerifier:
         self.audience = audience
         self.clock_skew_seconds = clock_skew_seconds
         self.max_lifetime_seconds = max_lifetime_seconds
+        self.replay_guard = replay_guard
 
-    def verify(self, token: str, *, expected_attempt_id: str, now: datetime | None = None) -> str:
+    def verify(self, token: str, *, expected_attempt_id: str, now: datetime | None = None,
+               consume: bool = False) -> str:
         if not isinstance(token, str) or not 1 <= len(token) <= 8192 or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
             raise WorkerCredentialError("bearer credential is malformed")
         try:
@@ -184,6 +232,15 @@ class WorkerCredentialVerifier:
             raise WorkerCredentialError("credential has expired")
         if expires <= issued or (expires - issued).total_seconds() > self.max_lifetime_seconds:
             raise WorkerCredentialError("credential lifetime exceeds policy")
+        if consume:
+            if self.replay_guard is None:
+                raise WorkerCredentialError("credential replay protection is not configured")
+            try:
+                accepted = self.replay_guard.consume(token_id=token_id, expires_at=expires)
+            except Exception as exc:
+                raise WorkerCredentialError("credential replay protection is unavailable") from exc
+            if accepted is not True:
+                raise WorkerCredentialError("credential has already been consumed")
         return worker_id
 
 
@@ -200,6 +257,8 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
         raise ValueError("a configured validation dispatch claim service is required")
     if not isinstance(verifier, WorkerCredentialVerifier):
         raise ValueError("a configured worker credential verifier is required")
+    if verifier.replay_guard is None:
+        raise ValueError("a durable worker credential replay guard is required")
     router = APIRouter()
 
     if not isinstance(require_https, bool):
@@ -238,7 +297,7 @@ def create_worker_claim_router(*, service: ValidationDispatchClaimService,
             raise HTTPException(status_code=401, detail="worker_credential_required")
         try:
             worker_id = verifier.verify(
-                token.strip(), expected_attempt_id=envelope.get("attempt_id")
+                token.strip(), expected_attempt_id=envelope.get("attempt_id"), consume=True
             )
         except WorkerCredentialError as exc:
             raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc

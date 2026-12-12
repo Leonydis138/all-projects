@@ -39,6 +39,7 @@ Apply migrations in numeric order using a database-owner or migration role befor
 35. `035_scheduler_artifact_upload_slots.sql` adds prepared-attempt scheduler upload authorization and per-artifact credential replay slots.
 36. `036_validation_artifact_receipts.sql` adds immutable tenant-scoped receipt evidence and a scheduler-only SECURITY DEFINER gate that commits both verified artifact receipts before publication.
 37. `037_verify_validation_artifact_receipts.sql` adds a boolean-only artifact-service capability that checks each worker download against its durable receipt.
+38. `038_worker_credential_replay_protection.sql` adds an atomic, durable one-use token-ID gate for signed worker claim credentials; bearer tokens are never persisted.
 
 Example:
 
@@ -80,6 +81,7 @@ psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 034_validation_artifact_attempt
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 035_scheduler_artifact_upload_slots.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 036_validation_artifact_receipts.sql
 psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 037_verify_validation_artifact_receipts.sql
+psql "$OMNIS_DATABASE_URL" -v ON_ERROR_STOP=1 -f 038_worker_credential_replay_protection.sql
 
 
 ```
@@ -488,3 +490,22 @@ dispatch-table access. The migration owner must have BYPASSRLS; if the artifact
 service role is provisioned after migration 037, explicitly grant schema USAGE
 and function EXECUTE. The HTTP download route fails closed on a mismatch or a
 receipt-ledger outage.
+
+
+### Migration 038 — one-time worker claim credentials
+
+Migration 038 stores only the random UUID and expiry of a worker claim credential.
+The SECURITY DEFINER function `omnis.consume_validation_worker_credential(uuid, timestamptz)`
+atomically inserts the token ID and returns true exactly once. It rejects null,
+expired, and overlong claims; duplicate IDs return false. The function exposes
+no worker, tenant, or dispatch data and stores no bearer token. The migration
+owner must have BYPASSRLS and remain separate from runtime roles. When
+`omnis_validation_scheduler` exists, it receives only schema USAGE and EXECUTE
+on this function; it receives no direct table privileges. This preserves the
+separation from `omnis_app` and the worker. The claim router refuses to start unless
+a durable replay guard is configured, and consumes the token only after
+cryptographic, audience, worker, attempt, and expiry validation. Deployments
+must apply migration 038 and configure `PostgresWorkerCredentialReplayGuard`
+before mounting the claim route. The consume function opportunistically removes up to 500 token rows that
+expired more than one day ago on each call, keeping retention bounded without
+a separate cleanup credential or direct table grant.

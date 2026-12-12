@@ -28,6 +28,17 @@ WORKER = "worker-vm-17"
 ATTEMPT = str(uuid4())
 
 
+class FakeReplayGuard:
+    def __init__(self):
+        self.consumed = set()
+
+    def consume(self, *, token_id, expires_at):
+        if token_id in self.consumed:
+            return False
+        self.consumed.add(token_id)
+        return True
+
+
 class FakeLedger:
     def __init__(self):
         self.calls = []
@@ -48,6 +59,7 @@ def fixture():
     verifier = WorkerCredentialVerifier(
         trusted_public_keys={key_id: public},
         trusted_worker_ids={key_id: WORKER},
+        replay_guard=FakeReplayGuard(),
     )
     return key, public, key_id, verifier
 
@@ -189,11 +201,54 @@ def test_key_rotation_accepts_overlap_then_revokes_retired_signing_key():
         retired.verify(old_token, expected_attempt_id=ATTEMPT)
 
 
+def test_claim_verification_consumes_a_credential_exactly_once():
+    key, _, _, verifier = fixture()
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
+    assert verifier.verify(token, expected_attempt_id=ATTEMPT, consume=True) == WORKER
+    with pytest.raises(WorkerCredentialError, match="already been consumed"):
+        verifier.verify(token, expected_attempt_id=ATTEMPT, consume=True)
+
+
+def test_claim_router_requires_durable_replay_guard():
+    key, _, key_id, _ = fixture()
+    verifier = WorkerCredentialVerifier(
+        trusted_public_keys={key_id: public_key_bytes(key)},
+        trusted_worker_ids={key_id: WORKER},
+    )
+    service = ValidationDispatchClaimService(
+        ledger=FakeLedger(), control_plane_principal_id=str(uuid4())
+    )
+    with pytest.raises(ValueError, match="durable worker credential replay guard"):
+        create_worker_claim_router(service=service, verifier=verifier)
+
+
 def test_credential_cannot_be_replayed_for_a_different_attempt():
     key, _, _, verifier = fixture()
     token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
     with pytest.raises(WorkerCredentialError, match="not bound to this attempt"):
         verifier.verify(token, expected_attempt_id=str(uuid4()))
+
+
+def test_claim_route_rejects_replayed_bearer_before_second_ledger_access():
+    key, _, _, verifier = fixture()
+    ledger = FakeLedger()
+    service = ValidationDispatchClaimService(
+        ledger=ledger, control_plane_principal_id=str(uuid4())
+    )
+    app = FastAPI()
+    app.include_router(create_worker_claim_router(service=service, verifier=verifier))
+    client = TestClient(app)
+    body = envelope()
+    token = issue_worker_credential(worker_id=WORKER, attempt_id=ATTEMPT, private_key=key)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    first = client.post("/internal/validation/dispatch/claim", json=body, headers=headers)
+    replay = client.post("/internal/validation/dispatch/claim", json=body, headers=headers)
+
+    assert first.status_code == 200
+    assert replay.status_code == 401
+    assert replay.json()["detail"] == "worker_credential_invalid"
+    assert len(ledger.calls) == 1
 
 
 def test_claim_route_rejects_attempt_mismatch_before_ledger_access():
