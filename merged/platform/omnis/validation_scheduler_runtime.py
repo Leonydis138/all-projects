@@ -26,6 +26,9 @@ from .postgres_validation_queue import PostgresValidationQueue
 from .signed_validation_scheduler import ValidationDispatchIssuer
 from .validation_dispatch_orchestrator import ValidationDispatchOrchestrator
 from .validation_dispatch_publisher import ValidationDispatchPublisher
+from .circleci_pipeline_trigger import CircleCIPipelineTrigger
+from .circleci_pipeline_publisher import CircleCIPipelineDispatchPublisher
+from .postgres_circleci_pipeline_dispatch import PostgresCircleCIPipelineDispatchLedger
 from .repository_intake import GitHubArchiveProvider, ValidationRepositorySnapshotIntake
 from .validation_artifacts import FilesystemValidationArtifactStore
 from .validation_scheduler_service import ValidationSchedulerService
@@ -40,6 +43,21 @@ _PRIVATE_KEY = "OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64"
 _PROFILES = "OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON"
 _REPOSITORIES = "OMNIS_VALIDATION_SCHEDULER_ALLOWED_REPOSITORIES_JSON"
 _WORKERS = "OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON"
+_CIRCLECI_ENABLED = "OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED"
+_CIRCLECI_PROJECT_ID = "OMNIS_CIRCLECI_PROJECT_ID"
+_CIRCLECI_PROJECT_SLUG = "OMNIS_CIRCLECI_PROJECT_SLUG"
+_CIRCLECI_DEFINITION_ID = "OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID"
+_CIRCLECI_CHECKOUT_SOURCE = "OMNIS_CIRCLECI_CHECKOUT_SOURCE"
+_CIRCLECI_CHECKOUT_REF = "OMNIS_CIRCLECI_CHECKOUT_REF"
+_CIRCLECI_CONFIG_SOURCE = "OMNIS_CIRCLECI_CONFIG_SOURCE"
+_CIRCLECI_CONFIG_REF = "OMNIS_CIRCLECI_CONFIG_REF"
+_CIRCLECI_API_TOKEN = "OMNIS_CIRCLECI_API_TOKEN"
+_CIRCLECI_TIMEOUT = "OMNIS_CIRCLECI_TIMEOUT_SECONDS"
+_CIRCLECI_REQUIRED = (
+    _CIRCLECI_PROJECT_ID, _CIRCLECI_PROJECT_SLUG, _CIRCLECI_DEFINITION_ID,
+    _CIRCLECI_CHECKOUT_SOURCE, _CIRCLECI_CHECKOUT_REF, _CIRCLECI_CONFIG_SOURCE,
+    _CIRCLECI_CONFIG_REF, _CIRCLECI_API_TOKEN,
+)
 _ARTIFACT_BASE_URL = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"
 _ARTIFACT_PRIVATE_KEY = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64"
 _ARTIFACT_SCHEDULER_ID = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID"
@@ -176,6 +194,27 @@ class TenantScopedValidationDispatchPublisher:
         return queue.reap_expired_leases(limit=limit)
 
 
+def _circleci_enabled(env: Mapping[str, str]) -> bool:
+    value = env.get(_CIRCLECI_ENABLED, "").strip().lower()
+    if value not in {"", "true", "false"}:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            f"{_CIRCLECI_ENABLED} must be true or false"
+        )
+    configured = [name for name in _CIRCLECI_REQUIRED if env.get(name, "").strip()]
+    if value != "true":
+        if configured:
+            raise ValidationSchedulerRuntimeConfigurationError(
+                "CircleCI trigger settings are present while CircleCI scheduler mode is disabled"
+            )
+        return False
+    missing = [name for name in _CIRCLECI_REQUIRED if not env.get(name, "").strip()]
+    if missing:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "CircleCI scheduler mode is enabled but settings are missing: " + ", ".join(missing)
+        )
+    return True
+
+
 def build_validation_scheduler_from_env(environ: Mapping[str, str] | None = None):
     """Build the isolated scheduler only when all operator settings are explicit.
 
@@ -248,7 +287,31 @@ def build_validation_scheduler_from_env(environ: Mapping[str, str] | None = None
         trusted_worker_ids=worker_ids,
         nonce_principal_id=principal,
     )
-    publisher = TenantScopedValidationDispatchPublisher(ledger=ledger, dsn=dsn)
+    if _circleci_enabled(env):
+        circleci_ledger = PostgresCircleCIPipelineDispatchLedger(dsn)
+        try:
+            timeout = float(env.get(_CIRCLECI_TIMEOUT, "10"))
+            trigger = CircleCIPipelineTrigger(
+                ledger=circleci_ledger,
+                project_slug=env[_CIRCLECI_PROJECT_SLUG].strip(),
+                project_id=env[_CIRCLECI_PROJECT_ID].strip(),
+                pipeline_definition_id=env[_CIRCLECI_DEFINITION_ID].strip(),
+                checkout_source=env[_CIRCLECI_CHECKOUT_SOURCE].strip(),
+                checkout_ref=env[_CIRCLECI_CHECKOUT_REF].strip(),
+                config_source=env[_CIRCLECI_CONFIG_SOURCE].strip(),
+                config_ref=env[_CIRCLECI_CONFIG_REF].strip(),
+                api_token=env[_CIRCLECI_API_TOKEN].strip(),
+                timeout_seconds=timeout,
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValidationSchedulerRuntimeConfigurationError(
+                "CircleCI trigger configuration is invalid"
+            ) from exc
+        publisher = CircleCIPipelineDispatchPublisher(
+            ledger=ledger, circleci_ledger=circleci_ledger, trigger=trigger
+        )
+    else:
+        publisher = TenantScopedValidationDispatchPublisher(ledger=ledger, dsn=dsn)
     return ValidationDispatchOrchestrator(issuer=issuer, ledger=ledger, publisher=publisher)
 
 
@@ -280,6 +343,10 @@ def build_validation_scheduler_service_from_env(environ: Mapping[str, str] | Non
         _ARTIFACT_BASE_URL, _ARTIFACT_PRIVATE_KEY, _ARTIFACT_SCHEDULER_ID
     )
     configured = [name for name in artifact_settings if env.get(name, "").strip()]
+    if _circleci_enabled(env) and len(configured) != len(artifact_settings):
+        raise ValidationSchedulerRuntimeConfigurationError(
+            "CircleCI scheduler mode requires the complete scheduler artifact uploader configuration"
+        )
     if configured and len(configured) != len(artifact_settings):
         missing = [name for name in artifact_settings if not env.get(name, "").strip()]
         raise ValidationSchedulerRuntimeConfigurationError(
