@@ -26,7 +26,7 @@ from .postgres_validation_queue import PostgresValidationQueue
 from .signed_validation_scheduler import ValidationDispatchIssuer
 from .validation_dispatch_orchestrator import ValidationDispatchOrchestrator
 from .validation_dispatch_publisher import ValidationDispatchPublisher
-from .circleci_pipeline_trigger import CircleCIPipelineTrigger
+from .circleci_pipeline_trigger import CIRCLECI_WORKER_COST_ACK, CircleCIPipelineTrigger
 from .circleci_pipeline_publisher import CircleCIPipelineDispatchPublisher
 from .postgres_circleci_pipeline_dispatch import PostgresCircleCIPipelineDispatchLedger
 from .repository_intake import GitHubArchiveProvider, ValidationRepositorySnapshotIntake
@@ -53,10 +53,11 @@ _CIRCLECI_CONFIG_SOURCE = "OMNIS_CIRCLECI_CONFIG_SOURCE"
 _CIRCLECI_CONFIG_REF = "OMNIS_CIRCLECI_CONFIG_REF"
 _CIRCLECI_API_TOKEN = "OMNIS_CIRCLECI_API_TOKEN"
 _CIRCLECI_TIMEOUT = "OMNIS_CIRCLECI_TIMEOUT_SECONDS"
+_CIRCLECI_MACHINE_COST_ACK = "OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK"
 _CIRCLECI_REQUIRED = (
     _CIRCLECI_PROJECT_ID, _CIRCLECI_PROJECT_SLUG, _CIRCLECI_DEFINITION_ID,
     _CIRCLECI_CHECKOUT_SOURCE, _CIRCLECI_CHECKOUT_REF, _CIRCLECI_CONFIG_SOURCE,
-    _CIRCLECI_CONFIG_REF, _CIRCLECI_API_TOKEN,
+    _CIRCLECI_CONFIG_REF, _CIRCLECI_API_TOKEN, _CIRCLECI_MACHINE_COST_ACK,
 )
 _ARTIFACT_BASE_URL = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL"
 _ARTIFACT_PRIVATE_KEY = "OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64"
@@ -211,6 +212,10 @@ def _circleci_enabled(env: Mapping[str, str]) -> bool:
     if missing:
         raise ValidationSchedulerRuntimeConfigurationError(
             "CircleCI scheduler mode is enabled but settings are missing: " + ", ".join(missing)
+        )
+    if env[_CIRCLECI_MACHINE_COST_ACK].strip() != CIRCLECI_WORKER_COST_ACK:
+        raise ValidationSchedulerRuntimeConfigurationError(
+            f"{_CIRCLECI_MACHINE_COST_ACK} must explicitly equal {CIRCLECI_WORKER_COST_ACK}"
         )
     return True
 
