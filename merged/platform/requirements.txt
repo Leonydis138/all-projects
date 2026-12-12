@@ -7,4 +7,4 @@ psycopg[binary]>=3.3.9
 # CA roots for verified TLS connections to managed PostgreSQL providers.
 certifi>=2025.1.31
 # Needed by OMNIS validation, identity, and signing modules.
-cryptography>=50.0.2
+cryptography>=51.0.1
