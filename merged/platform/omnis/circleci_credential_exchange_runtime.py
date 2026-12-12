@@ -21,6 +21,7 @@ from .circleci_credential_exchange import create_circleci_credential_exchange_ro
 from .circleci_lineage import CircleCIAPIv2Reader
 from .circleci_oidc import CircleCIOIDCVerifier
 from .postgres_circleci_pipeline_dispatch import PostgresCircleCIPipelineDispatchLedger
+from .validation_protocol import key_id_for_public_key, public_key_bytes
 from .validation_worker_credentials import issue_worker_credential
 
 _ENABLED = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_ENABLED"
@@ -40,11 +41,13 @@ _WORKER_ID = "OMNIS_CIRCLECI_WORKER_ID"
 _JOB_NAME = "OMNIS_CIRCLECI_WORKER_JOB_NAME"
 _API_TOKEN = "OMNIS_CIRCLECI_READ_API_TOKEN"
 _PRIVATE_KEY = "OMNIS_CIRCLECI_WORKER_CREDENTIAL_PRIVATE_KEY_B64"
+_PUBLIC_KEYS = "OMNIS_CIRCLECI_WORKER_PUBLIC_KEYS_JSON"
+_WORKER_IDS = "OMNIS_CIRCLECI_WORKER_IDS_JSON"
 _REQUIRED = (
     _TLS_ACK, _TRANSPORT_SECRET, _DSN, _TENANT, _PRINCIPAL,
     _ORGANIZATION, _PROJECT, _PROJECT_SLUG, _CHECKOUT_SOURCE,
     _CHECKOUT_REF, _CONFIG_SOURCE, _CONFIG_REF, _WORKER_ID,
-    _JOB_NAME, _API_TOKEN, _PRIVATE_KEY,
+    _JOB_NAME, _API_TOKEN, _PRIVATE_KEY, _PUBLIC_KEYS, _WORKER_IDS,
 )
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _SOURCE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -210,6 +213,24 @@ def build_circleci_credential_exchange_router_from_env(
         raise CircleCICredentialExchangeRuntimeConfigurationError("CircleCI read API token is invalid")
 
     signing_key = _private_key(env[_PRIVATE_KEY].strip())
+    try:
+        public_keys = json.loads(env[_PUBLIC_KEYS], object_pairs_hook=_unique_object)
+        worker_ids = json.loads(env[_WORKER_IDS], object_pairs_hook=_unique_object)
+    except (TypeError, ValueError) as exc:
+        raise CircleCICredentialExchangeRuntimeConfigurationError(
+            "CircleCI worker key mappings must be valid JSON without duplicate keys"
+        ) from exc
+    if not isinstance(public_keys, dict) or not isinstance(worker_ids, dict):
+        raise CircleCICredentialExchangeRuntimeConfigurationError(
+            "CircleCI worker key mappings must be JSON objects"
+        )
+    public_key = public_key_bytes(signing_key)
+    key_id = key_id_for_public_key(public_key)
+    encoded_public_key = base64.urlsafe_b64encode(public_key).decode("ascii").rstrip("=")
+    if public_keys.get(key_id) != encoded_public_key or worker_ids.get(key_id) != worker_id:
+        raise CircleCICredentialExchangeRuntimeConfigurationError(
+            "CircleCI credential signing key must match the claim-route public key and worker identity mappings"
+        )
     verifier = CircleCIOIDCVerifier(
         organization_id=organization,
         project_id=project,
