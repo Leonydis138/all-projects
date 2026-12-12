@@ -19,6 +19,8 @@ from omnis.validation_worker_credentials import (
 )
 
 
+TENANT = str(uuid4())
+PRINCIPAL = str(uuid4())
 ORGANIZATION = str(uuid4())
 PROJECT = str(uuid4())
 PIPELINE_DEFINITION = str(uuid4())
@@ -94,7 +96,7 @@ class FakeScopeResolver:
         assert project_slug == "gh/Leonydis138/all-projects"
         assert pipeline_definition_id == PIPELINE_DEFINITION
         assert worker_id == WORKER
-        return {"tenant_id": str(uuid4()), "principal_id": str(uuid4())}
+        return {"tenant_id": TENANT, "principal_id": PRINCIPAL}
 
 
 class FakeAuthorizer:
@@ -170,7 +172,7 @@ def test_exchange_authenticates_transport_and_issues_attempt_bound_worker_creden
 
     response = client.post(
         "/v1/internal/validation/circleci/credential",
-        json={"attempt_id": ATTEMPT},
+        json={"attempt_id": ATTEMPT, "tenant_id": str(uuid4()), "principal_id": str(uuid4())},
         headers={
             "Authorization": "Bearer signed-circleci-oidc-token",
             "X-Omnis-CircleCI-Exchange-Key": TRANSPORT_SECRET,
