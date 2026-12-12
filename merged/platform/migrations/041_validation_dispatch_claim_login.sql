@@ -5,20 +5,13 @@ DO $migration$
 DECLARE
     role_exists BOOLEAN;
 BEGIN
-    SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_dispatch_claim')
-      INTO role_exists;
-    IF NOT role_exists THEN
-        CREATE ROLE omnis_validation_dispatch_claim NOLOGIN INHERIT
-            NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-    ELSE
-        IF EXISTS (
-            SELECT 1 FROM pg_roles
-             WHERE rolname = 'omnis_validation_dispatch_claim'
-               AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
-        ) THEN
-            RAISE EXCEPTION 'omnis_validation_dispatch_claim exists with unsafe role attributes';
-        END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'omnis_validation_dispatch_claim') THEN
+        RAISE EXCEPTION
+            'omnis_validation_dispatch_claim already exists; audit its memberships, ownership, and ACLs before applying migration 041';
     END IF;
+
+    CREATE ROLE omnis_validation_dispatch_claim NOLOGIN INHERIT
+        NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
     GRANT USAGE ON SCHEMA omnis TO omnis_validation_dispatch_claim;
     GRANT SELECT ON omnis.tenant_validation_dispatch TO omnis_validation_dispatch_claim;
