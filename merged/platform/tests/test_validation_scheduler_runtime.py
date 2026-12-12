@@ -30,7 +30,7 @@ def configuration():
     worker_key_id = key_id_for_public_key(public_key_bytes(worker_key))
     return {
         "OMNIS_VALIDATION_SCHEDULER_ENABLED": "true",
-        "OMNIS_VALIDATION_SCHEDULER_DATABASE_URL": "postgresql://omnis_validation_scheduler:test-password@scheduler.invalid/omnis",
+        "OMNIS_VALIDATION_SCHEDULER_DATABASE_URL": "postgresql://omnis_validation_scheduler_login:test-password@scheduler.invalid/omnis",
         "OMNIS_VALIDATION_SCHEDULER_PRINCIPAL_ID": "00000000-0000-4000-8000-000000000017",
         "OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64": base64.urlsafe_b64encode(scheduler_seed).decode("ascii").rstrip("="),
         "OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON": (
@@ -65,7 +65,7 @@ def test_scheduler_builds_trusted_issuer_ledger_and_tenant_scoped_publisher():
     runtime = build_validation_scheduler_from_env(configuration())
     assert isinstance(runtime, ValidationDispatchOrchestrator)
     assert isinstance(runtime.issuer, ValidationDispatchIssuer)
-    assert runtime.ledger.dsn == "postgresql://omnis_validation_scheduler:test-password@scheduler.invalid/omnis"
+    assert runtime.ledger.dsn == "postgresql://omnis_validation_scheduler_login:test-password@scheduler.invalid/omnis"
     assert runtime.publisher.ledger is runtime.ledger
     assert runtime.issuer.allowed_repositories == frozenset({"owner/repository"})
     assert runtime.issuer.allowed_profiles["python-ci"]["image_digest"] == "sha256:" + "a" * 64
@@ -78,8 +78,8 @@ def test_scheduler_builds_trusted_issuer_ledger_and_tenant_scoped_publisher():
         "postgresql://scheduler.invalid/omnis",
         "postgresql://omnis_app:password@scheduler.invalid/omnis",
         "postgresql://postgres:password@scheduler.invalid/omnis",
-        "postgresql://omnis_validation_scheduler:password@/omnis",
-        "postgresql://omnis_validation_scheduler:password@scheduler.invalid/",
+        "postgresql://omnis_validation_scheduler_login:password@/omnis",
+        "postgresql://omnis_validation_scheduler_login:password@scheduler.invalid/",
         "not-a-postgresql-url",
     ],
 )
@@ -88,7 +88,7 @@ def test_scheduler_rejects_dsn_without_dedicated_non_owner_role(dsn):
     env["OMNIS_VALIDATION_SCHEDULER_DATABASE_URL"] = dsn
     with pytest.raises(
         ValidationSchedulerRuntimeConfigurationError,
-        match="non-owner omnis_validation_scheduler role",
+        match="non-owner omnis_validation_scheduler_login role",
     ):
         build_validation_scheduler_from_env(env)
 
