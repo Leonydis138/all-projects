@@ -15,6 +15,7 @@ from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from .circleci_attempt_authorizer import PostgresCircleCIAttemptAuthorizer
 from .circleci_credential_exchange import create_circleci_credential_exchange_router
@@ -28,10 +29,9 @@ _ENABLED = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_ENABLED"
 _TLS_ACK = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_HTTPS_TERMINATION_CONFIRMED"
 _TRANSPORT_SECRET = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_TRANSPORT_SECRET"
 _DSN = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL"
-_TENANT = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_TENANT_ID"
-_PRINCIPAL = "OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_PRINCIPAL_ID"
 _ORGANIZATION = "OMNIS_CIRCLECI_ORGANIZATION_ID"
 _PROJECT = "OMNIS_CIRCLECI_PROJECT_ID"
+_PIPELINE_DEFINITION_ID = "OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID"
 _PROJECT_SLUG = "OMNIS_CIRCLECI_PROJECT_SLUG"
 _CHECKOUT_SOURCE = "OMNIS_CIRCLECI_CHECKOUT_SOURCE"
 _CHECKOUT_REF = "OMNIS_CIRCLECI_CHECKOUT_REF"
@@ -44,14 +44,68 @@ _PRIVATE_KEY = "OMNIS_CIRCLECI_WORKER_CREDENTIAL_PRIVATE_KEY_B64"
 _PUBLIC_KEYS = "OMNIS_CIRCLECI_WORKER_PUBLIC_KEYS_JSON"
 _WORKER_IDS = "OMNIS_CIRCLECI_WORKER_IDS_JSON"
 _REQUIRED = (
-    _TLS_ACK, _TRANSPORT_SECRET, _DSN, _TENANT, _PRINCIPAL,
-    _ORGANIZATION, _PROJECT, _PROJECT_SLUG, _CHECKOUT_SOURCE,
+    _TLS_ACK, _TRANSPORT_SECRET, _DSN,
+    _ORGANIZATION, _PROJECT, _PIPELINE_DEFINITION_ID, _PROJECT_SLUG, _CHECKOUT_SOURCE,
     _CHECKOUT_REF, _CONFIG_SOURCE, _CONFIG_REF, _WORKER_ID,
     _JOB_NAME, _API_TOKEN, _PRIVATE_KEY, _PUBLIC_KEYS, _WORKER_IDS,
 )
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 _SOURCE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _PROJECT_SLUG_PATTERN = re.compile(r"^(gh|github|bitbucket|bb|circleci)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+class CircleCIScopeResolutionError(RuntimeError):
+    """No active tenant principal is authorized for the verified CircleCI attempt."""
+
+
+class PostgresCircleCIScopeResolver:
+    """Resolve tenant scope from the persisted attempt using a narrow SQL function."""
+
+    def __init__(self, *, connect_factory):
+        if not callable(connect_factory):
+            raise ValueError("connect_factory must be callable")
+        self.connect_factory = connect_factory
+
+    def resolve(
+        self,
+        *,
+        attempt_id: str,
+        project_id: str,
+        project_slug: str,
+        pipeline_definition_id: str,
+        worker_id: str,
+    ) -> Mapping[str, str]:
+        attempt = _uuid(attempt_id, "attempt_id")
+        project = _uuid(project_id, "project_id")
+        definition = _uuid(pipeline_definition_id, "pipeline_definition_id")
+        if not _PROJECT_SLUG_PATTERN.fullmatch(project_slug):
+            raise CircleCIScopeResolutionError("project scope is invalid")
+        if not _IDENTITY.fullmatch(worker_id):
+            raise CircleCIScopeResolutionError("worker scope is invalid")
+        try:
+            with self.connect_factory() as db:
+                with db.cursor() as cur:
+                    cur.execute(
+                        """SELECT tenant_id, principal_id
+                             FROM omnis.resolve_circleci_exchange_scope(%s, %s, %s, %s, %s)""",
+                        (attempt, project, project_slug, definition, worker_id),
+                    )
+                    row = cur.fetchone()
+        except Exception:
+            raise CircleCIScopeResolutionError("CircleCI attempt scope resolution is unavailable") from None
+        if (
+            not isinstance(row, Mapping)
+            or set(row) != {"tenant_id", "principal_id"}
+            or row.get("tenant_id") is None
+            or row.get("principal_id") is None
+        ):
+            raise CircleCIScopeResolutionError("CircleCI attempt scope is not authorized")
+        try:
+            tenant_id = str(UUID(str(row["tenant_id"])))
+            principal_id = str(UUID(str(row["principal_id"])))
+        except (TypeError, ValueError, AttributeError):
+            raise CircleCIScopeResolutionError("CircleCI attempt scope is malformed") from None
+        return {"tenant_id": tenant_id, "principal_id": principal_id}
 
 
 class CircleCICredentialExchangeRuntimeConfigurationError(ValueError):
@@ -191,10 +245,9 @@ def build_circleci_credential_exchange_router_from_env(
             f"{_DSN} must use the dedicated non-owner omnis_validation_scheduler_login role"
         )
 
-    tenant = _uuid(env[_TENANT].strip(), _TENANT)
-    principal = _uuid(env[_PRINCIPAL].strip(), _PRINCIPAL)
     organization = _uuid(env[_ORGANIZATION].strip(), _ORGANIZATION)
     project = _uuid(env[_PROJECT].strip(), _PROJECT)
+    pipeline_definition = _uuid(env[_PIPELINE_DEFINITION_ID].strip(), _PIPELINE_DEFINITION_ID)
     project_slug = env[_PROJECT_SLUG].strip()
     checkout_source = env[_CHECKOUT_SOURCE].strip()
     config_source = env[_CONFIG_SOURCE].strip()
@@ -248,21 +301,36 @@ def build_circleci_credential_exchange_router_from_env(
     )
     api_reader = CircleCIAPIv2Reader(api_token=api_token)
     ledger = PostgresCircleCIPipelineDispatchLedger(dsn)
+    scope_resolver = PostgresCircleCIScopeResolver(connect_factory=ledger._connect)
 
     async def resolve_scope(request: Request) -> Mapping[str, str]:
         supplied = request.headers.get("x-omnis-circleci-exchange-key", "")
         if not hmac.compare_digest(supplied, transport_secret):
             raise HTTPException(status_code=401, detail="exchange_transport_not_authorized")
-        return {"tenant_id": tenant, "principal_id": principal}
+        attempt_id = getattr(request.state, "circleci_attempt_id", None)
+        identity = getattr(request.state, "circleci_identity", None)
+        if not isinstance(attempt_id, str) or identity is None:
+            raise HTTPException(status_code=401, detail="circleci_attempt_scope_not_authorized")
+        try:
+            return await run_in_threadpool(
+                scope_resolver.resolve,
+                attempt_id=attempt_id,
+                project_id=getattr(identity, "project_id", None),
+                project_slug=project_slug,
+                pipeline_definition_id=pipeline_definition,
+                worker_id=worker_id,
+            )
+        except CircleCIScopeResolutionError:
+            raise HTTPException(
+                status_code=401, detail="circleci_attempt_scope_not_authorized"
+            ) from None
 
     def authorizer_factory(tenant_id: str, principal_id: str):
-        if tenant_id != tenant or principal_id != principal:
-            raise ValueError("authenticated tenant scope mismatch")
         return PostgresCircleCIAttemptAuthorizer(
             ledger=ledger,
             get_json=api_reader,
-            tenant_id=tenant,
-            principal_id=principal,
+            tenant_id=tenant_id,
+            principal_id=principal_id,
             worker_id=worker_id,
             expected_job_name=job_name,
             expected_project_slug=project_slug,
