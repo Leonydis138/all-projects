@@ -8,6 +8,11 @@ from pathlib import Path
 from typing import Annotated, Any, Optional
 from urllib.parse import urlsplit
 
+from .observability import configure_tracing
+
+# Opt-in APM instrumentation; disabled unless explicitly enabled in the environment.
+configure_tracing()
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
