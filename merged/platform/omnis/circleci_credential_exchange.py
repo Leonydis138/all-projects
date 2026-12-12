@@ -74,7 +74,9 @@ def create_circleci_credential_exchange_router(
         raise CircleCICredentialRouteConfigurationError("CircleCI credential exchange requires OIDC V3")
     for claim in ("allowed_checkout_ref", "allowed_config_source", "allowed_config_ref"):
         if not isinstance(getattr(verifier, claim, None), str) or not getattr(verifier, claim):
-            raise CircleCICredentialRouteConfigurationError("CircleCI OIDC V3 verifier must pin checkout and config provenance")
+            raise CircleCICredentialRouteConfigurationError(
+                "CircleCI OIDC V3 verifier must pin checkout and config provenance"
+            )
     if not callable(resolve_scope) or not callable(authorizer_factory):
         raise CircleCICredentialRouteConfigurationError("trusted scope resolver and authorizer factory are required")
     if worker_signing_private_key is None:
@@ -117,7 +119,13 @@ def create_circleci_credential_exchange_router(
 
         authorization = request.headers.get("authorization", "")
         scheme, separator, oidc_token = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not separator or not oidc_token or oidc_token != oidc_token.strip() or " " in oidc_token:
+        if (
+            scheme.lower() != "bearer"
+            or not separator
+            or not oidc_token
+            or oidc_token != oidc_token.strip()
+            or " " in oidc_token
+        ):
             raise HTTPException(status_code=401, detail="circleci_oidc_token_required")
         if len(oidc_token) > _MAX_OIDC_TOKEN_BYTES:
             raise HTTPException(status_code=401, detail="circleci_oidc_token_invalid")
