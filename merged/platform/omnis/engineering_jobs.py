@@ -222,27 +222,35 @@ class EngineeringJobStore:
                         raise EngineeringJobError(
                             "approval is blocked while a validation dispatch is active"
                         )
-                    patch_digest = hashlib.sha256(normalized_proposal["patch"].encode("utf-8")).hexdigest()
+                    # Migration 027's SECURITY DEFINER approval trigger is the
+                    # authoritative evidence check. The API role deliberately has
+                    # no SELECT privilege on tenant_engineering_validation; querying
+                    # that table here would violate the runtime least-privilege ACL.
+                try:
                     cur.execute(
-                        """SELECT validation_id
-                           FROM omnis.tenant_engineering_validation
-                           WHERE tenant_id=%s AND job_id=%s AND status='passed'
-                             AND proposal_sha256=%s AND patch_sha256=%s
-                           LIMIT 1""",
-                        (tenant, job, actual_digest, patch_digest),
+                        """UPDATE omnis.tenant_engineering_job
+                           SET status = %s, decided_by = %s, decided_at = now(), decision_note = %s
+                           WHERE tenant_id = %s AND job_id = %s AND status = 'proposed'
+                           RETURNING job_id, tenant_id, status, proposal, proposal_sha256,
+                                     created_by, created_at, decided_by, decided_at, decision_note""",
+                        (decision, actor, note.strip(), tenant, job),
                     )
-                    if cur.fetchone() is None:
+                except Exception as exc:
+                    database_message = (
+                        getattr(getattr(exc, "diag", None), "message_primary", None)
+                        or str(exc)
+                    )
+                    if "approval requires passed validation evidence" in database_message:
                         raise EngineeringJobError(
                             "approval requires passed validation evidence for the exact proposal and patch"
-                        )
-                cur.execute(
-                    """UPDATE omnis.tenant_engineering_job
-                       SET status = %s, decided_by = %s, decided_at = now(), decision_note = %s
-                       WHERE tenant_id = %s AND job_id = %s AND status = 'proposed'
-                       RETURNING job_id, tenant_id, status, proposal, proposal_sha256,
-                                 created_by, created_at, decided_by, decided_at, decision_note""",
-                    (decision, actor, note.strip(), tenant, job),
-                )
+                        ) from exc
+                    if "approval is blocked while a validation dispatch is active" in database_message:
+                        raise EngineeringJobError(
+                            "approval is blocked while a validation dispatch is active"
+                        ) from exc
+                    raise EngineeringJobUnavailable(
+                        "engineering job decision could not be persisted"
+                    ) from exc
                 updated = cur.fetchone()
                 if updated is None:
                     raise EngineeringJobError("engineering job decision raced with another reviewer")
