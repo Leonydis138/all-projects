@@ -572,6 +572,7 @@ jobs:
             [[ "$OMNIS_CIRCLECI_WORKER_PATCH_SHA256" =~ ^[0-9a-f]{64}$ ]]
             [[ -n "${CIRCLE_OIDC_TOKEN_V3:-}" ]]
             [[ "$CIRCLE_JOB" == "omnis-validation-attempt" ]]
+            docker info >/dev/null
       - run:
           name: Install isolated worker runtime dependencies
           command: |
