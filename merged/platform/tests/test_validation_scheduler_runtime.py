@@ -199,6 +199,7 @@ def circleci_configuration():
         "OMNIS_CIRCLECI_CONFIG_SOURCE": "owner/repository",
         "OMNIS_CIRCLECI_CONFIG_REF": "refs/heads/main",
         "OMNIS_CIRCLECI_API_TOKEN": "circleci-test-token",
+        "OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK": "I_CONFIRMED_CIRCLECI_FREE_CREDITS",
         "OMNIS_CIRCLECI_TIMEOUT_SECONDS": "5",
     })
     return env
