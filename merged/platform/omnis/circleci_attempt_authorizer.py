@@ -46,6 +46,7 @@ class PostgresCircleCIAttemptAuthorizer:
         principal_id: str,
         worker_id: str,
         expected_job_name: str,
+        expected_project_slug: str | None = None,
         max_pages: int = 10,
     ) -> None:
         if not callable(getattr(ledger, "get", None)):
@@ -62,7 +63,16 @@ class PostgresCircleCIAttemptAuthorizer:
         self.ledger = ledger
         self.get_json = get_json
         self.worker_id = worker_id
+        if expected_project_slug is not None and (
+            not isinstance(expected_project_slug, str)
+            or not expected_project_slug
+            or len(expected_project_slug) > 512
+            or expected_project_slug.startswith("/")
+            or expected_project_slug.endswith("/")
+        ):
+            raise ValueError("expected_project_slug is invalid")
         self.expected_job_name = expected_job_name
+        self.expected_project_slug = expected_project_slug
         self.max_pages = max_pages
 
     def __call__(self, identity: Any, attempt_id: str) -> str | None:
@@ -94,6 +104,8 @@ class PostgresCircleCIAttemptAuthorizer:
             project_slug = row.get("circleci_project_slug")
             if not isinstance(project_slug, str) or not project_slug:
                 raise CircleCIAttemptAuthorizationError("persisted CircleCI project slug is invalid")
+            if self.expected_project_slug is not None and project_slug != self.expected_project_slug:
+                raise CircleCIAttemptAuthorizationError("persisted CircleCI project slug does not match configured project")
             verifier = CircleCIPipelineLineageVerifier(
                 get_json=self.get_json,
                 expected_project_slug=project_slug,
