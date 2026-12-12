@@ -48,8 +48,6 @@ def create_worker_result_router(
         raise ValueError("a PostgreSQL audit log sharing the collector transaction is required")
     if not isinstance(verifier, WorkerCredentialVerifier):
         raise ValueError("a configured worker result credential verifier is required")
-    if verifier.replay_guard is None:
-        raise ValueError("a durable worker result credential replay guard is required")
     if not isinstance(require_https, bool):
         raise ValueError("require_https must be boolean")
     if verifier.audience != WORKER_RESULT_CREDENTIAL_AUDIENCE:
@@ -100,7 +98,7 @@ def create_worker_result_router(
             raise HTTPException(status_code=401, detail="worker_credential_required")
         try:
             worker_id = verifier.verify(
-                token.strip(), expected_attempt_id=result_payload.get("attempt_id"), consume=True
+                token.strip(), expected_attempt_id=result_payload.get("attempt_id")
             )
         except WorkerCredentialError as exc:
             raise HTTPException(status_code=401, detail="worker_credential_invalid") from exc
