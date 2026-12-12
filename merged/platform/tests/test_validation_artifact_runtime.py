@@ -25,7 +25,7 @@ def configured_env(tmp_path):
         "OMNIS_VALIDATION_ARTIFACT_TRANSFER_ENABLED": "true",
         "OMNIS_VALIDATION_ARTIFACT_HTTPS_TERMINATION_CONFIRMED": "true",
         "OMNIS_VALIDATION_ARTIFACT_DATABASE_URL": (
-            "postgresql://omnis_validation_artifact_service:secret@"
+            "postgresql://omnis_validation_artifact_service_login:secret@"
             "db.example.test:5432/omnis?sslmode=verify-full"
         ),
         "OMNIS_VALIDATION_ARTIFACT_STORE_ROOT": str(tmp_path / "private-artifacts"),
@@ -53,8 +53,8 @@ def test_enabled_runtime_requires_all_settings():
     "replacement",
     [
         "postgresql://omnis_app:secret@db.example.test/omnis?sslmode=verify-full",
-        "postgresql://omnis_validation_artifact_service:secret@db.example.test/omnis?sslmode=require",
-        "postgresql://omnis_validation_artifact_service:secret@db.example.test/omnis",
+        "postgresql://omnis_validation_artifact_service_login:secret@db.example.test/omnis?sslmode=require",
+        "postgresql://omnis_validation_artifact_service_login:secret@db.example.test/omnis",
     ],
 )
 def test_runtime_rejects_non_dedicated_or_unverified_database_dsn(tmp_path, replacement):
