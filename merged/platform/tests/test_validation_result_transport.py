@@ -28,6 +28,17 @@ WORKER = "worker-result-01"
 ATTEMPT = str(uuid4())
 
 
+class FakeReplayGuard:
+    def __init__(self):
+        self.consumed = set()
+
+    def consume(self, *, token_id, expires_at):
+        if token_id in self.consumed:
+            return False
+        self.consumed.add(token_id)
+        return True
+
+
 def fixture():
     credential_key = Ed25519PrivateKey.generate()
     credential_public = public_key_bytes(credential_key)
@@ -36,6 +47,7 @@ def fixture():
         trusted_public_keys={credential_id: credential_public},
         trusted_worker_ids={credential_id: WORKER},
         audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+        replay_guard=FakeReplayGuard(),
     )
     collector = PostgresValidationEvidenceCollector(
         "postgresql://collector.invalid/db",
@@ -87,6 +99,24 @@ def test_result_endpoint_authenticates_and_delegates_full_envelope():
     assert len(calls) == 1
     assert calls[0]["manifest_document"] == body()["manifest_document"]
     assert calls[0]["result_document"] == body()["result_document"]
+
+
+def test_result_endpoint_rejects_replayed_credential_before_second_collector_call():
+    client, key, _, collector = fixture()
+    calls = []
+    collector.record_verified_result = lambda **kwargs: calls.append(kwargs) or {
+        "validation_id": str(uuid4()), "status": "passed", "idempotent_replay": False
+    }
+    token = issue_worker_credential(
+        worker_id=WORKER, attempt_id=ATTEMPT, private_key=key,
+        audience=WORKER_RESULT_CREDENTIAL_AUDIENCE,
+    )
+    headers = {"Authorization": f"Bearer {token}"}
+    first = client.post("/internal/validation/results", json=body(), headers=headers)
+    replay = client.post("/internal/validation/results", json=body(), headers=headers)
+    assert first.status_code == 200
+    assert replay.status_code == 401
+    assert len(calls) == 1
 
 
 def test_result_endpoint_rejects_claim_audience_credential_before_collector():
