@@ -1,4 +1,4 @@
-from omnis.observability import configure_tracing
+from omnis.observability import configure_tracing, sanitize_request_span
 
 
 def test_datadog_tracing_is_disabled_by_default():
@@ -46,7 +46,6 @@ def test_datadog_tracing_rejects_non_https_endpoint_before_importing_sdk():
         raise AssertionError("non-HTTPS trace export must fail")
 
 
-
 def test_datadog_tracing_rejects_https_endpoint_outside_configured_site():
     try:
         configure_tracing(
@@ -62,3 +61,26 @@ def test_datadog_tracing_rejects_https_endpoint_outside_configured_site():
         assert "configured Datadog site" in str(exc)
     else:
         raise AssertionError("trace API key must never be sent to a non-Datadog host")
+
+
+def test_request_span_sanitizer_does_not_export_raw_paths_or_query_values():
+    class RecordingSpan:
+        def __init__(self):
+            self.attributes = {}
+
+        def set_attribute(self, name, value):
+            self.attributes[name] = value
+
+    span = RecordingSpan()
+    sanitize_request_span(
+        span,
+        {"path": "/tenants/private-tenant-123/evidence?token=secret"},
+    )
+
+    assert span.attributes == {
+        "url.path": "/",
+        "url.full": "/",
+        "http.url": "/",
+        "http.target": "/",
+        "url.query": "",
+    }
