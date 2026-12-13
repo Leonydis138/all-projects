@@ -58,7 +58,7 @@ jobs:
                   if validation != {"test": "deferred", "build": "deferred"}:
                       raise SystemExit(f"{path}: Git submodules must defer test/build until initialized and separately validated")
                   configured = subprocess.run(
-                      ["git", "config", "-f", ".gitmodules", "--get-regexp", r"^submodule\\..*\\.path$"],
+                      ["git", "config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"],
                       check=False, capture_output=True, text=True,
                   )
                   configured_paths = {
