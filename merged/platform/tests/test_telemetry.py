@@ -112,3 +112,59 @@ def test_custom_endpoint_rejects_port_credentials_and_query_string():
                 "DD_API_KEY": "test-secret",
                 "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": endpoint,
             })
+
+
+def test_fastapi_instrumentation_exports_path_only_url_attributes():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from opentelemetry.trace import SpanKind
+
+    from omnis.telemetry import _redact_request_url_attributes
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider(
+        resource=Resource.create({"service.name": "omnis-telemetry-test"})
+    )
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    app = FastAPI()
+
+    @app.get("/v1/test")
+    def test_route():
+        return {"ok": True}
+
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=provider,
+        server_request_hook=_redact_request_url_attributes,
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                "/v1/test?token=secret-token&api_key=private-key&search=private-query"
+            )
+        assert response.status_code == 200
+
+        server_spans = [
+            span for span in exporter.get_finished_spans()
+            if span.kind == SpanKind.SERVER
+        ]
+        assert len(server_spans) == 1
+        attributes = server_spans[0].attributes
+        assert attributes["http.target"] == "/v1/test"
+        assert attributes["http.url"] == "http://testserver/v1/test"
+        assert attributes["url.full"] == "http://testserver/v1/test"
+        assert attributes["url.query"] == ""
+        rendered = repr(attributes)
+        assert "secret-token" not in rendered
+        assert "private-key" not in rendered
+        assert "private-query" not in rendered
+    finally:
+        FastAPIInstrumentor.uninstrument_app(app)
+        provider.shutdown()
