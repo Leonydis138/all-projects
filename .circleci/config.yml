@@ -474,6 +474,22 @@ jobs:
           name: Run OMNIS Command security contract tests
           command: node --test apps/web/omnis-command/tests/security-contract.test.mjs
 
+  omnis-compose-caddy-validation:
+    docker:
+      - image: caddy:2
+    steps:
+      - run:
+          name: Install Git for checkout
+          shell: /bin/sh
+          command: apk add --no-cache bash git
+      - checkout
+      - run:
+          name: Validate isolated validation Caddy routes
+          command: |
+            export OMNIS_DOMAIN=omnis.example.test
+            export ACME_EMAIL=ops@example.test
+            caddy validate --config merged/platform/Caddyfile.validation --adapter caddyfile
+
   platform-tests:
     docker:
       - image: cimg/python:3.12
@@ -504,7 +520,11 @@ jobs:
           name: Install platform dependencies
           command: |
             python -m pip install -r merged/platform/requirements.txt
+            python -m pip install pyyaml
             python -m pip check
+      - run:
+          name: Validate isolated validation-service Compose overlay
+          command: python scripts/validate_omnis_compose_overlay.py
       - run:
           name: Run OMNIS platform and PostgreSQL contract tests
           command: |
@@ -638,6 +658,7 @@ workflows:
       - catalog-validation
       - omnis-command-security
       - platform-tests
+      - omnis-compose-caddy-validation
       - android-app
       - vantage-sentinel-worker
 
