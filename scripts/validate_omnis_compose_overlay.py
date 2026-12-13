@@ -142,11 +142,14 @@ assert consumer["read_only"] is True
 assert "ALL" in consumer["cap_drop"]
 assert "no-new-privileges:true" in consumer["security_opt"]
 assert "/var/run/docker.sock:/var/run/docker.sock" in consumer["volumes"]
+workspace_path = (
+    "${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}"
+)
 workspace_mount = next(
     item for item in consumer["volumes"]
     if "OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH" in item
 )
-assert workspace_mount.split(":")[0] == workspace_mount.split(":")[1]
+assert workspace_mount == f"{workspace_path}:{workspace_path}"
 assert consumer["command"][:2] == ["--once", "--wait-seconds"]
 assert consumer.get("ports") is None
 assert consumer["networks"] == ["worker-egress"]
