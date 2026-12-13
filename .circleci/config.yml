@@ -473,6 +473,9 @@ jobs:
       - run:
           name: Run OMNIS Command security contract tests
           command: node --test apps/web/omnis-command/tests/security-contract.test.mjs
+      - run:
+          name: Run OMNIS Cloudflare edge proxy security regression tests
+          command: node --test merged/platform/cloudflare/omnis-edge/worker.test.mjs
 
   platform-tests:
     docker:
