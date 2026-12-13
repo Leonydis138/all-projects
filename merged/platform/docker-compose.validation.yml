@@ -11,6 +11,18 @@ services:
       app-private: {}
       edge-private:
         ipv4_address: ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - -q
+        - -O
+        - /dev/null
+        - http://127.0.0.1:2019/config/
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     depends_on:
       circleci-credential-exchange:
         condition: service_healthy
@@ -359,7 +371,7 @@ services:
       validation-scheduler-artifact-upload:
         condition: service_healthy
       caddy:
-        condition: service_started
+        condition: service_healthy
     networks:
       - edge-private
 
