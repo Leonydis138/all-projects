@@ -25,3 +25,8 @@ local.properties
 *.keystore
 *.keystore.base64
 *.jks
+
+# Per-service validation credentials (never commit)
+!.env.validation/
+.env.validation/*.env
+!.env.validation/README.md
