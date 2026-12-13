@@ -102,6 +102,13 @@ successful scheduler configuration check as validation-worker production
 readiness.
 
 
+## No-external-VM acceptance fallback: CircleCI hosted machine executor
+
+For a bounded one-attempt acceptance run, prefer the existing `omnis-validation-attempt` CircleCI workflow before provisioning a separate OCI or DigitalOcean VM. The job uses CircleCI's managed Ubuntu machine executor, obtains its V3 OIDC identity from the job runtime, runs the fixed OMNIS validation worker, and exits with the attempt result. The machine is managed by CircleCI; this path avoids a customer-managed VM, cloud-provider API token, boot-volume lifecycle, and external VM billing account.
+
+This is an execution fallback, not proof that the separate PostgreSQL queue consumer, provider-neutral VM provisioner, provider TTL/reaper, or external VM teardown implementation is production-ready. The job still requires the protected `omnis-validation-worker` CircleCI context and all required worker/control-plane configuration to be provisioned and verified. It must remain API-triggered and opt-in. Check the CircleCI Free-plan eligibility and remaining credits before setting `confirm_omnis_circleci_attempt_costs=I_CONFIRMED_CIRCLECI_FREE_CREDITS`; do not infer available balance from a green skipped workflow status. CircleCI advertises a Free plan with no credit card requirement and a monthly compute allowance; actual account eligibility and balance are account-specific.
+
+
 ## Scheduler CLI
 
 The scheduler is not an HTTP endpoint and is not loaded by the general API.
