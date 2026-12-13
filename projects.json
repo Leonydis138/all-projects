@@ -460,6 +460,29 @@
         "test": "scripts/projects.sh test services/streamlit/discussion-bot",
         "build": "scripts/projects.sh build services/streamlit/discussion-bot"
       }
+    },
+    {
+      "path": "integrations/atlas",
+      "kind": "git-submodule",
+      "summary": "ATLAS Global Intelligence & Systems Command Platform; pinned upstream dependency with separate Bun runtime, PostgreSQL database and session identity",
+      "validation": {
+        "test": "deferred",
+        "build": "deferred"
+      },
+      "owner": "brandedglamory/Atlas",
+      "owner_status": "assigned",
+      "lifecycle": "review-required",
+      "upstream": {
+        "repository": "https://github.com/brandedglamory/Atlas.git",
+        "ref": "1f5e03ec84507be15897c08b28ad8eeb44839f18",
+        "license": "missing",
+        "production_approval": "not-approved"
+      },
+      "supported_commands": {
+        "install": "scripts/projects.sh install integrations/atlas",
+        "test": "scripts/projects.sh test integrations/atlas",
+        "build": "scripts/projects.sh build integrations/atlas"
+      }
     }
   ],
   "catalog_schema_version": 1

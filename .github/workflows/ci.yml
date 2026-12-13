@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           import json
+          import subprocess
           from pathlib import Path
 
           catalog = json.loads(Path("projects.json").read_text(encoding="utf-8"))
@@ -31,7 +32,7 @@ jobs:
           if not isinstance(projects, list) or not projects:
               raise SystemExit("projects.json must contain a non-empty projects array")
           seen = set()
-          supported = {"node", "expo", "pnpm", "python", "static", "android"}
+          supported = {"node", "expo", "pnpm", "python", "static", "android", "git-submodule"}
           states = {"available", "none", "structural", "deferred"}
           for item in projects:
               if not isinstance(item, dict):
@@ -45,14 +46,31 @@ jobs:
               if kind not in supported:
                   raise SystemExit(f"unsupported project kind for {path}: {kind!r}")
               candidate = Path(directory)
-              if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
-                  raise SystemExit(f"project directory is missing or unsafe: {directory}")
+              if candidate.is_absolute() or ".." in candidate.parts:
+                  raise SystemExit(f"project directory is unsafe: {directory}")
               validation = item.get("validation")
               if not isinstance(validation, dict) or set(validation) != {"test", "build"}:
                   raise SystemExit(f"{path}: validation.test and validation.build are required")
               for operation, state in validation.items():
                   if state not in states:
                       raise SystemExit(f"{path}: invalid validation.{operation} state {state!r}")
+              if kind == "git-submodule":
+                  if validation != {"test": "deferred", "build": "deferred"}:
+                      raise SystemExit(f"{path}: Git submodules must defer test/build until initialized and separately validated")
+                  configured = subprocess.run(
+                      ["git", "config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"],
+                      check=False, capture_output=True, text=True,
+                  )
+                  configured_paths = {
+                      line.split(maxsplit=1)[1]
+                      for line in configured.stdout.splitlines()
+                      if len(line.split(maxsplit=1)) == 2
+                  }
+                  if directory not in configured_paths:
+                      raise SystemExit(f"{path}: no matching .gitmodules path entry for {directory}")
+                  continue
+              if not candidate.is_dir():
+                  raise SystemExit(f"project directory is missing: {directory}")
               if kind == "static" and (validation["test"] != "structural" or validation["build"] != "structural"):
                   raise SystemExit(f"{path}: static projects must declare structural test/build validation")
               if kind in {"node", "expo", "pnpm"} and validation["test"] == "structural":

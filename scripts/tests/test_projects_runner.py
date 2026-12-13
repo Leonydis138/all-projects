@@ -83,6 +83,22 @@ class ProjectRunnerTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("escapes repository root", result.stderr)
 
+    def test_git_submodule_is_listed_and_validation_is_explicitly_deferred(self):
+        with tempfile.TemporaryDirectory(prefix=".project-runner-fixture-", dir=ROOT) as temporary:
+            directory = Path(temporary) / "atlas-submodule"
+            directory.mkdir()
+            project = {
+                "path": "integrations/atlas",
+                "kind": "git-submodule",
+                "dir": directory.relative_to(ROOT).as_posix(),
+            }
+            listed = self.run_catalog([project], command="list")
+            tested = self.run_catalog([project], command="test")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn("integrations/atlas", listed.stdout)
+        self.assertEqual(tested.returncode, 0, tested.stderr)
+        self.assertIn("DEFER: upstream submodule validation", tested.stdout)
+
     def test_unknown_project_target_fails_without_running_any_project(self):
         with tempfile.TemporaryDirectory(prefix=".project-runner-fixture-", dir=ROOT) as temporary:
             project = self.make_project(Path(temporary), "known")

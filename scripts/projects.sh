@@ -27,7 +27,7 @@ projects = payload.get("projects")
 if not isinstance(projects, list):
     raise SystemExit("project catalog must contain a projects array")
 seen = set()
-supported = {"node", "expo", "pnpm", "python", "static", "android"}
+supported = {"node", "expo", "pnpm", "python", "static", "android", "git-submodule"}
 for item in projects:
     if not isinstance(item, dict):
         raise SystemExit("every project entry must be an object")
@@ -58,11 +58,15 @@ PY
 
 run_project() {
   local project="$1" kind="$2" action="$3" directory="$4"
-  if [[ ! -d "$ROOT/$directory" ]]; then
-    echo "ERROR: project directory does not exist: $directory" >&2
-    return 1
+  if [[ "$kind" == "git-submodule" ]]; then
+    cd "$ROOT"
+  else
+    if [[ ! -d "$ROOT/$directory" ]]; then
+      echo "ERROR: project directory does not exist: $directory" >&2
+      return 1
+    fi
+    cd "$ROOT/$directory"
   fi
-  cd "$ROOT/$directory"
   case "$kind:$action" in
     node:install|expo:install)
       [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }
@@ -126,6 +130,12 @@ run_project() {
       ;;
     android:build)
       if [[ -x ./gradlew ]]; then ./gradlew assembleDebug; else echo "SKIP: no checked-in Gradle wrapper in $directory"; fi
+      ;;
+    git-submodule:install)
+      git submodule update --init --recursive "$directory"
+      ;;
+    git-submodule:test|git-submodule:build)
+      echo "DEFER: upstream submodule validation is separate from the monorepo project runner"
       ;;
     *)
       echo "ERROR: unsupported action $kind:$action" >&2
