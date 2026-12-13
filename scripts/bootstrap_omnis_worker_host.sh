@@ -60,8 +60,16 @@ if mountpoint -q "${WORKSPACE_PATH}"; then
     exit 1
   fi
 else
+  if find "${WORKSPACE_PATH}" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
+    echo "Workspace path is not empty; refusing to overlay existing files." >&2
+    exit 1
+  fi
   mount -t tmpfs -o "size=${WORKSPACE_SIZE},mode=0700,uid=10001,gid=10001,nosuid,nodev,noexec" \
     tmpfs "${WORKSPACE_PATH}"
+fi
+if find "${WORKSPACE_PATH}" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
+  echo "Worker workspace is not empty; refusing to reuse stale attempt data." >&2
+  exit 1
 fi
 chown 10001:10001 "${WORKSPACE_PATH}"
 chmod 0700 "${WORKSPACE_PATH}"
