@@ -2,9 +2,36 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import os
+import threading
 from pathlib import Path
 from typing import Any
+
+
+_LOG = logging.getLogger(__name__)
+_IDENTITY_LOG_LOCK = threading.Lock()
+_IDENTITY_LOGGED = False
+
+
+def _log_connection_identity(connection: Any) -> None:
+    """Log non-secret server identity once; never log DSNs or credentials."""
+    global _IDENTITY_LOGGED
+    if _IDENTITY_LOGGED:
+        return
+    info = getattr(connection, "info", None)
+    if info is None:
+        return
+    with _IDENTITY_LOG_LOCK:
+        if _IDENTITY_LOGGED:
+            return
+        _LOG.info(
+            "OMNIS PostgreSQL server identity host=%s port=%s database=%s user=%s server_version=%s",
+            getattr(info, "host", None), getattr(info, "port", None),
+            getattr(info, "dbname", None), getattr(info, "user", None),
+            getattr(info, "server_version", None),
+        )
+        _IDENTITY_LOGGED = True
 
 
 def _sslmode_for_params(params: dict[str, str]) -> str:
@@ -91,6 +118,7 @@ def connect_postgres(dsn: str, row_factory: Any, *, statement_timeout_ms: int = 
     # while autocommit is enabled so callers can still issue SET TRANSACTION
     # before their first transactional statement.
     connection = psycopg.connect(dsn, **connection_options)
+    _log_connection_identity(connection)
     try:
         connection.autocommit = True
         connection.execute(

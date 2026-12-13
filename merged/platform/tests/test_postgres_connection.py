@@ -156,3 +156,29 @@ def test_connection_closes_if_session_timeout_cannot_be_set(monkeypatch):
         connect_postgres("postgresql://localhost/db", object())
 
     assert connection.closed is True
+
+
+
+def test_connection_identity_logs_only_sanitized_server_fields_once(monkeypatch, caplog):
+    from types import SimpleNamespace
+    import logging
+    import omnis.postgres_connection as policy
+
+    monkeypatch.setattr(policy, "_IDENTITY_LOGGED", False)
+    connection = SimpleNamespace(info=SimpleNamespace(
+        host="ep-example.neon.tech",
+        port=5432,
+        dbname="neondb",
+        user="omnis_app",
+        server_version=160004,
+    ))
+
+    with caplog.at_level(logging.INFO, logger="omnis.postgres_connection"):
+        policy._log_connection_identity(connection)
+        policy._log_connection_identity(connection)
+
+    assert caplog.text.count("OMNIS PostgreSQL server identity") == 1
+    assert "ep-example.neon.tech" in caplog.text
+    assert "neondb" in caplog.text
+    assert "omnis_app" in caplog.text
+    assert "password" not in caplog.text.lower()
