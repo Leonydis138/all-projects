@@ -186,30 +186,32 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
             state = "explicitly disabled" if enabled == "false" else "missing its enable flag"
             raise ValidationConsumerRuntimeConfigurationError(f"consumer settings are present while the consumer is {state}")
         return None
+    dsn = env.get(_DSN, "").strip()
+    if dsn:
+        try:
+            parsed_dsn = urlsplit(dsn)
+            query = parse_qs(parsed_dsn.query, keep_blank_values=True)
+            _ = parsed_dsn.port
+        except ValueError as exc:
+            raise ValidationConsumerRuntimeConfigurationError(
+                f"{_DSN} is malformed"
+            ) from exc
+        if (
+            parsed_dsn.scheme not in {"postgresql", "postgres"}
+            or parsed_dsn.username != "omnis_validation_queue_consumer_login"
+            or not parsed_dsn.hostname
+            or parsed_dsn.fragment
+            or query.get("sslmode") != ["verify-full"]
+        ):
+            raise ValidationConsumerRuntimeConfigurationError(
+                f"{_DSN} must authenticate as omnis_validation_queue_consumer_login "
+                "with sslmode=verify-full"
+            )
+
     missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
     if missing:
         raise ValidationConsumerRuntimeConfigurationError(
             "consumer settings are missing: " + ", ".join(missing)
-        )
-    dsn = env[_DSN].strip()
-    try:
-        parsed_dsn = urlsplit(dsn)
-        query = parse_qs(parsed_dsn.query, keep_blank_values=True)
-        _ = parsed_dsn.port
-    except ValueError as exc:
-        raise ValidationConsumerRuntimeConfigurationError(
-            f"{_DSN} is malformed"
-        ) from exc
-    if (
-        parsed_dsn.scheme not in {"postgresql", "postgres"}
-        or parsed_dsn.username != "omnis_validation_queue_consumer_login"
-        or not parsed_dsn.hostname
-        or parsed_dsn.fragment
-        or query.get("sslmode") != ["verify-full"]
-    ):
-        raise ValidationConsumerRuntimeConfigurationError(
-            f"{_DSN} must authenticate as omnis_validation_queue_consumer_login "
-            "with sslmode=verify-full"
         )
     tenant = _uuid(env[_TENANT].strip(), _TENANT)
     principal = _uuid(env[_PRINCIPAL].strip(), _PRINCIPAL)
