@@ -24,7 +24,32 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends docker.io docker-compose-v2 ca-certificates
+apt-get install -y --no-install-recommends ca-certificates curl
+
+for package in docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc; do
+  if dpkg-query -W -f='${db:Status-Abbrev}' "${package}" 2>/dev/null | grep -q '^ii'; then
+    echo "Conflicting Docker package detected: ${package}. Use a clean Ubuntu 24.04 worker image." >&2
+    exit 1
+  fi
+done
+
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+architecture="$(dpkg --print-architecture)"
+codename="${UBUNTU_CODENAME:-${VERSION_CODENAME}}"
+cat > /etc/apt/sources.list.d/docker.sources <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: ${codename}
+Components: stable
+Architectures: ${architecture}
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+
+apt-get update
+apt-get install -y --no-install-recommends \
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 
 install -d -m 0700 -o 10001 -g 10001 "${WORKSPACE_PATH}"
