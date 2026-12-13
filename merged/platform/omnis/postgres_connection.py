@@ -19,13 +19,17 @@ def _log_connection_identity(connection: Any) -> None:
     global _IDENTITY_LOGGED
     if _IDENTITY_LOGGED:
         return
-    info = connection.info
+    info = getattr(connection, "info", None)
+    if info is None:
+        return
     with _IDENTITY_LOG_LOCK:
         if _IDENTITY_LOGGED:
             return
         _LOG.info(
             "OMNIS PostgreSQL server identity host=%s port=%s database=%s user=%s server_version=%s",
-            info.host, info.port, info.dbname, info.user, info.server_version,
+            getattr(info, "host", None), getattr(info, "port", None),
+            getattr(info, "dbname", None), getattr(info, "user", None),
+            getattr(info, "server_version", None),
         )
         _IDENTITY_LOGGED = True
 
