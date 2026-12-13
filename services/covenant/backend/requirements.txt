@@ -35,7 +35,7 @@ llama-index==0.14.26
 qdrant-client==1.16.2
 
 # Advanced ML
-xgboost==2.0.3
+xgboost==3.2.0
 lightgbm==4.6.0
 catboost==1.2.2
 optuna==3.5.0
