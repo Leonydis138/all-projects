@@ -55,7 +55,7 @@ The scheduler process separately requires `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_M
 ### Optional Docker Compose validation-service overlay
 
 For a self-hosted OCI or other Docker host, the repository now includes an
-opt-in overlay that deploys the five isolated ASGI endpoints separately from
+opt-in overlay that deploys the six isolated ASGI endpoints separately from
 the general API. It uses per-service optional environment files under
 `.env.validation/`, a dedicated Docker network shared only with Caddy, and
 path-specific reverse-proxy routes. The general `omnis` container continues
@@ -88,15 +88,25 @@ The overlay uses Docker Compose v2.24+ for optional per-service `env_file`
 entries. Its default edge subnet is `172.31.240.0/24` with Caddy at
 `172.31.240.2`; change both `OMNIS_EDGE_SUBNET` and
 `OMNIS_CADDY_EDGE_IP` together if that range conflicts with the host network.
-The five endpoints remain unhealthy (HTTP 503) until their individual
+The six endpoints remain unhealthy (HTTP 503) until their individual
 configuration is complete. Caddy trusts forwarded HTTPS headers only from its
 fixed edge-network address.
 
-This overlay does not deploy the scheduler, queue consumer, or disposable
-per-attempt VM. It is a deployment topology for the protected HTTP endpoints,
-not a claim of end-to-end worker acceptance. Keep the profile disabled until
-all service credentials, private artifact storage, ingress rules, and the
-scheduler/worker execution path have been independently reviewed.
+The overlay also includes an operator-only, one-shot scheduler CLI service
+under the separate `validation-scheduler` profile. Run its `check` subcommand
+to validate the isolated scheduler configuration without dispatching. Its
+`dispatch` subcommand requires `--confirm-dispatch`; CircleCI machine mode
+additionally requires `--confirm-circleci-free-credits` after independently
+verifying free-credit eligibility and balance. PostgreSQL queue mode requires
+`--confirm-queue-consumer-available` after a separate queue consumer is
+provisioned and healthy.
+
+This overlay does not deploy a long-running scheduler, queue consumer, or
+disposable per-attempt VM. It is a deployment topology for the protected HTTP
+endpoints and an operator-run dispatch command, not a claim of end-to-end
+worker acceptance. Keep the profiles disabled until all service credentials,
+private artifact storage, ingress rules, and the scheduler/worker execution
+path have been independently reviewed.
 
 ## Configure
 
