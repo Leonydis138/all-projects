@@ -118,7 +118,7 @@ async def test_blockrun_anonymous_mode_fails_closed_without_public_data_ack(monk
     monkeypatch.setattr(config, "INFERENCE_PROVIDER", "blockrun")
     monkeypatch.setattr(config, "BLOCKRUN_PUBLIC_DATA_ONLY", False)
 
-    with pytest.raises(assistant.AssistantUnavailable, match="all prompts are public and non-sensitive"):
+    with pytest.raises(assistant.AssistantUnavailable, match="operator public-data setting"):
         await assistant.chat("Do not send this anywhere", public_data_only=True)
 
     assert FakeClient.calls == []
