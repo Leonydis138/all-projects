@@ -336,6 +336,8 @@ class NumbersIn(BaseModel):
 class ChatIn(Attrs):
     message: str = Field(min_length=1, max_length=12000)
     history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
+    # Required to opt an individual request into the anonymous public-only provider.
+    public_data_only: bool = False
 
     @field_validator("history")
     @classmethod
@@ -1213,7 +1215,8 @@ def assistant_provider() -> dict:
 async def assistant_chat(body: ChatIn) -> dict:
     gated("assistant.chat", body.attributes)
     try:
-        return {"reply": await assistant.chat(body.message, body.history)}
+        return {"reply": await assistant.chat(
+            body.message, body.history, public_data_only=body.public_data_only)}
     except assistant.AssistantUnavailable as e:
         raise HTTPException(503, str(e))
 
