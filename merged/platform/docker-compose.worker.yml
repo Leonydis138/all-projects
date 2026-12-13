@@ -10,6 +10,7 @@ services:
       - .env.validation/consumer.env
     environment:
       PYTHONUNBUFFERED: "1"
+      DOCKER_CONFIG: /tmp/docker-config
       TMPDIR: ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}
       OMNIS_VALIDATION_CONSUMER_ARTIFACT_ROOT: ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}/artifacts
     command:
