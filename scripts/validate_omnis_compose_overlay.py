@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,5 +174,9 @@ bootstrap = (ROOT / "scripts" / "bootstrap_omnis_worker_host.sh").read_text(enco
 assert "docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin" in bootstrap
 assert "mount -t tmpfs" in bootstrap
 assert "docker info" in bootstrap
+subprocess.run(
+    ["bash", "-n", str(ROOT / "scripts" / "bootstrap_omnis_worker_host.sh")],
+    check=True,
+)
 
 print("OMNIS API/worker Compose overlays, worker host bootstrap, and Caddy routes are structurally valid.")
