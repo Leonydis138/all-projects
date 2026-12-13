@@ -60,7 +60,7 @@ BlockRun failures.
    without revealing credentials. BlockRun must report `data_policy=public_only`.
 2. Send only a synthetic, non-sensitive request to `POST /v1/assistant` with
    `public_data_only: true`; omitting it must fail before network access.
-3. Confirm a non-empty completion and the returned model identifier.
+3. Confirm a non-empty completion. The current OMNIS API returns completion text only, so it does not expose BlockRun fallback-model metadata; do not assume the requested model was the one that served the response.
 4. Confirm the normal authenticated OMNIS audit/usage path remains intact.
 5. Verify rate-limit handling and fail-closed behavior when the public-only
    acknowledgment is absent.
