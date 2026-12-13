@@ -40,6 +40,24 @@ Create the following files from an approved secret manager before enabling the
   - `OMNIS_VALIDATION_ARTIFACT_DATABASE_URL` (LOGIN role: `omnis_validation_artifact_service_login`, with `sslmode=verify-full`)
   - `OMNIS_VALIDATION_ARTIFACT_STORE_ROOT=/var/lib/omnis-validation-artifacts`
   - `OMNIS_VALIDATION_ARTIFACT_WORKER_PUBLIC_KEYS_JSON`, `OMNIS_VALIDATION_ARTIFACT_WORKER_IDS_JSON`
+- `scheduler-artifact-upload.env`
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_UPLOAD_ENABLED=true`
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_UPLOAD_HTTPS_TERMINATION_CONFIRMED=true`
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_UPLOAD_DATABASE_URL` (LOGIN role: `omnis_validation_artifact_service_login`, with `sslmode=verify-full`)
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_UPLOAD_STORE_ROOT=/var/lib/omnis-validation-artifacts`
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_UPLOAD_PUBLIC_KEYS_JSON` (key ID to base64url Ed25519 public key)
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_UPLOAD_SCHEDULER_IDS_JSON` (matching key ID to scheduler ID)
+- `scheduler.env`
+  - `OMNIS_VALIDATION_SCHEDULER_ENABLED=true`
+  - `OMNIS_VALIDATION_SCHEDULER_DATABASE_URL` (LOGIN role: `omnis_validation_scheduler_login`)
+  - `OMNIS_VALIDATION_SCHEDULER_PRINCIPAL_ID`
+  - `OMNIS_VALIDATION_SCHEDULER_PRIVATE_KEY_B64`
+  - `OMNIS_VALIDATION_SCHEDULER_ALLOWED_PROFILES_JSON`, `OMNIS_VALIDATION_SCHEDULER_ALLOWED_REPOSITORIES_JSON`, `OMNIS_VALIDATION_SCHEDULER_WORKER_IDS_JSON`
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_BASE_URL` (HTTPS origin only, e.g. `https://omnis.example.test`; do not append `/v1`)
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_PRIVATE_KEY_B64` (must be distinct from the manifest signing key)
+  - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID`
+  - Optional `OMNIS_VALIDATION_GITHUB_TOKEN` for private repository archive intake
+  - For CircleCI mode only: `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED=true`, `OMNIS_CIRCLECI_PROJECT_ID`, `OMNIS_CIRCLECI_PROJECT_SLUG`, `OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID`, `OMNIS_CIRCLECI_CHECKOUT_SOURCE`, `OMNIS_CIRCLECI_CHECKOUT_REF`, `OMNIS_CIRCLECI_CONFIG_SOURCE`, `OMNIS_CIRCLECI_CONFIG_REF`, `OMNIS_CIRCLECI_API_TOKEN`, and `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK=I_CONFIRMED_CIRCLECI_FREE_CREDITS`
 
 Each ASGI service fails closed: without its complete settings it returns
 HTTP 503 from `/health` and does not mount its protected routes. The optional
@@ -53,7 +71,17 @@ that Caddy IP for forwarded HTTPS headers. If the default subnet conflicts
 with the host/VCN, set both `OMNIS_EDGE_SUBNET` and `OMNIS_CADDY_EDGE_IP`
 to a non-overlapping subnet/address pair before deployment.
 
-This overlay provisions only the five isolated HTTP endpoints. It does not
-provision the scheduler process, queue consumer, per-attempt VM, or prove
-worker acceptance. Do not interpret healthy HTTP services as validation-worker
-production readiness.
+This overlay provisions the five isolated worker HTTP endpoints and the
+separate scheduler-artifact upload endpoint. The operator-only scheduler CLI
+is a separate one-shot Compose service under the `validation-scheduler`
+profile. Run its `check` command before dispatch. Its `dispatch` command
+requires `--confirm-dispatch`; CircleCI mode additionally requires
+`--confirm-circleci-free-credits` after independently verifying free-credit
+eligibility and balance. PostgreSQL queue mode requires
+`--confirm-queue-consumer-available` after a separate queue consumer is
+provisioned and healthy.
+
+The overlay still does not provision the queue consumer or per-attempt VM, and
+does not prove worker acceptance. Do not interpret healthy HTTP services or a
+successful scheduler configuration check as validation-worker production
+readiness.
