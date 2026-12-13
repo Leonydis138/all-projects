@@ -76,6 +76,12 @@ docker compose --env-file .env.production \
   -f docker-compose.production.yml \
   -f docker-compose.validation.yml \
   --profile validation-services up -d --build
+
+docker compose --env-file .env.production \
+  -f docker-compose.production.yml \
+  -f docker-compose.validation.yml \
+  --profile validation-services exec caddy \
+  caddy validate --config /etc/caddy/Caddyfile
 ```
 
 The overlay uses Docker Compose v2.24+ for optional per-service `env_file`
