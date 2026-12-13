@@ -4,6 +4,7 @@
 #   docker compose -f docker-compose.production.yml up -d --build
 services:
   omnis:
+    image: omnis-platform:local
     build:
       context: ..
       dockerfile: platform/Dockerfile
