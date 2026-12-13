@@ -28,7 +28,10 @@ Use this mode only for public, non-sensitive content after reviewing the current
 provider privacy policy and terms.
 
 The mode is opt-in and fails closed unless the operator explicitly declares
-that all prompts sent through this assistant are public-only:
+that all prompts sent through this assistant are public-only. In addition, each
+individual request to `POST /v1/assistant` must include `public_data_only: true`.
+The tenant conversation endpoint never sets this flag and therefore cannot use
+BlockRun. OpenRouter requests do not require this per-request flag:
 
 ```sh
 OMNIS_INFERENCE_PROVIDER=blockrun
@@ -40,8 +43,9 @@ OMNIS_BLOCKRUN_TIMEOUT_SECONDS=60
 No API key or billing setup is required for the BlockRun free models. The
 gateway enforces a limit of 10 requests/minute and 100 requests/hour per source
 IP; free capacity can also be temporarily unavailable. There is no uptime SLA.
-The provider may serve a different free model when the requested model is busy;
-inspect the response's `model` field rather than assuming the requested model answered.
+The provider may serve a different free model when the requested model is busy.
+OMNIS currently returns the completion text rather than provider response metadata,
+so callers must not rely on a particular underlying model identity.
 
 **Do not enable anonymous mode for tenant assistant conversations, personal
 information, confidential business data, credentials, audit/evidence payloads,
@@ -54,7 +58,8 @@ BlockRun failures.
 
 1. Confirm `GET /v1/assistant/provider` reports the selected provider and model
    without revealing credentials. BlockRun must report `data_policy=public_only`.
-2. Use a synthetic, non-sensitive test prompt only.
+2. Send only a synthetic, non-sensitive request to `POST /v1/assistant` with
+   `public_data_only: true`; omitting it must fail before network access.
 3. Confirm a non-empty completion and the returned model identifier.
 4. Confirm the normal authenticated OMNIS audit/usage path remains intact.
 5. Verify rate-limit handling and fail-closed behavior when the public-only
