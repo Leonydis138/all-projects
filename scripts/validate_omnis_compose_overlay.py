@@ -47,6 +47,10 @@ expected = {
         "omnis.validation_artifact_app:app",
         ".env.validation/validation-artifact.env",
     ),
+    "validation-scheduler-artifact-upload": (
+        "omnis.validation_scheduler_artifact_upload_app:app",
+        ".env.validation/scheduler-artifact-upload.env",
+    ),
 }
 
 for name, (target, env_file) in expected.items():
@@ -77,6 +81,25 @@ assert caddy["networks"]["edge-private"]["ipv4_address"] == (
 )
 assert "app-private" in caddy["networks"]
 assert "./Caddyfile.validation:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
+assert "validation-scheduler-artifact-upload" in caddy["depends_on"]
+
+scheduler = services["validation-scheduler"]
+assert scheduler["profiles"] == ["validation-scheduler"]
+assert scheduler["env_file"] == [
+    {"path": ".env.validation/scheduler.env", "required": False}
+]
+assert scheduler["command"] == [
+    "python", "-m", "omnis.validation_scheduler_cli", "check"
+]
+assert scheduler["environment"]["OMNIS_VALIDATION_ARTIFACT_ROOT"] == (
+    "/var/lib/omnis-validation-artifacts"
+)
+assert "omnis-validation-artifacts:/var/lib/omnis-validation-artifacts" in (
+    scheduler["volumes"]
+)
+assert scheduler["depends_on"]["validation-scheduler-artifact-upload"] == {
+    "condition": "service_healthy"
+}
 
 init = services["validation-artifact-init"]
 assert init["network_mode"] == "none"
@@ -92,6 +115,7 @@ for path, upstream in (
     ("/v1/internal/validation/circleci/dispatch/claim", "circleci-worker-claim:8080"),
     ("/v1/internal/validation/dispatch/claim", "validation-worker-claim:8080"),
     ("/v1/internal/validation/results", "validation-worker-result:8080"),
+    ("/v1/scheduler/attempts/*/artifacts/*", "validation-scheduler-artifact-upload:8080"),
     ("/v1/attempts/*/artifacts/*", "validation-artifact:8080"),
 ):
     assert path in caddyfile and upstream in caddyfile, path
