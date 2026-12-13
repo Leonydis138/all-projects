@@ -111,7 +111,7 @@ test("Wrangler config pins the account and privacy-preserving observability sett
   assert.match(config, /^compatibility_date = "2026-12-13"$/m);
   assert.match(config, /^account_id = "8501d3eeac693b7ada630058ee5e081a"$/m);
   assert.equal((config.match(/^workers_dev = true$/gm) ?? []).length, 1);
-  assert.match(config, /^preview_urls = true$/m);
+  assert.match(config, /^preview_urls = false$/m);
   assert.match(config, /^logpush = false$/m);
   assert.match(config, /^redact_query_string = true$/m);
   assert.match(config, /^invocation_logs = true$/m);
