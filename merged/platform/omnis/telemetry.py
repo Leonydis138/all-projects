@@ -23,7 +23,9 @@ _DATADOG_SITES = frozenset({
 })
 
 
-def datadog_otlp_settings(environ: Mapping[str, str] | None = None) -> tuple[str, dict[str, str]] | None:
+def datadog_otlp_settings(
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, dict[str, str]] | None:
     """Return a secure Datadog OTLP trace endpoint and headers, or None when disabled."""
     env = os.environ if environ is None else environ
     api_key = env.get("DD_API_KEY", "").strip()
