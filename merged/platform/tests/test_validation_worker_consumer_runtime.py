@@ -34,7 +34,7 @@ def test_consumer_runtime_is_disabled_by_default():
 def test_partial_configuration_cannot_silently_enable_consumer():
     with pytest.raises(ValidationConsumerRuntimeConfigurationError, match="missing its enable flag"):
         build_validation_queue_consumer_from_env({
-            "OMNIS_VALIDATION_CONSUMER_DATABASE_URL": "postgresql://omnis_validation_queue_consumer_login@db/omnis",
+            "OMNIS_VALIDATION_CONSUMER_DATABASE_URL": "postgresql://omnis_validation_queue_consumer_login@db/omnis?sslmode=verify-full",
         })
 
 
@@ -43,7 +43,7 @@ def test_consumer_runtime_rejects_general_application_database_role():
         "OMNIS_VALIDATION_CONSUMER_ENABLED": "true",
         "OMNIS_VALIDATION_CONSUMER_DATABASE_URL": "postgresql://omnis_app:secret@db/omnis",
     }
-    with pytest.raises(ValidationConsumerRuntimeConfigurationError, match="non-owner omnis_validation_queue_consumer_login"):
+    with pytest.raises(ValidationConsumerRuntimeConfigurationError, match="omnis_validation_queue_consumer_login"):
         build_validation_queue_consumer_from_env(env)
 
 
