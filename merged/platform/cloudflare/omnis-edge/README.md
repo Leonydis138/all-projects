@@ -45,7 +45,7 @@ secondary Cloudflare account ID. After code review, deploy with:
 npx wrangler deploy --config wrangler.toml
 ```
 
-The Wrangler file also versions the production observability posture:
+The Wrangler file keeps the production workers.dev endpoint enabled while preview URLs remain disabled. It also versions the observability posture:
 invocation logs persisted at 100% sampling, query-string redaction enabled,
 traces disabled, and Logpush disabled. After deployment, verify these settings
 in the Cloudflare API/dashboard and confirm the Worker remains at the intended
