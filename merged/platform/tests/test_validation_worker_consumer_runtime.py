@@ -14,6 +14,7 @@ from omnis.validation_worker import ValidationPolicy
 from omnis.validation_worker_consumer_runtime import (
     ValidationConsumerRuntimeConfigurationError,
     build_validation_queue_consumer_from_env,
+    main as consumer_main,
 )
 from omnis.validation_worker_https import WorkerHTTPSConfigurationError, WorkerHTTPSControlPlaneClient
 
@@ -118,3 +119,87 @@ def test_consumer_runtime_rejects_queue_dsn_without_full_tls_verification():
                 "@db.example.test/neondb?sslmode=require"
             ),
         })
+
+
+def test_one_attempt_consumer_waits_for_and_acknowledges_exactly_one_delivery(
+    monkeypatch, capsys
+):
+    from types import SimpleNamespace
+
+    class FakeConsumer:
+        def __init__(self):
+            self.calls = 0
+
+        def run_once(self, *, limit, cancel_event):
+            assert limit == 1
+            self.calls += 1
+            if self.calls == 1:
+                return []
+            return [SimpleNamespace(
+                attempt_id="attempt-1",
+                state="acknowledged",
+                detail="do-not-print-this",
+            )]
+
+    ticks = iter([0.0, 1.0])
+    consumer = FakeConsumer()
+    monkeypatch.setattr("omnis.validation_worker_consumer_runtime.signal.signal", lambda *args: None)
+    code = consumer_main(
+        ["--once", "--wait-seconds", "5"],
+        environ={},
+        consumer_builder=lambda _env: consumer,
+        monotonic=lambda: next(ticks),
+        wait_fn=lambda _event, _seconds: False,
+    )
+    assert code == 0
+    assert consumer.calls == 2
+    output = capsys.readouterr().out
+    assert '"attempt_id": "attempt-1"' in output
+    assert '"state": "acknowledged"' in output
+    assert "do-not-print-this" not in output
+
+
+def test_one_attempt_consumer_times_out_without_a_delivery(monkeypatch, capsys):
+    class EmptyConsumer:
+        def run_once(self, *, limit, cancel_event):
+            assert limit == 1
+            return []
+
+    ticks = iter([0.0, 6.0])
+    monkeypatch.setattr("omnis.validation_worker_consumer_runtime.signal.signal", lambda *args: None)
+    code = consumer_main(
+        ["--once", "--wait-seconds", "5"],
+        environ={},
+        consumer_builder=lambda _env: EmptyConsumer(),
+        monotonic=lambda: next(ticks),
+        wait_fn=lambda _event, _seconds: False,
+    )
+    assert code == 2
+    assert '"state": "no_delivery_timeout"' in capsys.readouterr().out
+
+
+def test_one_attempt_consumer_exits_nonzero_after_non_acknowledged_outcome(
+    monkeypatch, capsys
+):
+    from types import SimpleNamespace
+
+    class FailedConsumer:
+        def run_once(self, *, limit, cancel_event):
+            return [SimpleNamespace(
+                attempt_id="attempt-2",
+                state="result_uncertain",
+                detail="sensitive detail",
+            )]
+
+    monkeypatch.setattr("omnis.validation_worker_consumer_runtime.signal.signal", lambda *args: None)
+    code = consumer_main(
+        ["--once", "--wait-seconds", "5"],
+        environ={},
+        consumer_builder=lambda _env: FailedConsumer(),
+        monotonic=lambda: 0.0,
+        wait_fn=lambda _event, _seconds: False,
+    )
+    assert code == 1
+    output = capsys.readouterr().out
+    assert '"state": "result_uncertain"' in output
+    assert "sensitive detail" not in output
