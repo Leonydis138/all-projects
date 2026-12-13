@@ -104,3 +104,17 @@ def test_https_control_plane_rejects_plain_http_and_url_credentials():
             claim_url="https://user:pass@control.example/claim",
             result_url="https://control.example/result",
         )
+
+
+def test_consumer_runtime_rejects_queue_dsn_without_full_tls_verification():
+    with pytest.raises(
+        ValidationConsumerRuntimeConfigurationError,
+        match="sslmode=verify-full",
+    ):
+        build_validation_queue_consumer_from_env({
+            "OMNIS_VALIDATION_CONSUMER_ENABLED": "true",
+            "OMNIS_VALIDATION_CONSUMER_DATABASE_URL": (
+                "postgresql://omnis_validation_queue_consumer_login:secret"
+                "@db.example.test/neondb?sslmode=require"
+            ),
+        })
