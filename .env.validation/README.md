@@ -150,9 +150,12 @@ machine that hosts unrelated workloads. Untrusted validation code runs only in
 child containers created with `--network none`, a read-only root filesystem,
 no capabilities, bounded memory/CPU/PIDs, and no Docker socket mount.
 
-1. Provision a disposable Ubuntu 24.04 worker VM with no inbound application
-   ports. Inject `.env.validation/consumer.env` through the provider's secret
-   mechanism; do not commit or copy it into the general API host.
+1. Provision a disposable Ubuntu 24.04 worker VM in a private subnet with
+   no public IP and no inbound application ports. For OCI, use OCI Bastion for
+   administrative SSH and a NAT egress route for outbound HTTPS to package
+   registries and the OMNIS control plane; restrict the worker NSG to Bastion
+   ingress only. Inject `.env.validation/consumer.env` through the provider's
+   secret mechanism; do not commit or copy it into the general API host.
 2. Copy `merged/platform/worker.env.example` to
    `merged/platform/worker.env`, then set the actual Docker socket group GID.
 3. Run `scripts/bootstrap_omnis_worker_host.sh` as root. It installs Docker
