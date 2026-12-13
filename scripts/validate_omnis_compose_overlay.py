@@ -18,8 +18,10 @@ def load_yaml(path: Path) -> dict:
 
 base = load_yaml(PLATFORM / "docker-compose.production.yml")
 overlay = load_yaml(PLATFORM / "docker-compose.validation.yml")
+worker_compose = load_yaml(PLATFORM / "docker-compose.worker.yml")
 base_services = base.get("services", {})
 services = overlay.get("services", {})
+worker_services = worker_compose.get("services", {})
 
 assert base_services["omnis"]["image"] == "omnis-platform:local"
 assert base_services["omnis"]["env_file"] == [".env.production"]
@@ -130,5 +132,39 @@ ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
 assert "!.env.validation/" in ignore
 assert ".env.validation/*.env" in ignore
 assert "!.env.validation/README.md" in ignore
+assert "worker.env" in ignore
 
-print("OMNIS validation Compose overlay and Caddy routes are structurally valid.")
+consumer = worker_services["omnis-validation-consumer"]
+assert consumer["build"]["dockerfile"] == "merged/platform/Dockerfile.validation-consumer"
+assert consumer["env_file"] == [".env.validation/consumer.env"]
+assert consumer["user"] == "10001:10001"
+assert consumer["read_only"] is True
+assert "ALL" in consumer["cap_drop"]
+assert "no-new-privileges:true" in consumer["security_opt"]
+assert "/var/run/docker.sock:/var/run/docker.sock" in consumer["volumes"]
+workspace_mount = next(
+    item for item in consumer["volumes"]
+    if "OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH" in item
+)
+assert workspace_mount.split(":")[0] == workspace_mount.split(":")[1]
+assert consumer["command"][:2] == ["--once", "--wait-seconds"]
+assert consumer.get("ports") is None
+assert consumer["networks"] == ["worker-egress"]
+
+consumer_init = worker_services["validation-consumer-init"]
+assert consumer_init["network_mode"] == "none"
+assert consumer_init["user"] == "0:0"
+assert "CHOWN" in consumer_init["cap_add"]
+assert consumer_init["volumes"] == [workspace_mount]
+
+dockerfile = (PLATFORM / "Dockerfile.validation-consumer").read_text(encoding="utf-8")
+assert "FROM docker:27-cli AS docker-cli" in dockerfile
+assert "COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker" in dockerfile
+assert 'ENTRYPOINT ["python", "-m", "omnis.validation_worker_consumer_runtime"]' in dockerfile
+
+bootstrap = (ROOT / "scripts" / "bootstrap_omnis_worker_host.sh").read_text(encoding="utf-8")
+assert "docker.io docker-compose-v2" in bootstrap
+assert "mount -t tmpfs" in bootstrap
+assert "docker info" in bootstrap
+
+print("OMNIS API/worker Compose overlays, worker host bootstrap, and Caddy routes are structurally valid.")
