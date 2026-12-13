@@ -39,6 +39,28 @@ def datadog_otlp_settings(environ: Mapping[str, str] | None = None) -> tuple[str
     return endpoint, {"dd-api-key": api_key, "compute_stats": "true"}
 
 
+def _redact_request_url_attributes(span, scope: dict) -> None:
+    """Remove query-string values from server span URL attributes.
+
+    ASGI instrumentation creates the span before invoking this hook. Replace
+    query-bearing semantic-convention attributes before the span is exported;
+    retain only the request path and non-sensitive origin.
+    """
+    if span is None or not span.is_recording():
+        return
+
+    path = str(scope.get("path") or "/")
+    scheme = str(scope.get("scheme") or "https")
+    server = scope.get("server")
+    host = str(server[0]) if server and server[0] else ""
+    safe_url = f"{scheme}://{host}{path}" if host else path
+
+    span.set_attribute("http.target", path)
+    span.set_attribute("http.url", safe_url)
+    span.set_attribute("url.full", safe_url)
+    span.set_attribute("url.query", "")
+
+
 def configure_telemetry(app, environ: Mapping[str, str] | None = None) -> bool:
     """Instrument FastAPI only when a Datadog API key is configured.
 
@@ -79,6 +101,7 @@ def configure_telemetry(app, environ: Mapping[str, str] | None = None) -> bool:
             app,
             tracer_provider=provider,
             excluded_urls=r"/health",
+            server_request_hook=_redact_request_url_attributes,
         )
         logger.info("Datadog OTLP tracing enabled for service %s", service_name)
         return True
