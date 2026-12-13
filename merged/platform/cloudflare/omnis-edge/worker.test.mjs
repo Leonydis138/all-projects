@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import worker from "./worker.mjs";
 
@@ -100,4 +101,20 @@ test("preserves streamed POST bodies while keeping the upstream origin fixed", a
       JSON.stringify({ prompt: "test" })
     );
   });
+});
+
+
+test("Wrangler config pins the account and privacy-preserving observability settings", () => {
+  const config = readFileSync(new URL("./wrangler.toml", import.meta.url), "utf8");
+  assert.match(config, /^name = "omnis-edge"$/m);
+  assert.match(config, /^main = "worker.mjs"$/m);
+  assert.match(config, /^compatibility_date = "2026-12-13"$/m);
+  assert.match(config, /^account_id = "8501d3eeac693b7ada630058ee5e081a"$/m);
+  assert.equal((config.match(/^workers_dev = true$/gm) ?? []).length, 1);
+  assert.match(config, /^preview_urls = true$/m);
+  assert.match(config, /^logpush = false$/m);
+  assert.match(config, /^redact_query_string = true$/m);
+  assert.match(config, /^invocation_logs = true$/m);
+  assert.match(config, /^persist = true$/m);
+  assert.match(config, /^\[observability\.traces\]\nenabled = false$/m);
 });
