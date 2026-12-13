@@ -1,0 +1,21 @@
+name = "omnis-edge"
+main = "worker.js"
+compatibility_date = "2026-12-13"
+workers_dev = true
+logpush = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1
