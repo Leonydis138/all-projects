@@ -58,6 +58,21 @@ Create the following files from an approved secret manager before enabling the
   - `OMNIS_VALIDATION_SCHEDULER_ARTIFACT_SCHEDULER_ID`
   - Optional `OMNIS_VALIDATION_GITHUB_TOKEN` for private repository archive intake
   - For CircleCI mode only: `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED=true`, `OMNIS_CIRCLECI_PROJECT_ID`, `OMNIS_CIRCLECI_PROJECT_SLUG`, `OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID`, `OMNIS_CIRCLECI_CHECKOUT_SOURCE`, `OMNIS_CIRCLECI_CHECKOUT_REF`, `OMNIS_CIRCLECI_CONFIG_SOURCE`, `OMNIS_CIRCLECI_CONFIG_REF`, `OMNIS_CIRCLECI_API_TOKEN`, and `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK=I_CONFIRMED_CIRCLECI_FREE_CREDITS`
+- `consumer.env` (inject only into a disposable, dedicated worker VM)
+  - `OMNIS_VALIDATION_CONSUMER_ENABLED=true`
+  - `OMNIS_VALIDATION_CONSUMER_DATABASE_URL` (LOGIN role: `omnis_validation_queue_consumer_login`, with `sslmode=verify-full`)
+  - `OMNIS_VALIDATION_CONSUMER_TENANT_ID`, `OMNIS_VALIDATION_CONSUMER_PRINCIPAL_ID`
+  - `OMNIS_VALIDATION_CONSUMER_WORKER_ID`, `OMNIS_VALIDATION_CONSUMER_ID`
+  - `OMNIS_VALIDATION_CONSUMER_CLAIM_URL=https://<control-plane-domain>/v1/internal/validation/dispatch/claim`
+  - `OMNIS_VALIDATION_CONSUMER_RESULT_URL=https://<control-plane-domain>/v1/internal/validation/results`
+  - `OMNIS_VALIDATION_CONSUMER_ARTIFACT_BASE_URL=https://<control-plane-domain>` (HTTPS origin only)
+  - `OMNIS_VALIDATION_CONSUMER_CLAIM_CREDENTIAL_PRIVATE_KEY_B64`
+  - `OMNIS_VALIDATION_CONSUMER_RESULT_CREDENTIAL_PRIVATE_KEY_B64`
+  - `OMNIS_VALIDATION_CONSUMER_ARTIFACT_CREDENTIAL_PRIVATE_KEY_B64`
+  - `OMNIS_VALIDATION_CONSUMER_RESULT_SIGNING_PRIVATE_KEY_B64`
+  - `OMNIS_VALIDATION_CONSUMER_SCHEDULER_PUBLIC_KEYS_JSON`
+  - `OMNIS_VALIDATION_CONSUMER_RESULT_WORKER_IDS_JSON`
+  - `OMNIS_VALIDATION_CONSUMER_PROFILES_JSON`
 
 Each ASGI service fails closed: without its complete settings it returns
 HTTP 503 from `/health` and does not mount its protected routes. The optional
@@ -124,3 +139,41 @@ organization's free-credit eligibility and remaining balance. In PostgreSQL
 queue mode, use `--confirm-queue-consumer-available` only after independently
 verifying the isolated queue consumer is provisioned, healthy, and reachable.
 Do not use either flag as a substitute for checking the actual provider state.
+
+
+## Disposable queue-worker VM
+
+The queue consumer runs on a separate, dedicated worker VM. It has access to
+the host Docker socket and can therefore control that VM's Docker daemon. This
+is a privileged orchestrator boundary: never run it on the API host or on a
+machine that hosts unrelated workloads. Untrusted validation code runs only in
+child containers created with `--network none`, a read-only root filesystem,
+no capabilities, bounded memory/CPU/PIDs, and no Docker socket mount.
+
+1. Provision a disposable Ubuntu 24.04 worker VM with no inbound application
+   ports. Inject `.env.validation/consumer.env` through the provider's secret
+   mechanism; do not commit or copy it into the general API host.
+2. Copy `merged/platform/worker.env.example` to
+   `merged/platform/worker.env`, then set the actual Docker socket group GID.
+3. Run `scripts/bootstrap_omnis_worker_host.sh` as root. It installs Docker
+   Engine/Compose, verifies the daemon, and mounts a 1 GB tmpfs workspace at
+   `/var/lib/omnis-validation-workspaces`.
+4. Build and run one attempt:
+
+```bash
+docker compose --env-file merged/platform/worker.env \
+  -f merged/platform/docker-compose.worker.yml build
+
+docker compose --env-file merged/platform/worker.env \
+  -f merged/platform/docker-compose.worker.yml \
+  run --rm omnis-validation-consumer
+```
+
+The consumer waits up to 900 seconds for one queue delivery, processes at most
+one attempt, emits only the attempt ID and terminal state, and exits. The
+provisioner must collect stdout/stderr and destroy the VM after the process
+exits, including non-zero exits and timeouts. The VM's Docker socket access,
+workspace tmpfs, local image cache, and any transient credentials must not
+survive teardown. The OCI VM provisioner and guaranteed provider-side teardown
+are still separate outstanding work; this Compose file alone does not prove
+ephemeral-worker acceptance.
