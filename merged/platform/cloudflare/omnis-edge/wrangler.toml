@@ -3,7 +3,7 @@ main = "worker.mjs"
 compatibility_date = "2026-12-13"
 account_id = "8501d3eeac693b7ada630058ee5e081a"
 workers_dev = true
-preview_urls = true
+preview_urls = false
 logpush = false
 
 [observability]
