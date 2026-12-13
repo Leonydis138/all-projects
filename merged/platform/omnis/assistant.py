@@ -45,7 +45,7 @@ def provider_status() -> dict[str, str]:
 
 
 async def chat(message: str, history: list[dict] | None = None,
-               max_tokens: int = 800) -> str:
+               max_tokens: int = 800, *, public_data_only: bool = False) -> str:
     if not isinstance(message, str) or not 1 <= len(message.strip()) <= 12000:
         raise ValueError("message must contain 1-12000 characters")
     if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 1 <= max_tokens <= 4096:
@@ -63,10 +63,10 @@ async def chat(message: str, history: list[dict] | None = None,
         raise ValueError("history exceeds the 32000-character context limit")
 
     if config.INFERENCE_PROVIDER == "blockrun":
-        if not config.BLOCKRUN_PUBLIC_DATA_ONLY:
+        if not config.BLOCKRUN_PUBLIC_DATA_ONLY or not public_data_only:
             raise AssistantUnavailable(
-                "BlockRun anonymous inference is disabled; set "
-                "OMNIS_BLOCKRUN_PUBLIC_DATA_ONLY=true only when all prompts are public and non-sensitive"
+                "BlockRun anonymous inference requires both the operator public-data setting "
+                "and public_data_only=true on each request; never send tenant or confidential data"
             )
         provider = "BlockRun"
         url = config.BLOCKRUN_BASE_URL + "/chat/completions"
