@@ -40,7 +40,7 @@ xgboost==2.0.3
 lightgbm==4.6.0
 catboost==1.2.2
 optuna==3.5.0
-ray[default]==2.56.0
+ray[default]==2.57.0
 
 # Explainability
 shap==0.44.1

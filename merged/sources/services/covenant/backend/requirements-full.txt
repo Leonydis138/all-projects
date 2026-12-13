@@ -147,7 +147,7 @@ pyarrow==23.0.1
 polars==0.20.7
 pandas==2.2.0
 dask==2024.2.0
-ray==2.56.0
+ray==2.57.0
 
 # Image & Media
 pillow==13.0.0
