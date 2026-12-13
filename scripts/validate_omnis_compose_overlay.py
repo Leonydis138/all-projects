@@ -82,6 +82,7 @@ assert caddy["networks"]["edge-private"]["ipv4_address"] == (
 assert "app-private" in caddy["networks"]
 assert "./Caddyfile.validation:/etc/caddy/Caddyfile:ro" in caddy["volumes"]
 assert "validation-scheduler-artifact-upload" in caddy["depends_on"]
+assert caddy["healthcheck"]["test"][-1] == "http://127.0.0.1:2019/config/"
 
 scheduler = services["validation-scheduler"]
 assert scheduler["profiles"] == ["validation-scheduler"]
@@ -100,6 +101,10 @@ assert "omnis-validation-artifacts:/var/lib/omnis-validation-artifacts" in (
 assert scheduler["depends_on"]["validation-scheduler-artifact-upload"] == {
     "condition": "service_healthy"
 }
+assert scheduler["depends_on"]["caddy"] == {"condition": "service_healthy"}
+assert scheduler["extra_hosts"] == [
+    "${OMNIS_DOMAIN}:${OMNIS_CADDY_EDGE_IP:-172.31.240.2}"
+]
 
 init = services["validation-artifact-init"]
 assert init["network_mode"] == "none"
