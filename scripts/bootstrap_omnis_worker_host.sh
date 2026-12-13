@@ -52,7 +52,10 @@ apt-get install -y --no-install-recommends \
   docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 
-install -d -m 0700 -o 10001 -g 10001 "${WORKSPACE_PATH}"
+if [[ -L "${WORKSPACE_PATH}" ]]; then
+  echo "Workspace path must not be a symbolic link." >&2
+  exit 1
+fi
 if mountpoint -q "${WORKSPACE_PATH}"; then
   fstype="$(findmnt -n -o FSTYPE --target "${WORKSPACE_PATH}")"
   if [[ "${fstype}" != "tmpfs" ]]; then
@@ -60,6 +63,7 @@ if mountpoint -q "${WORKSPACE_PATH}"; then
     exit 1
   fi
 else
+  install -d -m 0700 -o 10001 -g 10001 "${WORKSPACE_PATH}"
   if find "${WORKSPACE_PATH}" -mindepth 1 -maxdepth 1 -print -quit | grep -q .; then
     echo "Workspace path is not empty; refusing to overlay existing files." >&2
     exit 1
