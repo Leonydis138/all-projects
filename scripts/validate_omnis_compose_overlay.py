@@ -141,6 +141,7 @@ assert consumer["build"]["dockerfile"] == "merged/platform/Dockerfile.validation
 assert consumer["env_file"] == [".env.validation/consumer.env"]
 assert consumer["user"] == "10001:10001"
 assert consumer["read_only"] is True
+assert consumer["environment"]["DOCKER_CONFIG"] == "/tmp/docker-config"
 assert "ALL" in consumer["cap_drop"]
 assert "no-new-privileges:true" in consumer["security_opt"]
 docker_socket_mount = consumer["volumes"][0]
