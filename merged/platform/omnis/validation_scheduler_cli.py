@@ -55,7 +55,10 @@ def _parser() -> argparse.ArgumentParser:
     dispatch.add_argument(
         "--confirm-circleci-free-credits",
         action="store_true",
-        help="required when CircleCI machine execution is enabled; confirm free-credit eligibility and balance",
+        help=(
+            "required when CircleCI machine execution is enabled; confirm "
+            "free-credit eligibility and balance"
+        ),
     )
     return parser
 
@@ -101,7 +104,9 @@ def main(
                 json.dumps(
                     {
                         "scheduler_configured": True,
-                        "circleci_enabled": env.get(_CIRCLECI_ENABLED, "").strip().lower() == "true",
+                        "circleci_enabled": (
+                            env.get(_CIRCLECI_ENABLED, "").strip().lower() == "true"
+                        ),
                     },
                     sort_keys=True,
                 ),
