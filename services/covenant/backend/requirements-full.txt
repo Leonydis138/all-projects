@@ -199,7 +199,7 @@ pytest-benchmark==4.0.0
 black==26.10.1
 ruff==0.2.1
 mypy==1.8.0
-pylint==4.0.9
+pylint==4.1.5
 bandit==1.9.4
 safety==3.0.1
 pre-commit==3.6.1
