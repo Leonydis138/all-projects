@@ -174,6 +174,12 @@ one attempt, emits only the attempt ID and terminal state, and exits. The
 provisioner must collect stdout/stderr and destroy the VM after the process
 exits, including non-zero exits and timeouts. The VM's Docker socket access,
 workspace tmpfs, local image cache, and any transient credentials must not
-survive teardown. The OCI VM provisioner and guaranteed provider-side teardown
-are still separate outstanding work; this Compose file alone does not prove
+survive teardown. The bootstrap prints the host architecture; every approved
+validation image digest must support that architecture (for example,
+`linux/arm64` on an OCI Ampere A1 instance). Docker will not transparently
+run an x86-only validation image on an ARM host without an explicitly approved
+emulation strategy.
+
+The OCI VM provisioner and guaranteed provider-side teardown are still
+separate outstanding work; this Compose file alone does not prove
 ephemeral-worker acceptance.
