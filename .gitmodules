@@ -1,0 +1,3 @@
+[submodule "sources/Atlas"]
+	path = sources/Atlas
+	url = https://github.com/brandedglamory/Atlas.git
