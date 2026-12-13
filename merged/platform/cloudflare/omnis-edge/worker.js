@@ -63,6 +63,9 @@ export default {
     const init = { method: request.method, headers, redirect: "manual" };
     if (request.method !== "GET" && request.method !== "HEAD") {
       init.body = request.body;
+      // Required by Node's Fetch implementation for ReadableStream bodies;
+      // harmless in the Workers runtime and preserves streaming semantics.
+      init.duplex = "half";
     }
 
     const response = await fetch(new Request(upstream.toString(), init));
