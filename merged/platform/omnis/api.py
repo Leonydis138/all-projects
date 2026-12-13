@@ -36,6 +36,7 @@ from .tenant_code_analysis import (TenantCodeAnalysisError, TenantCodeAnalysisSt
 from .protocols import AEON, Context
 from .recommend import Recommender
 from .identity import IdentityUnavailable, InvalidCredential, Principal, authenticate_api_key
+from .telemetry import configure_telemetry
 from .source_fetch import (
     SourceConfigurationError,
     SourcePolicyError,
@@ -46,6 +47,7 @@ from .source_fetch import (
 
 sources.wire()
 app = FastAPI(title="OMNIS", version=__version__, description="All projects, one platform.")
+configure_telemetry(app)
 
 
 def _configured_cors_origins(value: str | None) -> list[str]:
