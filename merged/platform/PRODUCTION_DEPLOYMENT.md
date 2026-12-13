@@ -68,6 +68,8 @@ Edit `.env.production` on the host. Set:
 - `OMNIS_API_KEY_PEPPER`: random secret of at least 32 characters; it must match the pepper used when owner credentials are issued.
 - `OMNIS_API_TOKEN`: independent high-entropy token for legacy non-tenant routes. Do not reuse the tenant bearer credential.
 
+**Database trust boundary:** `omnis_app` is a non-owner role with no `BYPASSRLS`, superuser, or role-creation privileges. All 17 tenant tables have RLS enabled and forced. Tenant isolation policies rely on the trusted API setting transaction-local `omnis.tenant_id` and `omnis.principal_id` only after validating the tenant bearer credential and membership. This prevents ordinary missing-filter/query mistakes, but it is not a security boundary against compromise of the shared `OMNIS_DATABASE_URL` or arbitrary SQL execution as `omnis_app`, because that service role can set its own tenant context. Treat the DSN as a high-impact secret: keep it only in the API secret store, never expose database connectivity to tenants or validation containers, and use parameterized SQL. Worker/control-plane services must use their dedicated least-privilege DSNs rather than the API DSN.
+
 Use a secret manager to inject values where available. Do not commit `.env.production`, paste secrets into chat, or place credentials in shell command arguments.
 
 ## Issue the initial owner credential
