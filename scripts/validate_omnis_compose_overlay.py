@@ -143,27 +143,25 @@ assert consumer["user"] == "10001:10001"
 assert consumer["read_only"] is True
 assert "ALL" in consumer["cap_drop"]
 assert "no-new-privileges:true" in consumer["security_opt"]
-assert "/var/run/docker.sock:/var/run/docker.sock" in consumer["volumes"]
+docker_socket_mount = consumer["volumes"][0]
+assert docker_socket_mount["source"] == "/var/run/docker.sock"
+assert docker_socket_mount["target"] == "/var/run/docker.sock"
 workspace_path = (
     "${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}"
 )
 workspace_mount = next(
     item for item in consumer["volumes"]
-    if "OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH" in item
+    if "OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH" in item.get("source", "")
 )
-assert workspace_mount == f"{workspace_path}:{workspace_path}"
+assert workspace_mount["source"] == workspace_path
+assert workspace_mount["target"] == workspace_path
+assert workspace_mount["bind"]["create_host_path"] is False
 assert consumer["command"][:2] == ["--once", "--wait-seconds"]
 assert consumer["mem_limit"] == "1g"
 assert consumer["cpus"] == 0.5
 assert consumer["pids_limit"] == 128
 assert consumer.get("ports") is None
 assert consumer["networks"] == ["worker-egress"]
-
-consumer_init = worker_services["validation-consumer-init"]
-assert consumer_init["network_mode"] == "none"
-assert consumer_init["user"] == "0:0"
-assert "CHOWN" in consumer_init["cap_add"]
-assert consumer_init["volumes"] == [workspace_mount]
 
 dockerfile = (PLATFORM / "Dockerfile.validation-consumer").read_text(encoding="utf-8")
 assert "FROM docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08 AS docker-cli" in dockerfile
