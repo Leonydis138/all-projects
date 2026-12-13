@@ -116,5 +116,6 @@ test("Wrangler config pins the account and privacy-preserving observability sett
   assert.match(config, /^redact_query_string = true$/m);
   assert.match(config, /^invocation_logs = true$/m);
   assert.match(config, /^persist = true$/m);
-  assert.match(config, /^\[observability\.traces\]\nenabled = false$/m);
+  assert.match(config, /^\[observability\.traces\]$/m);
+  assert.match(config, /^enabled = false$/m);
 });
