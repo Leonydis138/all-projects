@@ -367,3 +367,38 @@ def test_successful_create_with_malformed_id_still_cleans_up_by_generated_name(
     generated_name = create_args[create_args.index("--name") + 1]
     assert any(args[1:3] == ["rm", "--force"] and args[-1] == generated_name for args in calls)
     assert any(args[1:3] == ["container", "inspect"] and args[-1] == generated_name for args in calls)
+
+
+def test_docker_preflight_requires_non_root_worker_user(monkeypatch):
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 0)
+    with pytest.raises(ValidationWorkerError, match="non-root"):
+        DockerValidationRunner().preflight()
+
+
+def test_docker_preflight_accepts_server_version_before_claim(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 10001)
+    calls = []
+
+    def fake_run(args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=0, stdout="28.0.1\n", stderr="")
+
+    monkeypatch.setattr("omnis.validation_worker.subprocess.run", fake_run)
+    assert DockerValidationRunner().preflight() == "28.0.1"
+    assert calls == [["docker", "info", "--format", "{{.ServerVersion}}"]]
+
+
+def test_docker_preflight_fails_closed_when_daemon_is_unavailable(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("omnis.validation_worker.os.getuid", lambda: 10001)
+    monkeypatch.setattr(
+        "omnis.validation_worker.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stdout="", stderr="Cannot connect to the Docker daemon"
+        ),
+    )
+    with pytest.raises(ValidationWorkerError, match="Docker daemon is unavailable"):
+        DockerValidationRunner().preflight()

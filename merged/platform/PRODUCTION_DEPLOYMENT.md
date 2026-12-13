@@ -52,6 +52,77 @@ Before enabling the scheduler's CircleCI mode, create the CircleCI context `omni
 
 The scheduler process separately requires `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_MACHINE_COST_ACK=I_CONFIRMED_CIRCLECI_FREE_CREDITS` before it can enable CircleCI dispatch. The credential-exchange service must use `OMNIS_CIRCLECI_CREDENTIAL_EXCHANGE_DATABASE_URL` with the function-only `omnis_validation_circleci_exchange_login` identity (no direct tenant-table privileges), and also requires `OMNIS_CIRCLECI_PIPELINE_DEFINITION_ID`, which must exactly match the scheduler's `OMNIS_VALIDATION_SCHEDULER_CIRCLECI_PIPELINE_DEFINITION_ID`; it does not accept tenant or principal IDs from environment variables. Migration 042 stores the scheduler principal immutably on each dispatch and resolves the active tenant/principal from the verified attempt, pinned project, pipeline definition, and worker identity. Apply migration 042 before enabling the exchange route. All tenants using this resolver must use the same server-pinned CircleCI organization/project; do not accept project IDs or tenant selectors from the job request. This is a deliberate cost gate; do not set it until the CircleCI machine-executor credit use is approved. The worker context and the exchange/claim/result/artifact services are not yet provisioned, so this job is implemented but not yet live or end-to-end accepted.
 
+### Optional Docker Compose validation-service overlay
+
+For a self-hosted OCI or other Docker host, the repository now includes an
+opt-in overlay that deploys the six isolated ASGI endpoints separately from
+the general API. It uses per-service optional environment files under
+`.env.validation/`, a dedicated Docker network shared only with Caddy, and
+path-specific reverse-proxy routes. The general `omnis` container continues
+to receive only `.env.production`; worker DSNs and signing keys are not
+passed to it.
+
+Create each required `.env.validation/<service>.env` file from the secret
+manager as described in [`.env.validation/README.md`](.env.validation/README.md).
+Then validate and start the profile:
+
+```bash
+docker compose --env-file .env.production \
+  -f docker-compose.production.yml \
+  -f docker-compose.validation.yml \
+  --profile validation-services config --quiet
+
+docker compose --env-file .env.production \
+  -f docker-compose.production.yml \
+  -f docker-compose.validation.yml \
+  --profile validation-services up -d --build
+
+docker compose --env-file .env.production \
+  -f docker-compose.production.yml \
+  -f docker-compose.validation.yml \
+  --profile validation-services exec caddy \
+  caddy validate --config /etc/caddy/Caddyfile
+```
+
+The overlay uses Docker Compose v2.24+ for optional per-service `env_file`
+entries. Its default edge subnet is `172.31.240.0/24` with Caddy at
+`172.31.240.2`; change both `OMNIS_EDGE_SUBNET` and
+`OMNIS_CADDY_EDGE_IP` together if that range conflicts with the host network.
+The six endpoints remain unhealthy (HTTP 503) until their individual
+configuration is complete. Caddy trusts forwarded HTTPS headers only from its
+fixed edge-network address.
+
+The overlay also includes an operator-only, one-shot scheduler CLI service
+under the separate `validation-scheduler` profile. Run its `check` subcommand
+to validate the isolated scheduler configuration without dispatching. Its
+`dispatch` subcommand requires `--confirm-dispatch`; CircleCI machine mode
+additionally requires `--confirm-circleci-free-credits` after independently
+verifying free-credit eligibility and balance. PostgreSQL queue mode requires
+`--confirm-queue-consumer-available` after a separate queue consumer is
+provisioned and healthy.
+
+A separate `docker-compose.worker.yml` and
+`Dockerfile.validation-consumer` are provided for a dedicated disposable
+worker VM. The consumer runs as UID 10001, receives the host Docker socket via
+a supplementary socket group, and processes at most one queue delivery. The
+worker VM bootstrap script installs Docker Engine/Compose and mounts a private
+no-exec tmpfs workspace at the same absolute path visible to both the consumer
+container and host Docker daemon. This is necessary because Docker bind-mount
+sources are resolved on the host, not inside the consumer container.
+
+**Never run the worker Compose file on the general API host or a machine with
+unrelated workloads.** Docker socket access is effectively host-root access.
+Untrusted code runs only in child containers with no network, no Docker socket,
+a read-only root filesystem, dropped capabilities, and bounded resources. The
+VM must be dedicated and destroyed after the one-attempt process exits.
+
+The worker Compose file and bootstrap script do not provision or destroy OCI
+instances. A provider adapter with guaranteed teardown, credential injection,
+and evidence collection is still required. These files do not constitute
+end-to-end worker acceptance. Keep the profiles disabled until all service
+credentials, HTTPS termination, artifact storage, and the scheduler/worker
+execution path have been independently reviewed.
+
 ## Configure
 
 ```bash

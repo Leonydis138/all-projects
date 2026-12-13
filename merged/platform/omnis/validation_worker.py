@@ -113,6 +113,33 @@ class DockerValidationRunner:
         self.docker_binary = docker_binary
         self.create_timeout_seconds = create_timeout_seconds
 
+    def preflight(self) -> str:
+        """Verify a non-root worker can reach the Docker daemon before claiming work."""
+        if os.getuid() == 0:
+            raise ValidationWorkerError("validation worker must run as a non-root host user")
+        try:
+            completed = subprocess.run(
+                [
+                    self.docker_binary,
+                    "info",
+                    "--format",
+                    "{{.ServerVersion}}",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=self.create_timeout_seconds,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValidationWorkerError("Docker daemon preflight failed") from exc
+        version = completed.stdout.strip()
+        if (
+            completed.returncode != 0
+            or not re.fullmatch(r"\d+\.\d+(?:\.\d+)?(?:[-+][A-Za-z0-9._-]+)?", version)
+        ):
+            raise ValidationWorkerError("Docker daemon is unavailable or returned an invalid version")
+        return version
+
     @classmethod
     def _ignored(cls, name: str) -> bool:
         lowered = name.lower()

@@ -1,6 +1,7 @@
 """Fail-closed environment builder and process entry point for OMNIS consumers."""
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import json
@@ -8,8 +9,9 @@ import os
 import re
 import signal
 import threading
+import time
 from typing import Mapping
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -18,7 +20,12 @@ from .postgres_validation_queue import PostgresValidationQueue
 from .signed_validation_worker import SignedValidationWorker, command_vector_sha256
 from .validation_remote_artifacts import RemoteValidationArtifactStore
 from .validation_queue_consumer import ValidationQueueConsumer
-from .validation_worker import DockerValidationRunner, ValidationLimits, ValidationPolicy
+from .validation_worker import (
+    DockerValidationRunner,
+    ValidationLimits,
+    ValidationPolicy,
+    ValidationWorkerError,
+)
 from .validation_worker_credentials import (
     WORKER_CREDENTIAL_AUDIENCE,
     WORKER_RESULT_CREDENTIAL_AUDIENCE,
@@ -182,19 +189,31 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
             raise ValidationConsumerRuntimeConfigurationError(f"consumer settings are present while the consumer is {state}")
         return None
     dsn = env.get(_DSN, "").strip()
-    parsed_dsn = urlsplit(dsn)
-    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_queue_consumer_login":
-        raise ValidationConsumerRuntimeConfigurationError(
-            f"{_DSN} must authenticate directly as the non-owner omnis_validation_queue_consumer_login role"
-        )
+    if dsn:
+        try:
+            parsed_dsn = urlsplit(dsn)
+            query = parse_qs(parsed_dsn.query, keep_blank_values=True)
+            _ = parsed_dsn.port
+        except ValueError as exc:
+            raise ValidationConsumerRuntimeConfigurationError(
+                f"{_DSN} is malformed"
+            ) from exc
+        if (
+            parsed_dsn.scheme not in {"postgresql", "postgres"}
+            or parsed_dsn.username != "omnis_validation_queue_consumer_login"
+            or not parsed_dsn.hostname
+            or parsed_dsn.fragment
+            or query.get("sslmode") != ["verify-full"]
+        ):
+            raise ValidationConsumerRuntimeConfigurationError(
+                f"{_DSN} must authenticate as omnis_validation_queue_consumer_login "
+                "with sslmode=verify-full"
+            )
 
     missing = [name for name in _REQUIRED if not env.get(name, "").strip()]
     if missing:
-        raise ValidationConsumerRuntimeConfigurationError("consumer settings are missing: " + ", ".join(missing))
-    parsed_dsn = urlsplit(dsn)
-    if parsed_dsn.scheme not in {"postgresql", "postgres"} or parsed_dsn.username != "omnis_validation_queue_consumer_login":
         raise ValidationConsumerRuntimeConfigurationError(
-            f"{_DSN} must authenticate directly as the non-owner omnis_validation_queue_consumer_login role"
+            "consumer settings are missing: " + ", ".join(missing)
         )
     tenant = _uuid(env[_TENANT].strip(), _TENANT)
     principal = _uuid(env[_PRINCIPAL].strip(), _PRINCIPAL)
@@ -229,10 +248,17 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
             "worker result signing key is not provisioned for this worker identity"
         )
 
+    runner = DockerValidationRunner()
+    try:
+        runner.preflight()
+    except ValidationWorkerError as exc:
+        raise ValidationConsumerRuntimeConfigurationError(
+            "Docker daemon preflight failed before queue consumption"
+        ) from exc
+
     queue = PostgresValidationQueue(
         dsn, tenant_id=tenant, principal_id=principal
     )
-    runner = DockerValidationRunner()
     signed_worker = SignedValidationWorker(
         runner=runner,
         worker_id=worker_id,
@@ -290,10 +316,37 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
     )
 
 
-def main() -> None:
-    consumer = build_validation_queue_consumer_from_env()
+def main(
+    argv=None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    consumer_builder=None,
+    monotonic=time.monotonic,
+    wait_fn=None,
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog="omnis-validation-consumer",
+        description="Run the isolated OMNIS validation queue consumer.",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="process at most one queue delivery and then exit (for disposable worker VMs)",
+    )
+    parser.add_argument("--wait-seconds", type=int, default=900)
+    parser.add_argument("--poll-interval-seconds", type=float, default=2.0)
+    args = parser.parse_args(argv)
+    if not 1 <= args.wait_seconds <= 3600:
+        parser.error("--wait-seconds must be between 1 and 3600")
+    if not 0.25 <= args.poll_interval_seconds <= 60:
+        parser.error("--poll-interval-seconds must be between 0.25 and 60")
+
+    builder = consumer_builder or build_validation_queue_consumer_from_env
+    consumer = builder(environ)
     if consumer is None:
-        raise SystemExit(f"{_ENABLED}=true is required; consumer remains disabled")
+        print(f"{_ENABLED}=true is required; consumer remains disabled")
+        return 2
+
     stop = threading.Event()
 
     def request_stop(_signum, _frame):
@@ -301,8 +354,33 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    consumer.run_forever(stop_event=stop)
+    wait = wait_fn or (lambda event, seconds: event.wait(seconds))
+
+    if not args.once:
+        consumer.run_forever(stop_event=stop)
+        return 0
+
+    deadline = monotonic() + args.wait_seconds
+    while not stop.is_set():
+        try:
+            outcomes = consumer.run_once(limit=1, cancel_event=stop)
+        except Exception as exc:
+            print(json.dumps({"state": "consumer_error", "error_type": type(exc).__name__}))
+            return 1
+        if outcomes:
+            outcome = outcomes[0]
+            print(json.dumps({
+                "attempt_id": outcome.attempt_id,
+                "state": outcome.state,
+            }, sort_keys=True))
+            return 0 if outcome.state == "acknowledged" else 1
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            print(json.dumps({"state": "no_delivery_timeout"}))
+            return 2
+        wait(stop, min(args.poll_interval_seconds, remaining))
+    return 130
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
