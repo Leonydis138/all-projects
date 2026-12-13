@@ -99,6 +99,7 @@ def test_dispatch_passes_scoped_ids_and_emits_only_safe_result_fields():
             "--profile-id", "profile-a",
             "--lifetime-seconds", "120",
             "--confirm-dispatch",
+            "--confirm-queue-consumer-available",
         ],
         environ={"OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED": "false"},
         service_builder=lambda _env: service,
@@ -121,3 +122,25 @@ def test_dispatch_passes_scoped_ids_and_emits_only_safe_result_fields():
     assert "credential" not in payload
     assert "DO_NOT_PRINT" not in output
     assert not stderr.getvalue()
+
+
+def test_postgres_queue_dispatch_requires_consumer_confirmation():
+    called = []
+    stderr = io.StringIO()
+    code = main(
+        [
+            "dispatch",
+            "--tenant-id", "tenant",
+            "--principal-id", "principal",
+            "--job-id", "job",
+            "--worker-id", "worker-a",
+            "--profile-id", "profile-a",
+            "--confirm-dispatch",
+        ],
+        environ={"OMNIS_VALIDATION_SCHEDULER_CIRCLECI_ENABLED": "false"},
+        service_builder=lambda _env: called.append(True),
+        stderr=stderr,
+    )
+    assert code == 2
+    assert not called
+    assert "--confirm-queue-consumer-available" in stderr.getvalue()
