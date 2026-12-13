@@ -21,7 +21,8 @@ test("rejects network-path and ambiguous path forms without fetching", async () 
       "/%2F%2Fexample.com/",
       "/%5Cexample.com/",
       "/%5C%5Cexample.com/",
-      "/%00example.com/"
+      "/%00example.com/",
+      "/%ZZ"
     ]) {
       const response = await worker.fetch(new Request(EDGE + path));
       assert.equal(response.status, 400, path);
