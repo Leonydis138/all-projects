@@ -31,6 +31,11 @@
     reverse_proxy validation-worker-result:8080
   }
 
+  @schedulerArtifactUploads path /v1/scheduler/attempts/*/artifacts/*
+  handle @schedulerArtifactUploads {
+    reverse_proxy validation-scheduler-artifact-upload:8080
+  }
+
   @validationArtifacts path /v1/attempts/*/artifacts/*
   handle @validationArtifacts {
     reverse_proxy validation-artifact:8080
