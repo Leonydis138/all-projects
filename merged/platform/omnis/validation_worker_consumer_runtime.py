@@ -1,6 +1,7 @@
 """Fail-closed environment builder and process entry point for OMNIS consumers."""
 from __future__ import annotations
 
+import argparse
 import base64
 import binascii
 import json
@@ -8,6 +9,7 @@ import os
 import re
 import signal
 import threading
+import time
 from typing import Mapping
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -314,10 +316,37 @@ def build_validation_queue_consumer_from_env(environ: Mapping[str, str] | None =
     )
 
 
-def main() -> None:
-    consumer = build_validation_queue_consumer_from_env()
+def main(
+    argv=None,
+    *,
+    environ: Mapping[str, str] | None = None,
+    consumer_builder=None,
+    monotonic=time.monotonic,
+    wait_fn=None,
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog="omnis-validation-consumer",
+        description="Run the isolated OMNIS validation queue consumer.",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="process at most one queue delivery and then exit (for disposable worker VMs)",
+    )
+    parser.add_argument("--wait-seconds", type=int, default=900)
+    parser.add_argument("--poll-interval-seconds", type=float, default=2.0)
+    args = parser.parse_args(argv)
+    if not 1 <= args.wait_seconds <= 3600:
+        parser.error("--wait-seconds must be between 1 and 3600")
+    if not 0.25 <= args.poll_interval_seconds <= 60:
+        parser.error("--poll-interval-seconds must be between 0.25 and 60")
+
+    builder = consumer_builder or build_validation_queue_consumer_from_env
+    consumer = builder(environ)
     if consumer is None:
-        raise SystemExit(f"{_ENABLED}=true is required; consumer remains disabled")
+        print(f"{_ENABLED}=true is required; consumer remains disabled")
+        return 2
+
     stop = threading.Event()
 
     def request_stop(_signum, _frame):
@@ -325,8 +354,33 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    consumer.run_forever(stop_event=stop)
+    wait = wait_fn or (lambda event, seconds: event.wait(seconds))
+
+    if not args.once:
+        consumer.run_forever(stop_event=stop)
+        return 0
+
+    deadline = monotonic() + args.wait_seconds
+    while not stop.is_set():
+        try:
+            outcomes = consumer.run_once(limit=1, cancel_event=stop)
+        except Exception as exc:
+            print(json.dumps({"state": "consumer_error", "error_type": type(exc).__name__}))
+            return 1
+        if outcomes:
+            outcome = outcomes[0]
+            print(json.dumps({
+                "attempt_id": outcome.attempt_id,
+                "state": outcome.state,
+            }, sort_keys=True))
+            return 0 if outcome.state == "acknowledged" else 1
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            print(json.dumps({"state": "no_delivery_timeout"}))
+            return 2
+        wait(stop, min(args.poll_interval_seconds, remaining))
+    return 130
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
