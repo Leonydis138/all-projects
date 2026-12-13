@@ -43,7 +43,7 @@ services:
       start_period: 30s
       retries: 3
     networks:
-      - app-private
+      app-private: {}
 
   caddy:
     image: caddy:2
@@ -63,7 +63,7 @@ services:
       omnis:
         condition: service_healthy
     networks:
-      - app-private
+      app-private: {}
 
 volumes:
   omnis-data:
