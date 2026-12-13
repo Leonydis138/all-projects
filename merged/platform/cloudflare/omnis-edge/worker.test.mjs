@@ -67,3 +67,46 @@ test("routes normal API requests to the fixed origin and preserves required auth
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("preserves POST bodies and CORS preflight headers", async () => {
+  const originalFetch = globalThis.fetch;
+  const forwarded = [];
+  globalThis.fetch = async (request) => {
+    forwarded.push(request);
+    return new Response(null, { status: 204 });
+  };
+  try {
+    const post = new Request(EDGE + "/v1/assistant/chat", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+        "x-omnis-tenant": "tenant-test"
+      },
+      body: JSON.stringify({ message: "hello" })
+    });
+    const postResponse = await worker.fetch(post);
+    assert.equal(postResponse.status, 204);
+    assert.equal(forwarded[0].method, "POST");
+    assert.equal(await forwarded[0].text(), JSON.stringify({ message: "hello" }));
+    assert.equal(forwarded[0].headers.get("authorization"), "Bearer test-token");
+
+    const preflight = new Request(EDGE + "/v1/identity/me", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://console.example.test",
+        "access-control-request-method": "GET",
+        "access-control-request-headers": "authorization,x-omnis-tenant"
+      }
+    });
+    const optionsResponse = await worker.fetch(preflight);
+    assert.equal(optionsResponse.status, 204);
+    assert.equal(forwarded[1].method, "OPTIONS");
+    assert.equal(forwarded[1].headers.get("origin"), "https://console.example.test");
+    assert.equal(forwarded[1].headers.get("access-control-request-method"), "GET");
+    assert.equal(forwarded[1].headers.get("access-control-request-headers"), "authorization,x-omnis-tenant");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
