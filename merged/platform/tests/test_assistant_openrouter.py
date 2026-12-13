@@ -85,15 +85,11 @@ async def test_chat_sanitizes_openrouter_connection_failure():
 
 
 @pytest.mark.anyio
-async def test_chat_requires_server_side_api_key():
-    monkeypatch = pytest.MonkeyPatch()
+async def test_chat_requires_server_side_api_key(monkeypatch):
     monkeypatch.setattr(config, "OPENROUTER_API_KEY", "")
-    try:
-        with pytest.raises(assistant.AssistantUnavailable, match="set OPENROUTER_API_KEY"):
-            await assistant.chat("Hello")
-        assert FakeClient.calls == []
-    finally:
-        monkeypatch.undo()
+    with pytest.raises(assistant.AssistantUnavailable, match="set OPENROUTER_API_KEY"):
+        await assistant.chat("Hello")
+    assert FakeClient.calls == []
 
 
 @pytest.mark.anyio
@@ -105,7 +101,7 @@ async def test_blockrun_anonymous_mode_sends_no_authorization_header(monkeypatch
         "choices": [{"message": {"role": "assistant", "content": "Public-data response"}}],
     })
 
-    reply = await assistant.chat("Summarize this public release note", max_tokens=222)
+    reply = await assistant.chat("Summarize this public release note", max_tokens=222, public_data_only=True)
 
     assert reply == "Public-data response"
     call = FakeClient.calls[0]
@@ -123,7 +119,18 @@ async def test_blockrun_anonymous_mode_fails_closed_without_public_data_ack(monk
     monkeypatch.setattr(config, "BLOCKRUN_PUBLIC_DATA_ONLY", False)
 
     with pytest.raises(assistant.AssistantUnavailable, match="all prompts are public and non-sensitive"):
-        await assistant.chat("Do not send this anywhere")
+        await assistant.chat("Do not send this anywhere", public_data_only=True)
+
+    assert FakeClient.calls == []
+
+
+@pytest.mark.anyio
+async def test_blockrun_requires_per_request_public_data_consent(monkeypatch):
+    monkeypatch.setattr(config, "INFERENCE_PROVIDER", "blockrun")
+    monkeypatch.setattr(config, "BLOCKRUN_PUBLIC_DATA_ONLY", True)
+
+    with pytest.raises(assistant.AssistantUnavailable, match="public_data_only=true on each request"):
+        await assistant.chat("A message without request-level consent")
 
     assert FakeClient.calls == []
 
