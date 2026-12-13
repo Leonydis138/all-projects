@@ -151,6 +151,9 @@ workspace_mount = next(
 )
 assert workspace_mount == f"{workspace_path}:{workspace_path}"
 assert consumer["command"][:2] == ["--once", "--wait-seconds"]
+assert consumer["mem_limit"] == "1g"
+assert consumer["cpus"] == 0.5
+assert consumer["pids_limit"] == 128
 assert consumer.get("ports") is None
 assert consumer["networks"] == ["worker-egress"]
 
