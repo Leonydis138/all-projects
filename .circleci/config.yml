@@ -278,6 +278,9 @@ jobs:
             test "$(npm run --silent turbo:version)" = "2.11.13"
             npx --no-install turbo run build:ci test lint typecheck --dry=json > /tmp/turbo-dry-run.json
             node -e "const r=require('/tmp/turbo-dry-run.json'); if (!r.tasks || r.tasks.length === 0) process.exit(1); console.log('Validated Turbo task graph:', r.tasks.length, 'tasks')"
+      - run:
+          name: Test OMNIS Cloudflare edge proxy security invariants
+          command: node --test merged/platform/cloudflare/omnis-edge/worker.test.mjs
       - store_artifacts:
           path: /tmp/turbo-dry-run.json
           destination: turbo-task-graph.json
