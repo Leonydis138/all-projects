@@ -124,6 +124,7 @@ for path, upstream in (
     ("/v1/attempts/*/artifacts/*", "validation-artifact:8080"),
 ):
     assert path in caddyfile and upstream in caddyfile, path
+assert caddyfile.count("header_up -Cookie") == 6
 
 ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
 assert "!.env.validation/" in ignore
