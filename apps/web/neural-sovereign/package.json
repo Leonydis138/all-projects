@@ -12,7 +12,7 @@
     "test:security": "tsx --test server/safe-command.test.ts"
   },
   "dependencies": {
-    "@google/genai": "^3.6.1",
+    "@google/genai": "^3.9.0",
     "@qdrant/js-client-rest": "^1.20.0",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^4.7.0",
