@@ -32,7 +32,7 @@ def _valid_env(tmp_path: Path) -> dict[str, str]:
     key_id = hashlib.sha256(public_key).hexdigest()
     encoded = base64.urlsafe_b64encode(public_key).decode("ascii").rstrip("=")
     store_root = tmp_path / "scheduler-artifacts"
-    store_root.mkdir(mode=0o700)
+    store_root.mkdir(mode=0o700, parents=True)
     os.chmod(store_root, 0o700)
     return {
         _ENABLED: "true",
