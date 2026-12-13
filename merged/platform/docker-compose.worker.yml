@@ -31,8 +31,7 @@ services:
       context: ../..
       dockerfile: merged/platform/Dockerfile.validation-consumer
     env_file:
-      - path: .env.validation/consumer.env
-        required: true
+      - .env.validation/consumer.env
     environment:
       PYTHONUNBUFFERED: "1"
       TMPDIR: ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}
