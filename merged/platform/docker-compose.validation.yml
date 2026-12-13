@@ -11,6 +11,17 @@ services:
       app-private: {}
       edge-private:
         ipv4_address: ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    depends_on:
+      circleci-credential-exchange:
+        condition: service_healthy
+      circleci-worker-claim:
+        condition: service_healthy
+      validation-worker-claim:
+        condition: service_healthy
+      validation-worker-result:
+        condition: service_healthy
+      validation-artifact:
+        condition: service_healthy
 
   circleci-credential-exchange:
     image: omnis-platform:local
@@ -43,6 +54,16 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     networks:
       - edge-private
 
@@ -77,6 +98,16 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     networks:
       - edge-private
 
@@ -111,6 +142,16 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     networks:
       - edge-private
 
@@ -145,6 +186,16 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     networks:
       - edge-private
 
@@ -204,9 +255,58 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     depends_on:
       validation-artifact-init:
         condition: service_completed_successfully
+    networks:
+      - edge-private
+
+  validation-scheduler:
+    image: omnis-platform:local
+    profiles:
+      - validation-scheduler
+    env_file:
+      - path: .env.validation/scheduler.env
+        required: false
+    environment:
+      PYTHONUNBUFFERED: "1"
+      OMNIS_VALIDATION_ARTIFACT_ROOT: /var/lib/omnis-validation-artifacts
+    command:
+      - python
+      - -m
+      - omnis.validation_scheduler_cli
+      - check
+    extra_hosts:
+      - "${OMNIS_DOMAIN}:${OMNIS_CADDY_EDGE_IP:-172.31.240.2}"
+    volumes:
+      - omnis-validation-artifacts:/var/lib/omnis-validation-artifacts
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: "no"
+    stop_grace_period: 20s
+    depends_on:
+      validation-artifact-init:
+        condition: service_completed_successfully
+      validation-artifact:
+        condition: service_healthy
+      caddy:
+        condition: service_started
     networks:
       - edge-private
 
