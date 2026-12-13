@@ -164,7 +164,7 @@ assert "CHOWN" in consumer_init["cap_add"]
 assert consumer_init["volumes"] == [workspace_mount]
 
 dockerfile = (PLATFORM / "Dockerfile.validation-consumer").read_text(encoding="utf-8")
-assert "FROM docker:29-cli AS docker-cli" in dockerfile
+assert "FROM docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08 AS docker-cli" in dockerfile
 assert "COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker" in dockerfile
 assert 'ENTRYPOINT ["python", "-m", "omnis.validation_worker_consumer_runtime"]' in dockerfile
 
