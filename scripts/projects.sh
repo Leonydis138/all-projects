@@ -58,11 +58,15 @@ PY
 
 run_project() {
   local project="$1" kind="$2" action="$3" directory="$4"
-  if [[ "$kind" != "git-submodule" && ! -d "$ROOT/$directory" ]]; then
-    echo "ERROR: project directory does not exist: $directory" >&2
-    return 1
+  if [[ "$kind" == "git-submodule" ]]; then
+    cd "$ROOT"
+  else
+    if [[ ! -d "$ROOT/$directory" ]]; then
+      echo "ERROR: project directory does not exist: $directory" >&2
+      return 1
+    fi
+    cd "$ROOT/$directory"
   fi
-  cd "$ROOT/$directory" 2>/dev/null || cd "$ROOT"
   case "$kind:$action" in
     node:install|expo:install)
       [[ -f package.json ]] || { echo "ERROR: missing package.json in $directory" >&2; return 1; }

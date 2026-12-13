@@ -470,8 +470,8 @@
         "build": "deferred"
       },
       "owner": "brandedglamory/Atlas",
-      "owner_status": "upstream",
-      "lifecycle": "integration-review",
+      "owner_status": "assigned",
+      "lifecycle": "review-required",
       "upstream": {
         "repository": "https://github.com/brandedglamory/Atlas.git",
         "ref": "1f5e03ec84507be15897c08b28ad8eeb44839f18",
@@ -479,7 +479,9 @@
         "production_approval": "not-approved"
       },
       "supported_commands": {
-        "initialize": "git submodule update --init --recursive integrations/atlas"
+        "install": "scripts/projects.sh install integrations/atlas",
+        "test": "scripts/projects.sh test integrations/atlas",
+        "build": "scripts/projects.sh build integrations/atlas"
       }
     }
   ],

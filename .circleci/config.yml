@@ -389,7 +389,7 @@ jobs:
             if not isinstance(projects, list) or not projects:
                 raise SystemExit("projects.json must contain a non-empty projects array")
             seen = set()
-            supported = {"node", "expo", "pnpm", "python", "static", "android"}
+            supported = {"node", "expo", "pnpm", "python", "static", "android", "git-submodule"}
             states = {"available", "none", "structural", "deferred"}
             for item in projects:
                 if not isinstance(item, dict):
@@ -402,8 +402,8 @@ jobs:
                     raise SystemExit(f"invalid or duplicate project path: {path!r}")
                 if kind not in supported:
                     raise SystemExit(f"unsupported project kind: {kind!r}")
-                if candidate.is_absolute() or ".." in candidate.parts or not candidate.is_dir():
-                    raise SystemExit(f"missing or unsafe project directory: {directory}")
+                if candidate.is_absolute() or ".." in candidate.parts:
+                    raise SystemExit(f"unsafe project directory: {directory}")
                 owner = item.get("owner")
                 owner_status = item.get("owner_status")
                 if owner is not None and (not isinstance(owner, str) or not owner.strip()):
@@ -427,6 +427,22 @@ jobs:
                     raise SystemExit(f"{path}: validation.test and validation.build are required")
                 if any(state not in states for state in validation.values()):
                     raise SystemExit(f"{path}: invalid validation capability state")
+                if kind == "git-submodule":
+                    if validation != {"test": "deferred", "build": "deferred"}:
+                        raise SystemExit(f"{path}: submodule test/build must remain deferred")
+                    configured = subprocess.run(
+                        ["git", "config", "-f", ".gitmodules", "--get-regexp", r"^submodule\..*\.path$"],
+                        check=False, capture_output=True, text=True,
+                    )
+                    configured_paths = {
+                        line.split(maxsplit=1)[1]
+                        for line in configured.stdout.splitlines()
+                        if len(line.split(maxsplit=1)) == 2
+                    }
+                    if directory not in configured_paths:
+                        raise SystemExit(f"{path}: no matching .gitmodules entry for {directory}")
+                elif not candidate.is_dir():
+                    raise SystemExit(f"missing project directory: {directory}")
                 if kind in {"node", "expo", "pnpm"}:
                     manifest = candidate / "package.json"
                     scripts = json.loads(manifest.read_text(encoding="utf-8")).get("scripts", {}) if manifest.is_file() else {}
