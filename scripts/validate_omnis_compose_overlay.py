@@ -166,7 +166,7 @@ assert "COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker" in d
 assert 'ENTRYPOINT ["python", "-m", "omnis.validation_worker_consumer_runtime"]' in dockerfile
 
 bootstrap = (ROOT / "scripts" / "bootstrap_omnis_worker_host.sh").read_text(encoding="utf-8")
-assert "docker.io docker-compose-v2" in bootstrap
+assert "docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin" in bootstrap
 assert "mount -t tmpfs" in bootstrap
 assert "docker info" in bootstrap
 
