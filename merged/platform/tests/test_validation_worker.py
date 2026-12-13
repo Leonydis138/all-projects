@@ -383,7 +383,7 @@ def test_docker_preflight_accepts_server_version_before_claim(monkeypatch):
 
     def fake_run(args, **kwargs):
         calls.append(args)
-        return SimpleNamespace(returncode=0, stdout="28.0.1\\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="28.0.1\n", stderr="")
 
     monkeypatch.setattr("omnis.validation_worker.subprocess.run", fake_run)
     assert DockerValidationRunner().preflight() == "28.0.1"
