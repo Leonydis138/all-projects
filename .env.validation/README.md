@@ -85,3 +85,42 @@ The overlay still does not provision the queue consumer or per-attempt VM, and
 does not prove worker acceptance. Do not interpret healthy HTTP services or a
 successful scheduler configuration check as validation-worker production
 readiness.
+
+
+## Scheduler CLI
+
+The scheduler is not an HTTP endpoint and is not loaded by the general API.
+It runs as a one-shot operator command with its own DSN and signing keys.
+
+First verify configuration without dispatching:
+
+```bash
+docker compose --env-file .env.production \
+  -f merged/platform/docker-compose.production.yml \
+  -f merged/platform/docker-compose.validation.yml \
+  --profile validation-services --profile validation-scheduler \
+  run --rm validation-scheduler check
+```
+
+Dispatch only a persisted, reviewed proposal after the worker execution path
+is available:
+
+```bash
+docker compose --env-file .env.production \
+  -f merged/platform/docker-compose.production.yml \
+  -f merged/platform/docker-compose.validation.yml \
+  --profile validation-services --profile validation-scheduler \
+  run --rm validation-scheduler dispatch \
+  --tenant-id <tenant-uuid> \
+  --principal-id <principal-uuid> \
+  --job-id <engineering-job-uuid> \
+  --worker-id <registered-worker-id> \
+  --profile-id <approved-profile-id> \
+  --confirm-dispatch --confirm-circleci-free-credits
+```
+
+Use `--confirm-circleci-free-credits` only after confirming the CircleCI
+organization's free-credit eligibility and remaining balance. In PostgreSQL
+queue mode, use `--confirm-queue-consumer-available` only after independently
+verifying the isolated queue consumer is provisioned, healthy, and reachable.
+Do not use either flag as a substitute for checking the actual provider state.
