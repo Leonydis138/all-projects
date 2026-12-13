@@ -1,0 +1,70 @@
+# Run only on a dedicated, disposable worker VM. Never run this file on
+# the general OMNIS API host: the consumer receives the host Docker socket.
+services:
+  validation-consumer-init:
+    image: omnis-validation-consumer:local
+    entrypoint:
+      - python
+      - -c
+    command:
+      - "import os; p=os.environ['OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH']; os.makedirs(p, exist_ok=True); os.chown(p, 10001, 10001); os.chmod(p, 0o700)"
+    environment:
+      OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH: ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}
+    volumes:
+      - ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}:${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}
+    user: "0:0"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    network_mode: none
+
+  omnis-validation-consumer:
+    image: omnis-validation-consumer:local
+    build:
+      context: ../..
+      dockerfile: merged/platform/Dockerfile.validation-consumer
+    env_file:
+      - path: .env.validation/consumer.env
+        required: true
+    environment:
+      PYTHONUNBUFFERED: "1"
+      TMPDIR: ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}
+      OMNIS_VALIDATION_CONSUMER_ARTIFACT_ROOT: ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}/artifacts
+    command:
+      - --once
+      - --wait-seconds
+      - "900"
+      - --poll-interval-seconds
+      - "2"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}:${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}
+    group_add:
+      - "${OMNIS_DOCKER_SOCKET_GID:-999}"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: "no"
+    stop_grace_period: 60s
+    depends_on:
+      validation-consumer-init:
+        condition: service_completed_successfully
+    networks:
+      - worker-egress
+
+networks:
+  worker-egress:
+    driver: bridge
