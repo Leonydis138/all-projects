@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+WORKSPACE_PATH="${OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH:-/var/lib/omnis-validation-workspaces}"
+WORKSPACE_SIZE="${OMNIS_VALIDATION_CONSUMER_WORKSPACE_SIZE:-1G}"
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "Run this bootstrap as root." >&2
+  exit 1
+fi
+if [[ ! -r /etc/os-release ]]; then
+  echo "Cannot identify the worker host operating system." >&2
+  exit 1
+fi
+. /etc/os-release
+if [[ "${ID}" != "ubuntu" || "${VERSION_ID}" != "24.04" ]]; then
+  echo "Only Ubuntu 24.04 is currently supported by this bootstrap." >&2
+  exit 1
+fi
+if [[ "${WORKSPACE_PATH}" != /* || "${WORKSPACE_PATH}" == "/" ]]; then
+  echo "Workspace path must be an absolute non-root path." >&2
+  exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends docker.io docker-compose-v2 ca-certificates
+systemctl enable --now docker
+
+install -d -m 0700 -o 10001 -g 10001 "${WORKSPACE_PATH}"
+if mountpoint -q "${WORKSPACE_PATH}"; then
+  fstype="$(findmnt -n -o FSTYPE --target "${WORKSPACE_PATH}")"
+  if [[ "${fstype}" != "tmpfs" ]]; then
+    echo "Workspace path is mounted but is not tmpfs; refusing to continue." >&2
+    exit 1
+  fi
+else
+  mount -t tmpfs -o "size=${WORKSPACE_SIZE},mode=0700,uid=10001,gid=10001,nosuid,nodev" \
+    tmpfs "${WORKSPACE_PATH}"
+fi
+chown 10001:10001 "${WORKSPACE_PATH}"
+chmod 0700 "${WORKSPACE_PATH}"
+
+socket_gid="$(stat -c '%g' /var/run/docker.sock)"
+docker_version="$(docker info --format '{{.ServerVersion}}')"
+compose_version="$(docker compose version --short)"
+printf 'Docker server: %s\nDocker Compose: %s\n' "${docker_version}" "${compose_version}"
+printf 'OMNIS_DOCKER_SOCKET_GID=%s\n' "${socket_gid}"
+printf 'OMNIS_VALIDATION_CONSUMER_WORKSPACE_PATH=%s\n' "${WORKSPACE_PATH}"
+echo "Host bootstrap complete. This VM is a privileged, disposable validation worker; do not host other workloads here."
