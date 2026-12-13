@@ -477,6 +477,7 @@ jobs:
   omnis-compose-caddy-validation:
     docker:
       - image: caddy:2-alpine
+        user: root
     steps:
       - run:
           name: Install Git for checkout
