@@ -35,7 +35,7 @@ if mountpoint -q "${WORKSPACE_PATH}"; then
     exit 1
   fi
 else
-  mount -t tmpfs -o "size=${WORKSPACE_SIZE},mode=0700,uid=10001,gid=10001,nosuid,nodev" \
+  mount -t tmpfs -o "size=${WORKSPACE_SIZE},mode=0700,uid=10001,gid=10001,nosuid,nodev,noexec" \
     tmpfs "${WORKSPACE_PATH}"
 fi
 chown 10001:10001 "${WORKSPACE_PATH}"
