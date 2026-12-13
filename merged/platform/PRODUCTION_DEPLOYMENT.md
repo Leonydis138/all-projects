@@ -101,12 +101,27 @@ verifying free-credit eligibility and balance. PostgreSQL queue mode requires
 `--confirm-queue-consumer-available` after a separate queue consumer is
 provisioned and healthy.
 
-This overlay does not deploy a long-running scheduler, queue consumer, or
-disposable per-attempt VM. It is a deployment topology for the protected HTTP
-endpoints and an operator-run dispatch command, not a claim of end-to-end
-worker acceptance. Keep the profiles disabled until all service credentials,
-private artifact storage, ingress rules, and the scheduler/worker execution
-path have been independently reviewed.
+A separate `docker-compose.worker.yml` and
+`Dockerfile.validation-consumer` are provided for a dedicated disposable
+worker VM. The consumer runs as UID 10001, receives the host Docker socket via
+a supplementary socket group, and processes at most one queue delivery. The
+worker VM bootstrap script installs Docker Engine/Compose and mounts a private
+no-exec tmpfs workspace at the same absolute path visible to both the consumer
+container and host Docker daemon. This is necessary because Docker bind-mount
+sources are resolved on the host, not inside the consumer container.
+
+**Never run the worker Compose file on the general API host or a machine with
+unrelated workloads.** Docker socket access is effectively host-root access.
+Untrusted code runs only in child containers with no network, no Docker socket,
+a read-only root filesystem, dropped capabilities, and bounded resources. The
+VM must be dedicated and destroyed after the one-attempt process exits.
+
+The worker Compose file and bootstrap script do not provision or destroy OCI
+instances. A provider adapter with guaranteed teardown, credential injection,
+and evidence collection is still required. These files do not constitute
+end-to-end worker acceptance. Keep the profiles disabled until all service
+credentials, HTTPS termination, artifact storage, and the scheduler/worker
+execution path have been independently reviewed.
 
 ## Configure
 
