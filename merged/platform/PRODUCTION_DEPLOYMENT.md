@@ -113,8 +113,10 @@ Set these variables on the API service only:
 - `DD_ENV=production`.
 - `DD_VERSION`: deployed Git commit SHA (optional but recommended).
 - `OTEL_SERVICE_NAME=omnis-api` (optional; defaults to `omnis-api`).
-- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: optional HTTPS override for the
-  `https://otlp.<DD_SITE>/v1/traces` endpoint.
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: optional override, but it must remain
+  on the configured Datadog site host (`otlp.<DD_SITE>`) and use `/v1/traces`;
+  arbitrary collector hosts, ports, credentials, query strings, and fragments are rejected
+  so the Datadog API key cannot be forwarded to an untrusted destination.
 
 The exporter sends OTLP HTTP protobuf traces with `dd-api-key` and
 `compute_stats=true` headers. The FastAPI instrumentation excludes `/health`
