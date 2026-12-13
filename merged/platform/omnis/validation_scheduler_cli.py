@@ -60,6 +60,14 @@ def _parser() -> argparse.ArgumentParser:
             "free-credit eligibility and balance"
         ),
     )
+    dispatch.add_argument(
+        "--confirm-queue-consumer-available",
+        action="store_true",
+        help=(
+            "required for PostgreSQL queue mode; confirm that the isolated "
+            "queue consumer is provisioned, healthy, and reachable"
+        ),
+    )
     return parser
 
 
@@ -85,6 +93,13 @@ def main(
             print(
                 "CircleCI machine dispatch requires --confirm-circleci-free-credits "
                 "after independently confirming free-credit eligibility and balance",
+                file=errors,
+            )
+            return 2
+        if not circleci_enabled and not args.confirm_queue_consumer_available:
+            print(
+                "PostgreSQL queue dispatch requires --confirm-queue-consumer-available "
+                "after independently confirming the isolated queue consumer is healthy",
                 file=errors,
             )
             return 2
