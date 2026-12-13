@@ -22,7 +22,7 @@ Full history of the previously imported original repos is preserved. TITAN Ω is
 | `tools` | OMGithub automation, self-improving code analyzer |
 | `archive` | Empty/stub repos kept for reference |
 
-## Use
+OMNIS exposes an authenticated, metadata-only ATLAS integration status endpoint at `GET /v1/integrations/atlas/status`. Configure `ATLAS_PUBLIC_URL` as a bare HTTPS origin to report a configured-but-unverified endpoint; this does not perform a health probe or share authentication with ATLAS. See [the integration boundary](./docs/ATLAS_INTEGRATION.md).\n\n## Use
 ```bash
 make list                        # all projects + type
 make install P=services/covenant # install one project

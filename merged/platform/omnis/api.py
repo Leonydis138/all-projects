@@ -1116,6 +1116,58 @@ def tenant_math_gcd_lcm(body: NumbersIn, principal: Principal = Depends(tenant_i
         raise HTTPException(422, str(exc)) from exc
 
 
+@app.get("/v1/integrations/atlas/status", dependencies=[Depends(auth)])
+def atlas_integration_status() -> dict:
+    """Report ATLAS connection configuration without probing or trusting the remote service.
+
+    ATLAS has a separate session-cookie identity and database. This endpoint is
+    intentionally metadata-only until a reviewed service identity and tenant
+    mapping are implemented. A configured URL is not evidence of reachability.
+    """
+    raw = os.environ.get("ATLAS_PUBLIC_URL", "").strip()
+    if not raw:
+        return {
+            "integration": "atlas",
+            "status": "not_configured",
+            "reachable": False,
+            "authenticated": False,
+            "reason": "ATLAS_PUBLIC_URL is not configured",
+            "capabilities": ["public-intelligence-api", "knowledge-graph", "monitoring", "agent-workflows"],
+            "security_boundary": "separate-atlas-session-and-database",
+        }
+    try:
+        parsed = urlsplit(raw)
+        port = parsed.port
+    except ValueError:
+        raise HTTPException(503, "ATLAS_PUBLIC_URL is invalid") from None
+    if (
+        parsed.scheme.lower() != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or any(character.isspace() for character in parsed.netloc)
+        or parsed.netloc.endswith(":")
+    ):
+        raise HTTPException(503, "ATLAS_PUBLIC_URL must be a bare HTTPS origin")
+    host = parsed.hostname.lower()
+    if ":" in host:
+        host = f"[{host}]"
+    origin = f"https://{host}" + (f":{port}" if port and port != 443 else "")
+    return {
+        "integration": "atlas",
+        "status": "endpoint_configured_unverified",
+        "origin": origin,
+        "reachable": False,
+        "authenticated": False,
+        "reason": "Endpoint is configured but has not passed an authenticated health check",
+        "capabilities": ["public-intelligence-api", "knowledge-graph", "monitoring", "agent-workflows"],
+        "security_boundary": "separate-atlas-session-and-database",
+    }
+
+
 @app.get("/v1/catalog", dependencies=[Depends(auth)])
 def get_catalog() -> dict:
     return catalog.load()

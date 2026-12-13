@@ -101,7 +101,7 @@ tenant assistant features require an external PostgreSQL database with migration
 001-027 applied, a dedicated non-owner runtime role, and the documented grants.
 Do not put the owner/provisioning DSN in `OMNIS_DATABASE_URL`.
 
-## Controlled source acquisition
+## ATLAS integration (staged)\n\nATLAS is pinned at `integrations/atlas` as an independently versioned upstream service. OMNIS exposes authenticated `GET /v1/integrations/atlas/status` for configuration metadata only. Set `ATLAS_PUBLIC_URL` to a bare HTTPS origin to report `endpoint_configured_unverified`; this does not perform a network health check or authenticate to ATLAS. ATLAS uses its own HttpOnly session cookie and PostgreSQL database. Do not share OMNIS tenant credentials, ATLAS bootstrap secrets, session cookies, or database credentials across the boundary. The upstream branch is not approved for production deployment; see [ATLAS integration notes](../../docs/ATLAS_INTEGRATION.md).\n\n## Controlled source acquisition
 
 The authenticated `POST /v1/source/fetch` endpoint retrieves one source and appends
 its SHA-256 digest plus a signed fetch-observation attestation to the evidence ledger.

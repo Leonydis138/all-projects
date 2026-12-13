@@ -31,8 +31,8 @@ The projects do not currently share a compatible runtime or identity/data model:
 
 - [x] Preserve ATLAS as a pinned upstream dependency in the monorepo.
 - [x] Record architecture, provenance and security boundaries.
-- [ ] Obtain an explicit upstream licence and confirm redistribution/integration rights.
-- [ ] Build a read-only OMNIS catalog entry and health/status adapter that reports ATLAS unavailable unless a verified HTTPS origin is configured.
+- [ ] Obtain an explicit upstream licence and confirm redistribution/integration rights. The repository currently has no LICENSE file and its README explicitly says this branch is not production-approved.
+- [x] Add a read-only OMNIS catalog entry and authenticated metadata/status endpoint. It reports unconfigured or configured-but-unverified; it does not claim reachability.
 - [ ] Define a tenant-aware service-to-service contract using short-lived scoped credentials, explicit tenant mapping, request IDs and revocation.
 - [ ] Map ATLAS source observations into OMNIS evidence only through a reviewed provenance adapter; preserve source URL, fetch time, content digest, provider identity and verification status.
 - [ ] Add contract tests for authentication failure, tenant isolation, audit attribution, timeout, provider outage and partial source availability.
@@ -48,4 +48,4 @@ The projects do not currently share a compatible runtime or identity/data model:
 - Tests documented upstream: `npm test` (Node.js 22) and `bun test cloudflare/worker.test.mjs`.
 - Mobile companion: React Native/Expo under `apps/mobile`; authenticated native workflows remain gated pending a reviewed native session exchange.
 
-This document records source integration only. It does not assert that ATLAS has been deployed, tested inside OMNIS, authenticated through OMNIS, or accepted for production.
+The first OMNIS adapter is metadata-only: set `ATLAS_PUBLIC_URL` to a bare HTTPS origin to expose its configured state through authenticated `GET /v1/integrations/atlas/status`. A configured origin is not probed and does not imply reachability or authenticated access. No ATLAS session cookies, bootstrap secret, or database credentials are accepted by OMNIS.\n\nThis document records source integration and a read-only configuration adapter only. It does not assert that ATLAS has been deployed, tested inside OMNIS, authenticated through OMNIS, or accepted for production.
