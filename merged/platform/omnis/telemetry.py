@@ -3,14 +3,29 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from typing import Mapping
 from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
+# Public Datadog sites documented by Datadog. Never derive an API-key
+# destination from an arbitrary hostname.
+_DATADOG_SITES = frozenset({
+    "datadoghq.com",
+    "us3.datadoghq.com",
+    "us5.datadoghq.com",
+    "datadoghq.eu",
+    "ddog-gov.com",
+    "us2.ddog-gov.com",
+    "ap1.datadoghq.com",
+    "ap2.datadoghq.com",
+    "uk1.datadoghq.com",
+})
 
-def datadog_otlp_settings(environ: Mapping[str, str] | None = None) -> tuple[str, dict[str, str]] | None:
+
+def datadog_otlp_settings(
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, dict[str, str]] | None:
     """Return a secure Datadog OTLP trace endpoint and headers, or None when disabled."""
     env = os.environ if environ is None else environ
     api_key = env.get("DD_API_KEY", "").strip()
@@ -18,23 +33,33 @@ def datadog_otlp_settings(environ: Mapping[str, str] | None = None) -> tuple[str
         return None
 
     site = env.get("DD_SITE", "datadoghq.com").strip().lower()
-    if not re.fullmatch(r"[a-z0-9.-]+", site) or ".." in site:
-        raise ValueError("DD_SITE must be a Datadog site hostname, without a scheme")
+    if site not in _DATADOG_SITES:
+        raise ValueError("DD_SITE must be a supported Datadog site hostname")
 
+    expected_host = f"otlp.{site}"
     endpoint = env.get(
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-        f"https://otlp.{site}/v1/traces",
+        f"https://{expected_host}/v1/traces",
     ).strip()
-    parsed = urlsplit(endpoint)
-    if (
-        parsed.scheme.lower() != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Datadog OTLP trace endpoint must be an HTTPS URL without credentials, query, or fragment")
+    try:
+        parsed = urlsplit(endpoint)
+        valid_endpoint = (
+            parsed.scheme.lower() == "https"
+            and parsed.hostname == expected_host
+            and parsed.netloc.lower() == expected_host
+            and parsed.path == "/v1/traces"
+            and not parsed.query
+            and not parsed.fragment
+            and parsed.username is None
+            and parsed.password is None
+        )
+    except ValueError:
+        valid_endpoint = False
+    if not valid_endpoint:
+        raise ValueError(
+            "Datadog OTLP trace endpoint must use the configured Datadog site's "
+            "HTTPS host and /v1/traces path, without credentials, port, query, or fragment"
+        )
 
     return endpoint, {"dd-api-key": api_key, "compute_stats": "true"}
 

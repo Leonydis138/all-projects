@@ -18,10 +18,10 @@ def test_datadog_otlp_defaults_to_site_and_never_returns_key_in_endpoint():
 def test_custom_otlp_endpoint_must_use_https():
     import pytest
 
-    with pytest.raises(ValueError, match="HTTPS"):
+    with pytest.raises(ValueError, match="Datadog site's HTTPS"):
         datadog_otlp_settings({
             "DD_API_KEY": "test-secret",
-            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://collector.example/v1/traces",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "http://otlp.datadoghq.com/v1/traces",
         })
 
 
@@ -76,3 +76,95 @@ def test_request_url_redaction_skips_non_recording_span():
         Span(),
         {"path": "/health", "query_string": b"token=secret", "scheme": "https"},
     )
+
+
+def test_datadog_site_rejects_untrusted_hostname_before_returning_api_key():
+    import pytest
+
+    with pytest.raises(ValueError, match="supported Datadog site"):
+        datadog_otlp_settings({
+            "DD_API_KEY": "test-secret",
+            "DD_SITE": "collector.attacker.example",
+        })
+
+
+def test_custom_endpoint_cannot_exfiltrate_datadog_api_key_to_other_https_host():
+    import pytest
+
+    with pytest.raises(ValueError, match="configured Datadog site's HTTPS"):
+        datadog_otlp_settings({
+            "DD_API_KEY": "test-secret",
+            "DD_SITE": "datadoghq.com",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": "https://collector.attacker.example/v1/traces",
+        })
+
+
+def test_custom_endpoint_rejects_port_credentials_and_query_string():
+    import pytest
+
+    for endpoint in (
+        "https://otlp.datadoghq.com:8443/v1/traces",
+        "https://user:pass@otlp.datadoghq.com/v1/traces",
+        "https://otlp.datadoghq.com/v1/traces?forward=1",
+    ):
+        with pytest.raises(ValueError):
+            datadog_otlp_settings({
+                "DD_API_KEY": "test-secret",
+                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": endpoint,
+            })
+
+
+def test_fastapi_instrumentation_exports_path_only_url_attributes():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    from opentelemetry.sdk.resources import Resource
+    from opentelemetry.sdk.trace import TracerProvider
+    from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+        InMemorySpanExporter,
+    )
+    from opentelemetry.trace import SpanKind
+
+    from omnis.telemetry import _redact_request_url_attributes
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider(
+        resource=Resource.create({"service.name": "omnis-telemetry-test"})
+    )
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    app = FastAPI()
+
+    @app.get("/v1/test")
+    def test_route():
+        return {"ok": True}
+
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=provider,
+        server_request_hook=_redact_request_url_attributes,
+    )
+    try:
+        with TestClient(app) as client:
+            response = client.get(
+                "/v1/test?token=secret-token&api_key=private-key&search=private-query"
+            )
+        assert response.status_code == 200
+
+        server_spans = [
+            span for span in exporter.get_finished_spans()
+            if span.kind == SpanKind.SERVER
+        ]
+        assert len(server_spans) == 1
+        attributes = server_spans[0].attributes
+        assert attributes["http.target"] == "/v1/test"
+        assert attributes["http.url"] == "http://testserver/v1/test"
+        assert attributes["url.full"] == "http://testserver/v1/test"
+        assert attributes["url.query"] == ""
+        rendered = repr(attributes)
+        assert "secret-token" not in rendered
+        assert "private-key" not in rendered
+        assert "private-query" not in rendered
+    finally:
+        FastAPIInstrumentor.uninstrument_app(app)
+        provider.shutdown()
