@@ -98,6 +98,38 @@ docker compose --env-file .env.production -f docker-compose.production.yml logs 
 
 The API reads `OPENROUTER_API_KEY` from its server-side environment and uses `OPENROUTER_MODEL` (default `openrouter/free`). Caddy obtains and renews HTTPS certificates automatically; certificate issuance requires public DNS and reachable ports 80/443.
 
+
+## Datadog APM tracing (optional)
+
+The API supports direct OpenTelemetry OTLP/HTTP trace export to Datadog without a
+Datadog Agent sidecar. Tracing is disabled unless `DD_API_KEY` is present, so
+existing deployments remain operational until the secret is configured.
+
+Set these variables on the API service only:
+
+- `DD_API_KEY`: Datadog API key, stored as a secret (never commit or print it).
+- `DD_SITE`: your Datadog site hostname, such as `datadoghq.com` or
+  `datadoghq.eu` (defaults to `datadoghq.com`).
+- `DD_ENV=production`.
+- `DD_VERSION`: deployed Git commit SHA (optional but recommended).
+- `OTEL_SERVICE_NAME=omnis-api` (optional; defaults to `omnis-api`).
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`: optional HTTPS override for the
+  `https://otlp.<DD_SITE>/v1/traces` endpoint.
+
+The exporter sends OTLP HTTP protobuf traces with `dd-api-key` and
+`compute_stats=true` headers. The FastAPI instrumentation excludes `/health`
+from traces. It does not capture request bodies or authorization headers.
+Telemetry initialization is fail-open: a configuration or exporter initialization
+problem is logged without preventing API startup.
+
+After setting the secret, deploy and verify that the `omnis-api` service appears
+in Datadog APM with `env:production` and the expected version. The direct trace
+intake does not install a host Agent and does not ingest Render stdout logs or
+infrastructure metrics. Configure a supported Render log drain or an OpenTelemetry
+Collector separately if log/metric ingestion is required. Datadog's direct OTLP
+trace intake and required headers are documented at
+https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/traces/.
+
 ## Browser client CORS
 
 If the web client is hosted on a different origin from the API, set
