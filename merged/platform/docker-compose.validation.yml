@@ -1,0 +1,221 @@
+# Optional isolated validation HTTP services.
+# Use with docker-compose.production.yml and --profile validation-services.
+# Worker credentials are loaded from separate, ignored .env.validation/*.env files.
+services:
+  caddy:
+    profiles:
+      - validation-services
+    volumes:
+      - ./Caddyfile.validation:/etc/caddy/Caddyfile:ro
+    networks:
+      app-private: {}
+      edge-private:
+        ipv4_address: ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+
+  circleci-credential-exchange:
+    image: omnis-platform:local
+    profiles:
+      - validation-services
+    env_file:
+      - path: .env.validation/circleci-credential-exchange.env
+        required: false
+    environment:
+      PYTHONUNBUFFERED: "1"
+    command:
+      - uvicorn
+      - omnis.circleci_credential_exchange_app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - edge-private
+
+  circleci-worker-claim:
+    image: omnis-platform:local
+    profiles:
+      - validation-services
+    env_file:
+      - path: .env.validation/circleci-worker-claim.env
+        required: false
+    environment:
+      PYTHONUNBUFFERED: "1"
+    command:
+      - uvicorn
+      - omnis.circleci_worker_claim_app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - edge-private
+
+  validation-worker-claim:
+    image: omnis-platform:local
+    profiles:
+      - validation-services
+    env_file:
+      - path: .env.validation/validation-worker-claim.env
+        required: false
+    environment:
+      PYTHONUNBUFFERED: "1"
+    command:
+      - uvicorn
+      - omnis.validation_worker_claim_app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - edge-private
+
+  validation-worker-result:
+    image: omnis-platform:local
+    profiles:
+      - validation-services
+    env_file:
+      - path: .env.validation/validation-worker-result.env
+        required: false
+    environment:
+      PYTHONUNBUFFERED: "1"
+    command:
+      - uvicorn
+      - omnis.validation_worker_result_app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    networks:
+      - edge-private
+
+  validation-artifact-init:
+    image: omnis-platform:local
+    profiles:
+      - validation-services
+    user: "0:0"
+    command:
+      - python
+      - -c
+      - "import os; p='/var/lib/omnis-validation-artifacts'; os.makedirs(p, exist_ok=True); os.chown(p, 10001, 10001); os.chmod(p, 0o700)"
+    volumes:
+      - omnis-validation-artifacts:/var/lib/omnis-validation-artifacts
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+    network_mode: none
+
+  validation-artifact:
+    image: omnis-platform:local
+    profiles:
+      - validation-services
+    env_file:
+      - path: .env.validation/validation-artifact.env
+        required: false
+    environment:
+      PYTHONUNBUFFERED: "1"
+    command:
+      - uvicorn
+      - omnis.validation_artifact_app:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --proxy-headers
+      - --forwarded-allow-ips
+      - ${OMNIS_CADDY_EDGE_IP:-172.31.240.2}
+    expose:
+      - "8080"
+    volumes:
+      - omnis-validation-artifacts:/var/lib/omnis-validation-artifacts
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    depends_on:
+      validation-artifact-init:
+        condition: service_completed_successfully
+    networks:
+      - edge-private
+
+volumes:
+  omnis-validation-artifacts:
+
+networks:
+  edge-private:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${OMNIS_EDGE_SUBNET:-172.31.240.0/24}
