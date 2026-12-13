@@ -13,32 +13,44 @@
 
   @circleciCredentialExchange path /v1/internal/validation/circleci/credential
   handle @circleciCredentialExchange {
-    reverse_proxy circleci-credential-exchange:8080
+    reverse_proxy circleci-credential-exchange:8080 {
+      header_up -Cookie
+    }
   }
 
   @circleciWorkerClaim path /v1/internal/validation/circleci/dispatch/claim
   handle @circleciWorkerClaim {
-    reverse_proxy circleci-worker-claim:8080
+    reverse_proxy circleci-worker-claim:8080 {
+      header_up -Cookie
+    }
   }
 
   @validationWorkerClaim path /v1/internal/validation/dispatch/claim
   handle @validationWorkerClaim {
-    reverse_proxy validation-worker-claim:8080
+    reverse_proxy validation-worker-claim:8080 {
+      header_up -Cookie
+    }
   }
 
   @validationResult path /v1/internal/validation/results
   handle @validationResult {
-    reverse_proxy validation-worker-result:8080
+    reverse_proxy validation-worker-result:8080 {
+      header_up -Cookie
+    }
   }
 
   @schedulerArtifactUploads path /v1/scheduler/attempts/*/artifacts/*
   handle @schedulerArtifactUploads {
-    reverse_proxy validation-scheduler-artifact-upload:8080
+    reverse_proxy validation-scheduler-artifact-upload:8080 {
+      header_up -Cookie
+    }
   }
 
   @validationArtifacts path /v1/attempts/*/artifacts/*
   handle @validationArtifacts {
-    reverse_proxy validation-artifact:8080
+    reverse_proxy validation-artifact:8080 {
+      header_up -Cookie
+    }
   }
 
   handle {
