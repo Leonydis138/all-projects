@@ -135,7 +135,7 @@ class DockerValidationRunner:
         version = completed.stdout.strip()
         if (
             completed.returncode != 0
-            or not re.fullmatch(r"\\d+\\.\\d+(?:\\.\\d+)?(?:[-+][A-Za-z0-9._-]+)?", version)
+            or not re.fullmatch(r"\d+\.\d+(?:\.\d+)?(?:[-+][A-Za-z0-9._-]+)?", version)
         ):
             raise ValidationWorkerError("Docker daemon is unavailable or returned an invalid version")
         return version
