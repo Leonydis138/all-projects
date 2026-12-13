@@ -1,9 +1,11 @@
 """Provider-neutral disposable VM lifecycle for one OMNIS attempt.
 
 A provider adapter must create a fresh VM with a provider-enforced TTL, wait
-for readiness, and destroy/query the exact VM ID. This module enforces the
-application lifecycle and emits an evidence record; it does not pretend to
-supply a cloud-provider implementation or prove a deployed provider policy.
+for readiness, and destroy/query the exact VM ID. Teardown includes the VM's
+boot volume, attached VNIC/NSG resources, and attempt-scoped secret objects;
+a terminated instance with a retained boot volume is not complete teardown.
+This module enforces the application lifecycle and emits an evidence record;
+it does not supply a cloud-provider implementation or prove a deployed policy.
 """
 from __future__ import annotations
 
@@ -42,12 +44,15 @@ class DisposableAttemptVMLifecycle:
       create(attempt_id=..., ttl_seconds=...) -> mapping with vm_id, provider,
         and provider-reported, timezone-aware created_at/expires_at timestamps
       wait_ready(vm_id=..., timeout_seconds=...)
-      destroy(vm_id=...)
-      exists(vm_id=...) -> bool
+      destroy(vm_id=...) deletes the instance and every attempt-scoped resource
+        (boot volume, VNIC/NSG, temporary secrets, and provider-side artifacts)
+      exists(vm_id=...) -> bool, true while the instance OR any attempt-scoped
+        resource remains
 
     record_evidence(record) must durably append the immutable lifecycle record
-    to an operator-controlled audit/evidence sink. Provider tags/TTL must be
-    enforced outside this process so a worker crash cannot leak a VM forever.
+    to an operator-controlled audit/evidence sink. Provider TTL and a reaper
+    must clean up the instance and all attached resources outside this process,
+    so a worker/provisioner crash cannot leak compute or storage indefinitely.
     """
 
     def __init__(
