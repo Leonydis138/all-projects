@@ -45,7 +45,9 @@ secondary Cloudflare account ID. After code review, deploy with:
 npx wrangler deploy --config wrangler.toml
 ```
 
-After deployment, verify the Worker version/traffic allocation and retain the
-current dashboard observability settings: invocation logs enabled, query-string
-redaction enabled, traces disabled, and Logpush disabled. Do not add secrets
-or broaden the forwarded-header allowlist without a security review.
+The Wrangler file also versions the production observability posture:
+invocation logs persisted at 100% sampling, query-string redaction enabled,
+traces disabled, and Logpush disabled. After deployment, verify these settings
+in the Cloudflare API/dashboard and confirm the Worker remains at the intended
+traffic allocation. Do not add secrets or broaden the forwarded-header
+allowlist without a security review.
