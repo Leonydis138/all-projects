@@ -4,10 +4,16 @@ from fastapi.testclient import TestClient
 from omnis import api, config
 
 
+class _Audit:
+    def record(self, *_args, **_kwargs):
+        return None
+
+
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setattr(config, "API_TOKEN", "atlas-test-token")
     monkeypatch.setattr(config, "DATABASE_URL", "")
+    monkeypatch.setattr(api, "audit", _Audit())
     api._health_cache["checked_at"] = 0.0
     api._health_cache["response"] = None
     return TestClient(api.app, headers={"Authorization": "Bearer atlas-test-token"})
@@ -15,6 +21,7 @@ def client(monkeypatch):
 
 def test_atlas_status_requires_omnis_auth(monkeypatch):
     monkeypatch.setattr(config, "API_TOKEN", "atlas-test-token")
+    monkeypatch.setattr(api, "audit", _Audit())
     response = TestClient(api.app).get("/v1/integrations/atlas/status")
     assert response.status_code == 401
 
