@@ -7,12 +7,17 @@ Full history of the previously imported original repos is preserved. TITAN Ω is
 
 **OMNIS Command** is the responsive engineering operator app at [`apps/web/omnis-command`](./apps/web/omnis-command), served through OMNIS at `/sites/omnis-command/`.
 
+## ATLAS integration
+
+[ATLAS — Global Intelligence & Systems Command Platform](https://github.com/brandedglamory/Atlas) is linked as a pinned Git submodule at [`integrations/atlas`](./integrations/atlas). OMNIS remains the system of record and control plane; ATLAS remains an independently deployable intelligence subsystem. See [`docs/ATLAS_INTEGRATION.md`](./docs/ATLAS_INTEGRATION.md) for the integration boundary, pinned upstream revision, deployment restrictions and staged adapter plan.
+
 | Area | What lives here |
 |---|---|
 | `apps/web` | Web apps: OMNIS Command, Vantage-ARS, OmniGPT, Quantum Flow OS, Neural Sovereign, Project Genesis, CodeEvolveAI, TITAN Ω, Site Mirror Studio, SA Threads, SAT portal |
 | `apps/sites` | Static sites: portfolio, Jacobs Bay |
 | `apps/mobile` | Android (Kotlin) and React Native/Expo apps |
 | `services` | Python services: COVENANT (3 repos merged into one tested package), AEON engine, autonomous agent, Codegenie, Streamlit apps |
+| `integrations/atlas` | Pinned ATLAS upstream repository (Git submodule; separate runtime and database) |
 | `research` | P vs NP / circuit lower bounds / UUMA proof-of-work research |
 | `tools` | OMGithub automation, self-improving code analyzer |
 | `archive` | Empty/stub repos kept for reference |
@@ -22,6 +27,7 @@ Full history of the previously imported original repos is preserved. TITAN Ω is
 make list                        # all projects + type
 make install P=services/covenant # install one project
 make test                        # test everything (slow)
+git submodule update --init --recursive integrations/atlas
 ```
 `projects.json` is the machine-readable catalog; `docs/MIGRATION.md` maps old repo names to new paths. TITAN Ω is available through the OMNIS gateway at `/sites/titan-omega/`.
 
