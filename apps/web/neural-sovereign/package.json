@@ -35,7 +35,7 @@
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
-    "@types/node": "^22.14.0",
+    "@types/node": "^26.6.12",
     "autoprefixer": "^10.7.0",
     "esbuild": "^0.28.2",
     "tailwindcss": "^4.1.14",
