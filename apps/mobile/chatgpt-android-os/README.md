@@ -17,9 +17,9 @@ This project is a starting point for creating an Android-based OS integrated wit
 
 2. Open the project in Android Studio.
 
-3. Add your OpenAI API key in the `ChatGPTApi` file.
+3. Configure an authenticated server-side AI gateway and user-session flow before enabling chat. Provider API keys must remain server-side and must never be placed in Android source, resources, or build configuration.
 
-4. Build and run the app on an emulator or device.
+4. Build and run the starter shell on an emulator or device. Chat remains disabled until the gateway integration is implemented and reviewed.
 
 ## Future Plans
 - Custom Android launcher
