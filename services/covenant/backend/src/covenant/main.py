@@ -5,6 +5,7 @@ Production-ready FastAPI application with advanced features
 
 import logging
 import sys
+from datetime import datetime
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -16,6 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exception_handlers import http_exception_handler
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from prometheus_client import make_asgi_app
+from sqlalchemy import text
 import uvicorn
 
 from covenant.api import routes
@@ -90,12 +92,27 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+@app.middleware("http")
+async def deny_unscoped_api_until_tenant_auth(request: Request, call_next):
+    """Fail closed until every API route enforces verified tenant identity."""
+    path = request.url.path
+    if path.startswith("/api/v1/") or path == "/metrics" or path.startswith("/metrics/"):
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "detail": "COVENANT API is disabled until database-backed authentication and tenant authorization are deployed."
+            },
+        )
+    return await call_next(request)
+
 
 if settings.APP_ENV == "production":
     app.add_middleware(
@@ -147,7 +164,7 @@ async def readiness_check():
         logger.error(f"Readiness check failed: {e}")
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={"status": "not_ready", "error": str(e)}
+            content={"status": "not_ready", "error": "Database readiness check failed."}
         )
 
 
