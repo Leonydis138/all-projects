@@ -13,8 +13,6 @@ export function outputText(values) {
 }
 
 export async function prepareRequest(event, env, fetcher = fetch) {
-  const access = String(env.OPENCODE_ACCESS || 'writers').trim().toLowerCase();
-  if (!['writers', 'everyone'].includes(access)) throw new Error('Set OPENCODE_ACCESS to writers or everyone.');
   const repository = env.GITHUB_REPOSITORY;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '') || event.repository?.full_name !== repository) throw new Error('Invalid issue repository.');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
@@ -57,10 +55,17 @@ export async function prepareRequest(event, env, fetcher = fetch) {
   const labels = (issue.labels || []).map(label => typeof label === 'string' ? label : label.name);
   if (!labels.includes('OpenCode')) return { approved: 'false' };
   const sender = issue.user?.login;
-  if (!sender) throw new Error('The issue has no author.');
-  if (access !== 'everyone') {
-    const permission = await api(`/collaborators/${encodeURIComponent(sender)}/permission`);
-    if (!['write', 'maintain', 'admin'].includes(permission.permission)) throw new Error('The issue author needs write, maintain, or admin access. Set OPENCODE_ACCESS=everyone to accept all authors.');
+  const actor = event.sender?.login;
+  if (!sender || !actor) throw new Error('The issue author and triggering actor must be present.');
+
+  // The OpenCode label is a necessary opt-in, not an authorization grant.
+  // Both the requester and the person who opened/dispatched the run must be
+  // trusted repository collaborators. There is deliberately no public mode.
+  for (const login of new Set([sender, actor])) {
+    const permission = await api(`/collaborators/${encodeURIComponent(login)}/permission`);
+    if (!['write', 'maintain', 'admin'].includes(permission.permission)) {
+      throw new Error('Only trusted repository collaborators with write access may start OpenCode.');
+    }
   }
   const parsed = parseIssueRequest(issue, repo.default_branch);
   if (parsed.branchError || !parsed.request || !parsed.title) throw new Error(parsed.branchError || 'Supply an issue title and request.');
