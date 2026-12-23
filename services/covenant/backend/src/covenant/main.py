@@ -104,7 +104,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 async def deny_unscoped_api_until_tenant_auth(request: Request, call_next):
     """Fail closed until every API route enforces verified tenant identity."""
     path = request.url.path
-    if path.startswith("/api/v1/") or path == "/metrics" or path.startswith("/metrics/"):
+    if path == "/api/v1" or path.startswith("/api/v1/") or path == "/metrics" or path.startswith("/metrics/"):
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={
