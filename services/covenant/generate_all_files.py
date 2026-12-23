@@ -72,7 +72,7 @@ class Settings(BaseSettings):
             if not secret or len(secret) < 32 or secret.lower() in {
                 "change_me_in_production", "change-me-in-production", "jwt-secret-change-me", "secret"
             }:
-                raise ValueError(f"{name} must be a high-entropy secret of at least 32 characters.")
+                raise ValueError(f"{name} must be a non-placeholder secret of at least 32 characters.")
         if not self.CORS_ORIGINS or "*" in self.CORS_ORIGINS:
             raise ValueError("CORS_ORIGINS must contain exact frontend origins.")
         for origin in self.CORS_ORIGINS:
