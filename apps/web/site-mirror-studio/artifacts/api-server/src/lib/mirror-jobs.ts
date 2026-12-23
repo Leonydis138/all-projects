@@ -277,29 +277,34 @@ function clamp(value: number, min: number, max: number): number {
 
 function isPrivateAddress(address: string): boolean {
   if (net.isIPv4(address)) {
-    const [a, b] = address.split(".").map(Number);
+    const [a, b, c] = address.split(".").map(Number);
+    // Reject private, loopback, link-local, carrier-grade NAT, documentation,
+    // benchmarking, multicast, reserved, and other non-global IPv4 ranges.
     return (
-      a === 10 ||
-      a === 127 ||
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
       (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 0 && c === 0) ||
+      (a === 192 && b === 0 && c === 2) ||
+      (a === 192 && b === 88 && c === 99) ||
       (a === 192 && b === 168) ||
-      a === 0
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 198 && b === 51 && c === 100) ||
+      (a === 203 && b === 0 && c === 113)
     );
   }
 
   if (net.isIPv6(address)) {
     const normalized = address.toLowerCase();
-    return (
-      normalized === "::1" ||
-      normalized === "::" ||
-      normalized.startsWith("fc") ||
-      normalized.startsWith("fd") ||
-      normalized.startsWith("fe8") ||
-      normalized.startsWith("fe9") ||
-      normalized.startsWith("fea") ||
-      normalized.startsWith("feb")
-    );
+    // Only accept global-unicast 2000::/3. This rejects mapped IPv4,
+    // loopback, unspecified, ULA, link-local, multicast and special-use
+    // transition/documentation ranges unless explicitly carved out below.
+    const firstHextet = Number.parseInt(normalized.split(":")[0] || "0", 16);
+    if (firstHextet < 0x2000 || firstHextet > 0x3fff) return true;
+    if (normalized.startsWith("2001:db8:") || normalized === "2001:db8") return true;
+    if (normalized.startsWith("2001:0000:") || normalized.startsWith("2002:")) return true;
+    return false;
   }
 
   return true;
