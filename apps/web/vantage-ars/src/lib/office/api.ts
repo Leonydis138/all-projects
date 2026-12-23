@@ -821,25 +821,15 @@ export const runOfficeCron = createServerFn({ method: "POST" })
     async ({
       data,
     }): Promise<
-      | {
-          ok: true;
-          ranAt: string;
-          planned: number;
-          executed: number;
-          escalated: number;
-          blocked: number;
-          failed: number;
-          ran: { duty: string; owner: string; note: string }[];
-          detail: string;
-        }
-      | { ok: false; reason: string }
+      | { ok: true; status: "completed" }
+      | { ok: false; reason: "unauthorized" | "autonomy_disabled" | "run_failed" }
     > => {
       const expected = process.env.CRON_SECRET?.trim() ?? "";
       if (expected.length < 16 || !secretEqual(data.secret, expected)) {
-        return { ok: false, reason: "Unauthorized" };
+        return { ok: false, reason: "unauthorized" };
       }
       if (process.env.AUTONOMY?.trim().toLowerCase() !== "on") {
-        return { ok: false, reason: "AUTONOMY is not on." };
+        return { ok: false, reason: "autonomy_disabled" };
       }
       try {
         // A genuine cron hit is also permission to arm the app's own heartbeat
@@ -847,27 +837,15 @@ export const runOfficeCron = createServerFn({ method: "POST" })
         const { startSelfScheduler } = await import("./self-scheduler.server");
         startSelfScheduler();
         const result = await tick();
-        if (!result.ok) return { ok: false, reason: result.detail };
+        if (!result.ok) return { ok: false, reason: "run_failed" };
         if (result.planned + result.ran.length > 0) {
+          // Detailed duty/owner/note information remains in the private audit
+          // store and founder dashboard; it is never returned to public cron.
           await appendAudit("office_tick", "Scheduled autonomous run", result.detail, "vantage");
         }
-        return {
-          ok: true,
-          ranAt: result.ranAt,
-          planned: result.planned,
-          executed: result.executed,
-          escalated: result.escalated,
-          blocked: result.blocked,
-          failed: result.failed,
-          ran: result.ran.map((entry) => ({
-            duty: entry.duty,
-            owner: entry.owner,
-            note: entry.note,
-          })),
-          detail: result.detail,
-        };
-      } catch (error) {
-        return { ok: false, reason: error instanceof Error ? error.message : "The run failed." };
+        return { ok: true, status: "completed" };
+      } catch {
+        return { ok: false, reason: "run_failed" };
       }
     },
   );
