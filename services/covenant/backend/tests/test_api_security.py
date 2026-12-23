@@ -17,7 +17,7 @@ def test_privileged_endpoints_fail_closed_without_configured_token(monkeypatch):
 
 
 def test_privileged_endpoints_reject_missing_or_invalid_bearer(monkeypatch):
-    monkeypatch.setenv("COVENANT_API_TOKEN", "test-service-token")
+    monkeypatch.setenv("COVENANT_API_TOKEN", "test-service-token-0123456789abcdef")
 
     missing = client.get("/api/v1/metrics")
     invalid = client.get(
@@ -31,11 +31,11 @@ def test_privileged_endpoints_reject_missing_or_invalid_bearer(monkeypatch):
 
 
 def test_privileged_endpoint_accepts_configured_bearer(monkeypatch):
-    monkeypatch.setenv("COVENANT_API_TOKEN", "test-service-token")
+    monkeypatch.setenv("COVENANT_API_TOKEN", "test-service-token-0123456789abcdef")
 
     response = client.get(
         "/api/v1/metrics",
-        headers={"Authorization": "Bearer test-service-token"},
+        headers={"Authorization": "Bearer test-service-token-0123456789abcdef"},
     )
 
     assert response.status_code == 200
@@ -48,3 +48,19 @@ def test_health_remains_available_without_authentication(monkeypatch):
     response = client.get("/health")
 
     assert response.status_code == 200
+
+def test_short_token_fails_closed(monkeypatch):
+    monkeypatch.setenv("COVENANT_API_TOKEN", "too-short")
+    response = client.get("/api/v1/metrics")
+    assert response.status_code == 503
+
+
+def test_cors_requires_exact_origins(monkeypatch):
+    from covenant.api.main import configured_cors_origins
+
+    monkeypatch.setenv("COVENANT_CORS_ORIGINS", "https://atlas.example.com,https://admin.example.com")
+    assert configured_cors_origins() == ["https://admin.example.com", "https://atlas.example.com"]
+
+    monkeypatch.setenv("COVENANT_CORS_ORIGINS", "*")
+    with pytest.raises(RuntimeError, match="exact HTTP"):
+        configured_cors_origins()
