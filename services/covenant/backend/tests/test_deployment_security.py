@@ -75,3 +75,13 @@ def test_unscoped_covenant_api_and_metrics_fail_closed():
     assert 'path == "/metrics"' in source
     assert "allow_credentials=False" in source
     assert 'allow_methods=["*"]' not in source
+
+def test_covenant_generator_does_not_reintroduce_insecure_defaults():
+    generator = Path(__file__).resolve().parents[2] / "generate_all_files.py"
+    source = generator.read_text(encoding="utf-8")
+    ast.parse(source)
+    assert 'if form_data.username == "admin" and form_data.password == "admin"' not in source
+    assert 'DATABASE_URL: str = "postgresql+asyncpg://covenant:covenant@localhost' not in source
+    assert 'POSTGRES_PASSWORD: covenant' not in source
+    assert 'DEBUG: bool = True' not in source
+    assert "model_validator" in source
