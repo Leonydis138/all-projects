@@ -195,7 +195,7 @@ def main():
         2. **Navigate to AI Assistant** to start chatting
         3. **Upload data** in Data Analytics for analysis
         4. **Run research** in the Research tab
-        5. **Execute code** in Code Playground
+        5. **Review generated code** in Code Playground
         """)
     
     # ===================== TAB 2: AI ASSISTANT =====================
@@ -404,7 +404,7 @@ def main():
     
     # ===================== TAB 5: CODE PLAYGROUND =====================
     with tab5:
-        st.markdown("## 💻 Code Playground")
+        st.markdown("## 💻 Code Playground")\n        st.warning("Code execution is disabled. Generated code is available for review only; a dedicated isolated runner has not yet been deployed.")
         st.markdown("Write and execute Python code in a safe sandbox environment")
         
         st.info("**Available libraries**: pandas, numpy, json, math, random, datetime")
@@ -464,7 +464,7 @@ print("Random choice:", random.choice(['A', 'B', 'C']))"""
         if execute_button and code_input:
             st.markdown("### 📤 Output")
             
-            with st.spinner("⚙️ Executing code..."):
+            with st.spinner("Checking execution policy..."):
                 result = st.session_state.security.safe_execute(code_input, st.session_state.user_id)
                 
                 if "🔒" in result:
@@ -473,7 +473,7 @@ print("Random choice:", random.choice(['A', 'B', 'C']))"""
                     st.warning(result)
                 else:
                     st.code(result, language="text")
-                    st.success("✅ Execution completed")
+                    st.info("Execution is unavailable until the isolated runner is deployed.")
         
         # Safety information
         st.markdown("---")
