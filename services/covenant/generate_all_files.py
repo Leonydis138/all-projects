@@ -21,38 +21,71 @@ __version__ = "3.0.0"
 ''',
     
     'backend/src/covenant/utils/config.py': '''"""Configuration management"""
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, model_validator
 from typing import List
+from urllib.parse import urlsplit
 
 class Settings(BaseSettings):
-    APP_ENV: str = "development"
-    DEBUG: bool = True
+    APP_ENV: str = "production"
+    DEBUG: bool = False
     HOST: str = "0.0.0.0"
     PORT: int = 8000
     
     # Database
-    DATABASE_URL: str = "postgresql+asyncpg://covenant:covenant@localhost:5432/covenant"
+    DATABASE_URL: str | None = None
     DATABASE_POOL_SIZE: int = 20
     
     # Redis
-    REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_URL: str | None = None
     
     # Security
-    SECRET_KEY: str = "change-me-in-production"
-    JWT_SECRET: str = "jwt-secret-change-me"
+    SECRET_KEY: str | None = None
+    JWT_SECRET: str | None = None
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     
     # CORS
-    CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000"]
-    ALLOWED_HOSTS: List[str] = ["*"]
+    CORS_ORIGINS: List[str] = Field(default_factory=list)
+    ALLOWED_HOSTS: List[str] = Field(default_factory=list)
     
     # Features
-    ENABLE_QUANTUM_OPTIMIZATION: bool = True
+    ENABLE_QUANTUM_OPTIMIZATION: bool = False
     ENABLE_BLOCKCHAIN: bool = False
     
-    class Config:
-        env_file = ".env"
+    @model_validator(mode="after")
+    def validate_production_security(self):
+        if self.APP_ENV.strip().lower() not in {"production", "prod", "staging"}:
+            return self
+        if self.DEBUG:
+            raise ValueError("DEBUG must be false in production and staging.")
+        if not self.DATABASE_URL:
+            raise ValueError("DATABASE_URL must be explicitly configured.")
+        database = urlsplit(self.DATABASE_URL)
+        if (database.scheme not in {"postgresql", "postgresql+asyncpg"}
+                or not database.hostname
+                or database.hostname.lower() in {"localhost", "127.0.0.1", "::1"}
+                or database.username in {"covenant", "postgres"}
+                or database.password in {"covenant", "postgres", "password"}):
+            raise ValueError("DATABASE_URL must use a non-local database and non-default credentials.")
+        for name, secret in (("SECRET_KEY", self.SECRET_KEY), ("JWT_SECRET", self.JWT_SECRET)):
+            if not secret or len(secret) < 32 or secret.lower() in {
+                "change_me_in_production", "change-me-in-production", "jwt-secret-change-me", "secret"
+            }:
+                raise ValueError(f"{name} must be a high-entropy secret of at least 32 characters.")
+        if not self.CORS_ORIGINS or "*" in self.CORS_ORIGINS:
+            raise ValueError("CORS_ORIGINS must contain exact frontend origins.")
+        for origin in self.CORS_ORIGINS:
+            parsed = urlsplit(origin)
+            if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                    or parsed.username or parsed.password or parsed.path not in {"", "/"}
+                    or parsed.query or parsed.fragment):
+                raise ValueError("CORS_ORIGINS must contain exact HTTP(S) origins only.")
+        if not self.ALLOWED_HOSTS or "*" in self.ALLOWED_HOSTS:
+            raise ValueError("ALLOWED_HOSTS must be an explicit host allowlist.")
+        return self
+
+    model_config = SettingsConfigDict(env_file=".env", env_nested_delimiter="__", case_sensitive=False)
 
 settings = Settings()
 ''',
@@ -145,12 +178,9 @@ from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from datetime import datetime, timedelta
 import jwt
-from passlib.context import CryptContext
-
 from covenant.utils.config import settings
 
 router = APIRouter()
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/token")
 
 class Token(BaseModel):
@@ -159,20 +189,22 @@ class Token(BaseModel):
 
 def create_access_token(data: dict):
     """Create JWT token"""
+    secret = settings.JWT_SECRET
+    if not secret or len(secret) < 32:
+        raise RuntimeError("JWT signing is disabled until JWT_SECRET is configured.")
     to_encode = data.copy()
     expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
+    encoded_jwt = jwt.encode(to_encode, secret, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
 
 @router.post("/token", response_model=Token)
-async def login(form_data: OAuth2PasswordRequestForm = Depends()):
-    """Login endpoint"""
-    # Simplified - in production, verify against database
-    if form_data.username == "admin" and form_data.password == "admin":
-        access_token = create_access_token(data={"sub": form_data.username})
-        return {"access_token": access_token, "token_type": "bearer"}
-    raise HTTPException(status_code=401, detail="Incorrect credentials")
+async def login(_form_data: OAuth2PasswordRequestForm = Depends()):
+    """Fail closed until database-backed identity and tenant authorization exist."""
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Password login is disabled until database-backed authentication and tenant authorization are configured.",
+    )
 ''',
 
     'backend/src/covenant/api/enterprise_routes.py': '''"""Enterprise API routes"""
@@ -308,23 +340,27 @@ def setup_metrics(app):
 ''',
 
     'backend/.env.example': '''# Environment Configuration
-APP_ENV=development
-DEBUG=true
+APP_ENV=production
+DEBUG=false
 HOST=0.0.0.0
 PORT=8000
 
 # Database
-DATABASE_URL=postgresql+asyncpg://covenant:covenant@localhost:5432/covenant
+DATABASE_URL=
 
 # Redis
-REDIS_URL=redis://localhost:6379/0
+REDIS_URL=
 
 # Security
-SECRET_KEY=your-secret-key-change-in-production
-JWT_SECRET=your-jwt-secret-change-in-production
+SECRET_KEY=
+JWT_SECRET=
+
+# Exact deployment allowlists (JSON arrays); populate before starting production.
+CORS_ORIGINS=[]
+ALLOWED_HOSTS=[]
 
 # Features
-ENABLE_QUANTUM_OPTIMIZATION=true
+ENABLE_QUANTUM_OPTIMIZATION=false
 ENABLE_BLOCKCHAIN=false
 ''',
 
@@ -351,7 +387,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql+asyncpg://covenant:covenant@db:5432/covenant
+      - DATABASE_URL=\${DATABASE_URL:?Set DATABASE_URL in the environment}
       - REDIS_URL=redis://redis:6379/0
     depends_on:
       - db
@@ -360,9 +396,9 @@ services:
   db:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: covenant
-      POSTGRES_PASSWORD: covenant
-      POSTGRES_DB: covenant
+      POSTGRES_USER: \${POSTGRES_USER:?Set POSTGRES_USER in the environment}
+      POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the environment}
+      POSTGRES_DB: \${POSTGRES_DB:?Set POSTGRES_DB in the environment}
     ports:
       - "5432:5432"
     volumes:
