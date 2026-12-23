@@ -2,7 +2,6 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import cors from "cors";
 import helmet from "helmet";
 import pinoHttp from "pino-http";
-import router from "./routes";
 import healthRouter from "./routes/health";
 import { logger } from "./lib/logger";
 
@@ -68,9 +67,6 @@ app.use("/api", (_req: Request, res: Response) => {
   });
 });
 
-// Keep the route tree mounted only behind the fail-closed gate so adding a new
-// route cannot accidentally expose it before the security boundary is complete.
-app.use("/api", router);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ error: "Not found." });
