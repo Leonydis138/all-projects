@@ -34,3 +34,11 @@ def test_safe_execute_is_fail_closed_and_does_not_spawn_processes():
 def test_streamlit_entrypoint_is_valid_python():
     entrypoint = Path(__file__).resolve().parents[1] / "main_app.py"
     ast.parse(entrypoint.read_text(encoding="utf-8"))
+
+def test_streamlit_ui_does_not_advertise_code_execution():
+    entrypoint = Path(__file__).resolve().parents[1] / "main_app.py"
+    source = entrypoint.read_text(encoding="utf-8")
+    assert "Code execution is disabled" in source
+    assert "Check execution status" in source
+    assert "Run Code" not in source
+    assert "safe sandbox environment" not in source
