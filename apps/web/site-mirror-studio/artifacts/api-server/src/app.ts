@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import pinoHttp from "pino-http";
 import router from "./routes";
+import healthRouter from "./routes/health";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -42,10 +43,33 @@ app.use(
     },
   }),
 );
-app.use(cors());
+const allowedOrigins = (process.env["SITE_MIRROR_ALLOWED_ORIGINS"] ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter((origin) => origin && origin !== "*");
+
+app.use(cors({
+  origin: allowedOrigins,
+  credentials: false,
+  methods: ["GET", "POST", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+}));
 app.use(express.json({ inflate: false, limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, inflate: false, limit: "256kb" }));
 
+// Health checks remain public. Mirror operations are intentionally disabled
+// until authenticated tenant identity, per-job ownership, and connection-pinned
+// outbound networking are implemented together. DNS preflight alone is not an
+// SSRF boundary because Chromium performs its own DNS resolution.
+app.use("/api", healthRouter);
+app.use("/api", (_req: Request, res: Response) => {
+  res.status(503).json({
+    error: "Site Mirror operations are temporarily unavailable pending tenant authentication and SSRF-safe egress.",
+  });
+});
+
+// Keep the route tree mounted only behind the fail-closed gate so adding a new
+// route cannot accidentally expose it before the security boundary is complete.
 app.use("/api", router);
 
 app.use((_req: Request, res: Response) => {
