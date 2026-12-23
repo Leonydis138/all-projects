@@ -24,3 +24,15 @@ test("Site Mirror does not resume persisted crawls before SSRF-safe egress exist
   assert.doesNotMatch(source, /initializeMirrorJobs/);
   assert.match(source, /connection-pinned SSRF enforcement layer/);
 });
+
+test("Site Mirror rejects special-use IPv4 and non-global IPv6 ranges", async () => {
+  for (const relative of ["../src/lib/mirror-fetch.ts", "../src/lib/mirror-jobs.ts"]) {
+    const source = await readFile(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
+    assert.match(source, /a === 0 \|\| a === 10 \|\| a === 127 \|\| a >= 224/);
+    assert.match(source, /a === 100 && b >= 64 && b <= 127/);
+    assert.match(source, /a === 198 && \(b === 18 \|\| b === 19\)/);
+    assert.match(source, /firstHextet < 0x2000 \|\| firstHextet > 0x3fff/);
+    assert.match(source, /startsWith\("2001:db8:"\)/);
+    assert.match(source, /startsWith\("2002:"\)/);
+  }
+});
