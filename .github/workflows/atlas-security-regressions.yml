@@ -8,6 +8,7 @@ on:
       - "apps/web/vantage-ars/scripts/office-scheduler-security.test.mjs"
       - "services/codegenie/**"
       - "services/covenant/backend/**"
+      - "tools/omgithub/**"
       - ".github/workflows/atlas-security-regressions.yml"
 
 permissions:
@@ -37,3 +38,5 @@ jobs:
           node-version: "22"
       - name: Run Vantage-ARS workflow security test
         run: node --test apps/web/vantage-ars/scripts/office-scheduler-security.test.mjs
+      - name: Run OMGithub trusted-actor authorization tests
+        run: node --test tools/omgithub/.omgithub/scripts/opencode-prepare.test.mjs
