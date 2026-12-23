@@ -3,7 +3,6 @@ import time
 import json
 import re
 import requests
-import subprocess
 import tempfile
 import hashlib
 import sqlite3
@@ -280,7 +279,11 @@ class EnhancedResearchEngine:
         ]
         
     def search_multiple_sources(self, query: str, max_results: int = 5) -> Dict[str, List[Dict]]:
-        """Multi-source search"""
+        """Search fixed public sources only when deployment explicitly enables egress."""
+        if os.getenv("CODEGENIE_RESEARCH_EGRESS_ENABLED", "").lower() != "true":
+            logger.info("External research egress is disabled by deployment policy")
+            return {"web": [], "wikipedia": [], "arxiv": []}
+
         cache_key = f"search_{hashlib.md5(query.encode()).hexdigest()}_{max_results}"
         cached = self.db_manager.get_cached_result(cache_key)
         
