@@ -28,26 +28,18 @@ export const Route = createFileRoute("/api/cron/floor")({
         const secret = header.startsWith("Bearer ") ? header.slice(7) : "";
         const result = await runOfficeCron({ data: { secret } });
         if (!result.ok) {
-          if (result.reason === "Unauthorized")
+          if (result.reason === "unauthorized")
             return new Response("Unauthorized", { status: 401 });
-          if (result.reason === "AUTONOMY is not on.")
+          if (result.reason === "autonomy_disabled")
             return new Response("Autonomy is off.", { status: 404 });
           return Response.json(
-            { ok: false, reason: result.reason ?? "The run failed." },
+            { ok: false, reason: "run_failed" },
             { status: 500 },
           );
         }
-        return Response.json({
-          ok: true,
-          ranAt: result.ranAt,
-          planned: result.planned,
-          executed: result.executed,
-          escalated: result.escalated,
-          blocked: result.blocked,
-          failed: result.failed,
-          ran: result.ran,
-          detail: result.detail,
-        });
+        // Public cron callers receive only a coarse status. Detailed duty,
+        // owner, note and execution data remain in the private founder dashboard.
+        return Response.json({ ok: true, status: "completed" });
       },
     },
   },
