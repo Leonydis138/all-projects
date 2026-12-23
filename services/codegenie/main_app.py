@@ -404,7 +404,8 @@ def main():
     
     # ===================== TAB 5: CODE PLAYGROUND =====================
     with tab5:
-        st.markdown("## 💻 Code Playground")\n        st.warning("Code execution is disabled. Generated code is available for review only; a dedicated isolated runner has not yet been deployed.")
+        st.markdown("## 💻 Code Playground")
+        st.warning("Code execution is disabled. Generated code is available for review only; a dedicated isolated runner has not yet been deployed.")
         st.markdown("Write and execute Python code in a safe sandbox environment")
         
         st.info("**Available libraries**: pandas, numpy, json, math, random, datetime")
