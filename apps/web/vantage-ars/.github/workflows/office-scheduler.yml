@@ -46,24 +46,22 @@ jobs:
             -H "Authorization: Bearer $CRON_SECRET" \
             "$ENDPOINT?ts=$(date +%s)")"
 
-          cat response.txt
 
           case "$code" in
             200)
               echo "::notice::The office ran and healthy."
               echo "Office tick OK ($(date -u +%FT%TZ))" >> "$GITHUB_STEP_SUMMARY"
-              cat response.txt >> "$GITHUB_STEP_SUMMARY"
               ;;
             401)
-              echo "::error::The endpoint rejected the secret (401). The CRON_SECRET repository secret does not match the one configured on the host. Update one of them."
+              echo "::error::The endpoint rejected the configured credential (401). Verify the secret in the private deployment settings."
               exit 1
               ;;
             404)
-              echo "::error::Not found (404). If the body above says \"Autonomy is not on.\", set AUTONOMY=on in the production environment on the host. Otherwise the deployment is stale — redeploy main."
+              echo "::error::Not found (404). Verify the private deployment configuration and deployed route."
               exit 1
               ;;
             500)
-              echo "::error::The run failed server-side (500). The body above is the reason — commonly the circuit breaker engaged after repeated failures. Inspect /office."
+              echo "::error::The run failed server-side (500). Inspect the private founder dashboard for operational details."
               exit 1
               ;;
             *)
