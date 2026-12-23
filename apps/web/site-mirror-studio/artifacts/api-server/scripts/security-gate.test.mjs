@@ -11,7 +11,7 @@ test("Site Mirror keeps health public but fails closed on every mirror API route
   const healthMount = source.indexOf('app.use("/api", healthRouter)');
   const denyMount = source.indexOf('app.use("/api", (_req: Request, res: Response) =>');
   assert.ok(healthMount >= 0 && denyMount > healthMount);
-  assert.doesNotMatch(source, /app\\.use\\("\/api", router\\)/);
+  assert.equal(source.includes('app.use("/api", router)'), false);
   assert.match(source, /status\(503\)/);
   assert.match(source, /tenant authentication and SSRF-safe egress/);
   assert.match(source, /SITE_MIRROR_ALLOWED_ORIGINS/);
