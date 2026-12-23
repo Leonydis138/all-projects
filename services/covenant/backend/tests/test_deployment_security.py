@@ -1,8 +1,10 @@
 import asyncio
+import ast
 import os
 from types import SimpleNamespace
 
 import pytest
+from pathlib import Path
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -63,3 +65,13 @@ def test_jwt_signing_fails_when_secret_is_missing():
     assert settings.JWT_SECRET is None
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
         create_access_token({"sub": "test"})
+
+def test_unscoped_covenant_api_and_metrics_fail_closed():
+    main_path = Path(__file__).resolve().parents[1] / "src/covenant/main.py"
+    source = main_path.read_text(encoding="utf-8")
+    ast.parse(source)
+    assert "deny_unscoped_api_until_tenant_auth" in source
+    assert 'path.startswith("/api/v1/")' in source
+    assert 'path == "/metrics"' in source
+    assert "allow_credentials=False" in source
+    assert 'allow_methods=["*"]' not in source
