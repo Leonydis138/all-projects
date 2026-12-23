@@ -50,6 +50,18 @@ def test_generated_calculator_uses_ast_allowlist_not_eval():
     assert "eval(" not in source
     assert 'ast.parse(expression, mode="eval")' in source
     assert "_MATH_FUNCTIONS" in source
+    tree = ast.parse(source)
+    calculator_snippets = [
+        node.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Return)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        and "def calculate(expression):" in node.value.value
+    ]
+    assert len(calculator_snippets) == 1
+    ast.parse(calculator_snippets[0])
+    assert "eval(" not in calculator_snippets[0]
 
 
 def test_external_research_egress_is_opt_in():
