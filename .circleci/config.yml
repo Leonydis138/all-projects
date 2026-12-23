@@ -587,6 +587,7 @@ jobs:
             set -euo pipefail
             node --test \
               apps/web/vantage-ars/scripts/office-scheduler-security.test.mjs \
+              apps/web/vantage-ars/scripts/office-cron-response-security.test.mjs \
               tools/omgithub/.omgithub/scripts/opencode-prepare.test.mjs
 
   omnis-validation-attempt:
