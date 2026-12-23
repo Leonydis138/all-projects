@@ -42,3 +42,18 @@ def test_streamlit_ui_does_not_advertise_code_execution():
     assert "Check execution status" in source
     assert "Run Code" not in source
     assert "safe sandbox environment" not in source
+
+def test_generated_calculator_uses_ast_allowlist_not_eval():
+    agent = Path(__file__).resolve().parents[1] / "autonomous_agent.py"
+    source = agent.read_text(encoding="utf-8")
+    ast.parse(source)
+    assert "eval(" not in source
+    assert 'ast.parse(expression, mode="eval")' in source
+    assert "_MATH_FUNCTIONS" in source
+
+
+def test_external_research_egress_is_opt_in():
+    infrastructure = Path(__file__).resolve().parents[1] / "core_infrastructure.py"
+    source = infrastructure.read_text(encoding="utf-8")
+    assert 'os.getenv("CODEGENIE_RESEARCH_EGRESS_ENABLED", "").lower() != "true"' in source
+    assert "import subprocess" not in source
