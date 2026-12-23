@@ -257,64 +257,17 @@ class EnhancedSecurityManager:
         return sanitized[:max_length]
 
     def safe_execute(self, code: str, user_id: str = "default") -> str:
-        """Safe code execution"""
-        if not self.check_rate_limit(user_id, "code_execution", 5, 300):
-            return "🔒 Rate limit exceeded"
-        
-        if len(code) > self.max_code_length:
-            return "🔒 Code too long"
-        
-        for pattern in self.blocked_patterns:
-            if re.search(pattern, code, re.IGNORECASE):
-                return "🔒 Security: Restricted operation detected"
+        """Fail closed until a dedicated OS/container sandbox is integrated.
 
-        try:
-            safe_code = f"""
-import sys
-import time
-import math
-import random
-import json
-import io
-import contextlib
-
-output_buffer = io.StringIO()
-
-try:
-    with contextlib.redirect_stdout(output_buffer):
-        with contextlib.redirect_stderr(output_buffer):
-{chr(10).join('            ' + line for line in code.split(chr(10)))}
-except Exception as e:
-    print(f"Error: {{e}}")
-finally:
-    print(output_buffer.getvalue())
-"""
-            
-            with tempfile.NamedTemporaryFile(suffix=".py", delete=False, mode="w") as f:
-                f.write(safe_code)
-                f.flush()
-                
-                start_time = time.time()
-                result = subprocess.run(
-                    ["python", f.name],
-                    capture_output=True,
-                    text=True,
-                    timeout=self.max_execution_time
-                )
-                exec_time = time.time() - start_time
-                
-                os.unlink(f.name)
-                
-                output = result.stdout.strip() or "Execution completed"
-                if result.stderr:
-                    output += f"\nWarnings: {result.stderr.strip()}"
-                
-                return f"{output[:2000]}\n⏱️ Time: {exec_time:.2f}s"
-                
-        except subprocess.TimeoutExpired:
-            return "⏱️ Execution timed out"
-        except Exception as e:
-            return f"⚠️ Error: {str(e)}"
+        Pattern filtering is not a security boundary. Running generated Python
+        in a subprocess on the application host would expose its filesystem,
+        environment, network and process identity. Do not execute user or
+        model-generated code in this process.
+        """
+        return (
+            "🔒 Code execution is disabled. Generated code is shown for review "
+            "only until an isolated, resource-limited execution service is deployed."
+        )
 
 # ===================== RESEARCH ENGINE =====================
 class EnhancedResearchEngine:
