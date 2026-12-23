@@ -367,6 +367,7 @@ def main():
     # ===================== TAB 4: RESEARCH =====================
     with tab4:
         st.markdown("## 🔬 Research Engine")
+        st.warning("External research egress is disabled by default. Enabling it requires reviewed endpoint policy and authenticated tenant controls.")
         st.markdown("Search across multiple sources: Web, Wikipedia, and arXiv")
         
         research_query = st.text_input(
