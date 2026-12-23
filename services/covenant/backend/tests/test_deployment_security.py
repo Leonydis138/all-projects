@@ -71,6 +71,7 @@ def test_unscoped_covenant_api_and_metrics_fail_closed():
     source = main_path.read_text(encoding="utf-8")
     ast.parse(source)
     assert "deny_unscoped_api_until_tenant_auth" in source
+    assert 'path == "/api/v1"' in source
     assert 'path.startswith("/api/v1/")' in source
     assert 'path == "/metrics"' in source
     assert "allow_credentials=False" in source
