@@ -582,7 +582,7 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Run Vantage-ARS and OMGithub security regressions
+          name: Run Vantage cron-response, scheduler and OMGithub security regressions
           command: |
             set -euo pipefail
             node --test \
