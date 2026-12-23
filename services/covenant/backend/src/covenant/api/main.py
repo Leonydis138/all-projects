@@ -8,6 +8,7 @@ not require a process restart. An absent credential fails closed.
 import hmac
 import os
 from typing import Dict, Any
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,11 +29,29 @@ app = FastAPI(
 
 # Never combine wildcard origins with credentialed browser access. Cross-origin
 # access is disabled unless explicit origins are supplied by deployment config.
-cors_origins = [
-    origin.strip()
-    for origin in os.getenv("COVENANT_CORS_ORIGINS", "").split(",")
-    if origin.strip()
-]
+def configured_cors_origins() -> list[str]:
+    origins: list[str] = []
+    for raw in os.getenv("COVENANT_CORS_ORIGINS", "").split(","):
+        origin = raw.strip()
+        if not origin:
+            continue
+        parsed = urlsplit(origin)
+        if (
+            origin == "*"
+            or parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise RuntimeError("COVENANT_CORS_ORIGINS must contain exact HTTP(S) origins only.")
+        origins.append(f"{parsed.scheme}://{parsed.netloc}")
+    return sorted(set(origins))
+
+
+cors_origins = configured_cors_origins()
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
@@ -51,7 +70,7 @@ def require_api_token(
 ) -> None:
     """Require a configured service credential; never accept an unset default."""
     expected = os.getenv("COVENANT_API_TOKEN", "")
-    if not expected.strip():
+    if len(expected) < 32:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="COVENANT API authentication is not configured.",
