@@ -30,3 +30,7 @@ def test_safe_execute_is_fail_closed_and_does_not_spawn_processes():
     source = ast.get_source_segment(SOURCE.read_text(encoding="utf-8"), method)
     assert "Code execution is disabled" in source
     assert "isolated" in source
+
+def test_streamlit_entrypoint_is_valid_python():
+    entrypoint = Path(__file__).resolve().parents[1] / "main_app.py"
+    ast.parse(entrypoint.read_text(encoding="utf-8"))
