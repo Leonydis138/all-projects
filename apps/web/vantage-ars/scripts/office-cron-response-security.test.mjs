@@ -22,3 +22,13 @@ test("public office cron response exposes only classified non-sensitive fields",
   assert.doesNotMatch(handler, /ranAt:|planned:|executed:|escalated:|blocked:|failed:|owner:|note:|detail: result\.detail/);
   assert.doesNotMatch(handler, /reason: result\.detail|error\.message/);
 });
+
+test("cron HTTP route never serializes detailed execution data", async () => {
+  const routePath = fileURLToPath(new URL("../src/routes/api/cron/floor.ts", import.meta.url));
+  const route = await readFile(routePath, "utf8");
+
+  assert.match(route, /Response\.json\(\{ ok: true, status: "completed" \}\)/);
+  assert.match(route, /reason: "run_failed"/);
+  assert.doesNotMatch(route, /result\.(ranAt|planned|executed|escalated|blocked|failed|ran|detail)/);
+  assert.doesNotMatch(route, /owner:|note:/);
+});
