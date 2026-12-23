@@ -190,14 +190,62 @@ print("\\nSummary Statistics:")
 print(data.describe())"""
         
         elif any(keyword in goal_lower for keyword in ['calculator', 'math', 'calculate']):
-            return """import math
+            return """import ast
+import math
+import operator
+
+_BINARY_OPERATORS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+}
+_UNARY_OPERATORS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_MATH_FUNCTIONS = {
+    "sqrt": math.sqrt, "sin": math.sin, "cos": math.cos,
+    "tan": math.tan, "log": math.log, "log10": math.log10,
+    "exp": math.exp, "floor": math.floor, "ceil": math.ceil,
+    "fabs": math.fabs,
+}
+
+def _bounded(value):
+    if type(value) not in (int, float) or abs(value) > 1e100 or not math.isfinite(value):
+        raise ValueError("Result is outside the supported numeric range")
+    return value
+
+def _evaluate(node):
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        return _bounded(node.value)
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINARY_OPERATORS:
+        left, right = _evaluate(node.left), _evaluate(node.right)
+        if isinstance(node.op, ast.Pow) and abs(right) > 10:
+            raise ValueError("Exponent is too large")
+        return _bounded(_BINARY_OPERATORS[type(node.op)](left, right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPERATORS:
+        return _bounded(_UNARY_OPERATORS[type(node.op)](_evaluate(node.operand)))
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        if node.value.id == "math" and node.attr in {"pi", "e", "tau"}:
+            return getattr(math, node.attr)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        target = node.func
+        if (isinstance(target.value, ast.Name) and target.value.id == "math"
+                and target.attr in _MATH_FUNCTIONS and not node.keywords and 1 <= len(node.args) <= 2):
+            return _bounded(_MATH_FUNCTIONS[target.attr](*[_evaluate(arg) for arg in node.args]))
+    raise ValueError("Unsupported expression")
 
 def calculate(expression):
     try:
-        result = eval(expression)
-        return f"Result: {result}"
-    except Exception as e:
-        return f"Error: {e}"
+        if not isinstance(expression, str) or len(expression) > 256:
+            raise ValueError("Expression is too long")
+        tree = ast.parse(expression, mode="eval")
+        if sum(1 for _ in ast.walk(tree)) > 64:
+            raise ValueError("Expression is too complex")
+        return f"Result: {_evaluate(tree.body)}"
+    except Exception as error:
+        return f"Error: {error}"
 
 # Examples
 print(calculate("2 + 2"))
