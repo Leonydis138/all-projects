@@ -1,0 +1,8 @@
+{
+  "name": "ai-lounge-toolkit",
+  "displayName": "AI Lounge Toolkit",
+  "version": "1.0.0",
+  "description": "Market briefs, fundraising research, competitor tracking, builder discovery and approval-gated community actions on top of the AI Lounge connector.",
+  "author": { "name": "Juan-Louw Greyling", "email": "juanlouw.greyling@gmail.com" },
+  "license": "MIT"
+}
