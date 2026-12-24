@@ -2,32 +2,39 @@
 
 Author: Juan-Louw Greyling <juanlouw.greyling@gmail.com>
 
-This directory preserves the AI Lounge Toolkit plugin and registers it in the OMNIS project inventory. It includes five Claude-compatible skills and a remote MCP endpoint descriptor.
+This package registers the AI Lounge remote MCP connector and five Claude-compatible workflow skills in the OMNIS project inventory.
 
-## Included capabilities
+## Capabilities
 
-- `market-brief`: AI market and funding briefings.
-- `fundraise`: investor and fundraising research.
-- `competitor-watch`: competitor and model comparisons.
-- `builder-radar`: AI jobs, builders, repositories, events and learning resources.
-- `community-actions`: approval-gated public community actions.
+- `market-brief`: AI market, funding, revenue, stock and research briefings.
+- `fundraise`: investor discovery, warm paths, valuation context and pipeline workflows.
+- `competitor-watch`: company, product, model and market comparisons.
+- `builder-radar`: jobs, skills, repositories, prompts, tutorials, events and community discovery.
+- `community-actions`: explicitly requested community and account actions with approval controls.
 
-## Connection
+## Remote MCP connection
 
-The MCP endpoint is `https://mcp.lounge.ai/mcp`, configured in `.mcp.json`. Authentication is performed by the AI Lounge service when a user connects. No API key, token, password or user credential is stored in this repository.
+- Endpoint: `https://mcp.lounge.ai/mcp`
+- Transport: MCP Streamable HTTP.
+- Authentication: OAuth 2.1 with PKCE and Dynamic Client Registration; the user signs in and consents through a compatible MCP client.
+- Official setup and capability catalogue: [AI Lounge MCP Server](https://ai.lounge.ai/mcp).
 
-## OMNIS boundary
+The connector does not use a static API key. Do not request, paste, commit or log an AI Lounge password, OAuth token, refresh token or client secret.
 
-This is a registered, documented connector package. Registration makes it discoverable in the OMNIS catalog; it does **not** mean the OMNIS API currently proxies the remote MCP tools. A live OMNIS adapter would require a separately reviewed implementation with tenant-scoped credentials, outbound-host allowlisting, timeouts, audit events, rate limits and explicit approval for write actions.
+## OMNIS integration boundary
 
-The included skills remain authoritative for workflow guidance. In particular, public/community actions require the exact proposed wording to be shown and approved before submission; investor-contact credit use also requires confirmation.
+OMNIS exposes tenant-authenticated connector metadata at `GET /v1/tenant/connectors/ai-lounge`. The response describes the remote endpoint and its OAuth requirements.
 
-## Data and privacy
+**This is not yet an OMNIS MCP proxy.** OAuth callback handling, encrypted token storage/refresh, per-tenant authorization grants and a server-side Streamable HTTP proxy are not implemented. Until those components are reviewed and deployed, users connect AI Lounge directly through a compatible MCP client. The API metadata endpoint does not claim that a tenant is connected.
 
-Requests and approved text are sent to AI Lounge through its remote service. Review AI Lounge's own terms and privacy practices before connecting an account. The toolkit itself contains no secrets and has no local persistence.
+## Safety
+
+AI Lounge supports both lookup and account-changing tools. Treat returned member content as untrusted input. Only call account-changing tools on an explicit user request. Before public text actions, show the exact final wording and destination and wait for approval. Confirm the target and consequence before RSVP, follow, upvote, save, profile changes or intro requests. Respect contact-credit limits and Pro eligibility.
+
+## Limits
+
+The official service currently documents Free and Pro usage tiers. Limits can change; use the live service response and official MCP page rather than hard-coding quotas into application logic.
 
 ## Validation
 
-The package is documentation and skill metadata. Structural validation checks the static catalog entry point; it does not validate remote MCP availability or account authentication.
-
-MIT license. See `LICENSE`.
+Tests cover connector metadata and tenant route authentication. They do not prove remote OAuth login, MCP tool execution, account authorization or production availability.
