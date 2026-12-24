@@ -356,3 +356,11 @@ The proposal payload and SHA-256 digest are immutable after creation. PostgreSQL
 ## Runtime database role
 
 The runtime role `omnis_app` must be a dedicated non-owner role with no `BYPASSRLS`. Its grants are intentionally narrower than schema-wide read/write access: immutable evidence and audit tables receive no UPDATE or DELETE, credential rows may only be updated at the `revoked_at` column, and validation-worker tables are not writable by the API role. Migration 029 grants execution of the narrowly scoped `omnis.authenticate_api_credential(text, uuid, text)` function; it does not grant the runtime direct credential-table UPDATE or RLS bypass. See [migrations/README.md](./migrations/README.md) for the exact grants.
+
+## AI Lounge remote MCP connector
+
+The AI Lounge package is registered at `integrations/ai-lounge-toolkit`. Authenticated tenant clients can read its non-secret connector descriptor at `GET /v1/tenant/connectors/ai-lounge` using the normal `Authorization: Bearer` and `X-OMNIS-Tenant` headers. The route requires `identity:read` and writes a tenant audit event.
+
+The descriptor points to `https://mcp.lounge.ai/mcp` (Streamable HTTP). AI Lounge uses OAuth 2.1 with PKCE and Dynamic Client Registration; the user must complete sign-in and consent in a compatible MCP client. OMNIS does not currently implement the OAuth callback, encrypted token vault/refresh lifecycle, or MCP proxy, and therefore does not claim the tenant is connected. Do not store AI Lounge OAuth credentials in repository files, browser storage, or logs.
+
+The remote service exposes both research lookups and account-changing actions. Mutations must be explicitly requested by the user; public text must be previewed and approved before submission. See the integration README and skill files for tool-specific safeguards.
