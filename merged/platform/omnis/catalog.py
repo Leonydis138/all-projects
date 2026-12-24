@@ -20,6 +20,7 @@ FEATURES = {
     "apps/web/neural-sovereign": ["POST /v1/assistant (governed Claude chat)"],
     "apps/web/titan-omega": ["served at /sites/titan-omega", "local-first browser workspace; no account sync or remote code execution"],
     "apps/web/omnis-command": ["served at /sites/omnis-command", "responsive operator UI for live catalog, tenant engineering proposals, governance, and evidence inspection"],
+    "integrations/ai-lounge-toolkit": ["registered connector package and five Claude-compatible skills", "remote AI Lounge MCP endpoint: https://mcp.lounge.ai/mcp", "not proxied by the OMNIS API; connect through a compatible MCP client"],
 }
 
 
