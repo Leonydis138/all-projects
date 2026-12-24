@@ -33,6 +33,7 @@ from .engineering_jobs import EngineeringJobError, EngineeringJobStore, Engineer
 from .code_intelligence import CodeAnalysisError, analyze_source
 from .tenant_code_analysis import (TenantCodeAnalysisError, TenantCodeAnalysisStore,
                                    TenantCodeAnalysisUnavailable)
+from .ai_lounge import connector_descriptor
 from .protocols import AEON, Context
 from .recommend import Recommender
 from .identity import IdentityUnavailable, InvalidCredential, Principal, authenticate_api_key
@@ -165,6 +166,7 @@ async def audit_api_requests(request: Request, call_next):
         "/v1/tenant/usage",
         "/v1/tenant/engineering/jobs",
         "/v1/tenant/code-analysis",
+        "/v1/tenant/connectors/ai-lounge",
     }
     if path.startswith("/v1/tenant/code-analysis/") or path.startswith("/v1/tenant/engineering/jobs/") or path.startswith("/v1/tenant/assistant/conversations/") or path.startswith("/v1/tenant/decision-rules/") or path.startswith("/v1/tenant/members/") or path.startswith("/v1/tenant/credentials/"):
         tenant_auth_paths.add(path)
@@ -473,6 +475,23 @@ def get_identity(principal: Principal = Depends(tenant_identity)) -> dict:
         "permissions": sorted(principal.permissions),
         "credential_prefix": principal.credential_prefix,
     }
+
+
+@app.get("/v1/tenant/connectors/ai-lounge")
+def get_ai_lounge_connector(principal: Principal = Depends(tenant_identity)) -> dict:
+    """Return safe setup metadata; OAuth tokens stay with the user's MCP client.
+
+    OMNIS does not proxy AI Lounge tool calls. The user's compatible MCP client
+    completes OAuth 2.1 authorization directly with AI Lounge.
+    """
+    if not principal.allows("identity:read"):
+        raise HTTPException(403, "tenant role lacks identity:read")
+    _require_tenant_audit().record(
+        "tenant.connector.metadata.read",
+        {"tenant_id": principal.tenant_id, "connector": "ai-lounge"},
+        actor=principal.principal_id,
+    )
+    return connector_descriptor()
 
 
 @app.post("/v1/tenant/evidence")
