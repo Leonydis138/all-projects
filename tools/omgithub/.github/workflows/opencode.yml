@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
-      contents: write
+      contents: read
       issues: write
       actions: write
     outputs:
@@ -84,7 +84,6 @@ jobs:
       - name: Validate and claim issue request
         id: prepare
         env:
-          OPENCODE_ACCESS: ${{ vars.OPENCODE_ACCESS || 'writers' }}
           GH_TOKEN: ${{ github.token }}
         run: /usr/bin/time -p node .omgithub/scripts/opencode-prepare.mjs
       - name: Report branch handoff
@@ -131,7 +130,6 @@ jobs:
       id-token: write
       contents: write
       issues: write
-      actions: write
       pull-requests: write
     env:
       SSH_NAME: opencode-issue-${{ needs.prepare.outputs.issue_number }}-${{ github.run_id }}-ssh

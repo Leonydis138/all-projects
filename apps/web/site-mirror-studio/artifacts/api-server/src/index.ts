@@ -1,6 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
-import { initializeMirrorJobs, shutdownMirrorJobs } from "./lib/mirror-jobs";
+import { shutdownMirrorJobs } from "./lib/mirror-jobs";
 
 const rawPort = process.env["PORT"];
 
@@ -16,7 +16,8 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-await initializeMirrorJobs();
+// Do not resume persisted crawls until every outbound browser connection is
+// routed through a connection-pinned SSRF enforcement layer.
 
 const server = app.listen(port, (err) => {
   if (err) {

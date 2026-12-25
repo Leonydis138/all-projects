@@ -553,6 +553,44 @@ jobs:
           path: /tmp/vantage-sentinel-worker
           destination: vantage-sentinel-worker
 
+  atlas-security-python:
+    docker:
+      - image: cimg/python:3.12
+    environment:
+      PYTHONPATH: services/covenant/backend/src
+      APP_ENV: development
+    steps:
+      - checkout
+      - run:
+          name: Install focused security test dependencies
+          command: python -m pip install --disable-pip-version-check "fastapi==0.115.6" "uvicorn==0.34.0" "httpx==0.27.0" "pytest==8.3.4" "pydantic-settings==2.7.1" "PyJWT==2.10.1"
+      - run:
+          name: Run COVENANT and CodeGenie security regressions
+          command: |
+            set -euo pipefail
+            mkdir -p /tmp/test-results
+            python -m pytest -q --junitxml=/tmp/test-results/atlas-security-python.xml \
+              services/covenant/backend/tests/test_api_security.py \
+              services/covenant/backend/tests/test_deployment_security.py \
+              services/codegenie/tests/test_execution_disabled.py
+      - store_test_results:
+          path: /tmp/test-results
+
+  atlas-security-node:
+    docker:
+      - image: cimg/node:22.12
+    steps:
+      - checkout
+      - run:
+          name: Run Vantage cron-response, scheduler and OMGithub security regressions
+          command: |
+            set -euo pipefail
+            node --test \
+              apps/web/vantage-ars/scripts/office-scheduler-security.test.mjs \
+              apps/web/vantage-ars/scripts/office-cron-response-security.test.mjs \
+              apps/web/site-mirror-studio/artifacts/api-server/scripts/security-gate.test.mjs \
+              tools/omgithub/.omgithub/scripts/opencode-prepare.test.mjs
+
   omnis-validation-attempt:
     machine:
       image: ubuntu-2204:current
@@ -640,6 +678,8 @@ workflows:
       - platform-tests
       - android-app
       - vantage-sentinel-worker
+      - atlas-security-python
+      - atlas-security-node
 
   nightly-full-validation:
     triggers:

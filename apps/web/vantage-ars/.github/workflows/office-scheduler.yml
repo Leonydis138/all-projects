@@ -1,15 +1,8 @@
 # The office's heartbeat.
 #
-# Vercel Cron runs at most once per day on the Hobby plan, so the ten-minute
-# tick that "docs/autonomy.md" describes runs from here instead: a scheduled
-# workflow calling `GET /api/cron/floor` with `CRON_SECRET` as a repository
-# secret. The route itself stays the only place the office can act; this file
-# only rings the doorbell. Nothing is stored, committed or printed from the
-# secret beyond the origin it came from.
-#
-# Requires one manual step by the founder:
-#   GitHub → Settings → Secrets and variables → Actions → New repository secret
-#   Name: CRON_SECRET — the same value set on Vercel for production.
+# The ten-minute tick runs here because the hosting plan's built-in cron is
+# less frequent. This workflow only calls the protected production endpoint.
+# Response bodies are deliberately never printed or added to the job summary.
 name: office-scheduler
 
 on:
@@ -38,32 +31,32 @@ jobs:
           set -eu
 
           if [ -z "$CRON_SECRET" ]; then
-            echo "::error::CRON_SECRET is not set. Add it in Settings → Secrets and variables → Actions, with the same value the application has for production."
+            echo "::error::CRON_SECRET is not configured in the repository secrets."
             exit 1
           fi
 
-          code="$(curl -sS -L --max-time 300 -o response.txt -w "%{http_code}" \
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          code="$(curl -sS --max-time 300 --max-redirs 0 -o "$response_file" -w "%{http_code}" \
             -H "Authorization: Bearer $CRON_SECRET" \
             "$ENDPOINT?ts=$(date +%s)")"
 
-          cat response.txt
-
           case "$code" in
             200)
-              echo "::notice::The office ran and healthy."
-              echo "Office tick OK ($(date -u +%FT%TZ))" >> "$GITHUB_STEP_SUMMARY"
-              cat response.txt >> "$GITHUB_STEP_SUMMARY"
+              echo "::notice::The office endpoint returned HTTP 200."
+              echo "Office tick returned HTTP 200 ($(date -u +%FT%TZ))" >> "$GITHUB_STEP_SUMMARY"
               ;;
             401)
-              echo "::error::The endpoint rejected the secret (401). The CRON_SECRET repository secret does not match the one configured on the host. Update one of them."
+              echo "::error::The endpoint rejected the configured credential (401). Verify the secret in private deployment settings."
               exit 1
               ;;
             404)
-              echo "::error::Not found (404). If the body above says \"Autonomy is not on.\", set AUTONOMY=on in the production environment on the host. Otherwise the deployment is stale — redeploy main."
+              echo "::error::The endpoint was not found (404). Verify the private deployment configuration and deployed route."
               exit 1
               ;;
             500)
-              echo "::error::The run failed server-side (500). The body above is the reason — commonly the circuit breaker engaged after repeated failures. Inspect /office."
+              echo "::error::The office endpoint returned an internal error (500). Inspect the private founder dashboard."
               exit 1
               ;;
             *)

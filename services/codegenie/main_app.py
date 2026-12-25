@@ -180,10 +180,10 @@ def main():
             - arXiv papers
             
             #### 💻 Code Playground
-            - Safe code execution
-            - Python support
-            - Output visualization
-            - Security sandbox
+            - Code review only (execution disabled)
+            - Python snippets for review
+            - Static code display
+            - Host execution disabled pending an isolated runner
             """)
         
         st.markdown("---")
@@ -195,7 +195,7 @@ def main():
         2. **Navigate to AI Assistant** to start chatting
         3. **Upload data** in Data Analytics for analysis
         4. **Run research** in the Research tab
-        5. **Execute code** in Code Playground
+        5. **Review generated code** in Code Review
         """)
     
     # ===================== TAB 2: AI ASSISTANT =====================
@@ -367,6 +367,7 @@ def main():
     # ===================== TAB 4: RESEARCH =====================
     with tab4:
         st.markdown("## 🔬 Research Engine")
+        st.warning("External research egress is disabled by default. Enabling it requires reviewed endpoint policy and authenticated tenant controls.")
         st.markdown("Search across multiple sources: Web, Wikipedia, and arXiv")
         
         research_query = st.text_input(
@@ -404,10 +405,11 @@ def main():
     
     # ===================== TAB 5: CODE PLAYGROUND =====================
     with tab5:
-        st.markdown("## 💻 Code Playground")
-        st.markdown("Write and execute Python code in a safe sandbox environment")
+        st.markdown("## 💻 Code Review (Execution Disabled)")
+        st.warning("Code execution is disabled. Generated code is available for review only; a dedicated isolated runner has not yet been deployed.")
+        st.markdown("Inspect Python snippets. Code execution is disabled until a dedicated isolated runner is deployed.")
         
-        st.info("**Available libraries**: pandas, numpy, json, math, random, datetime")
+        st.info("Example snippets are illustrative only; this application does not execute them.")
         
         # Code examples
         example_col1, example_col2 = st.columns(2)
@@ -445,16 +447,16 @@ print("Random choice:", random.choice(['A', 'B', 'C']))"""
         
         # Code editor
         code_input = st.text_area(
-            "Python Code:",
+            "Python Code (review only):",
             height=300,
             value=st.session_state.get('code_input', '# Write your Python code here\nprint("Hello, World!")'),
-            placeholder="Write your Python code here..."
+            placeholder="Paste Python code for review..."
         )
         
         col1, col2, col3 = st.columns([1, 1, 4])
         
         with col1:
-            execute_button = st.button("▶️ Run Code", use_container_width=True)
+            execute_button = st.button("Check execution status", use_container_width=True)
         
         with col2:
             if st.button("🗑️ Clear", use_container_width=True):
@@ -464,7 +466,7 @@ print("Random choice:", random.choice(['A', 'B', 'C']))"""
         if execute_button and code_input:
             st.markdown("### 📤 Output")
             
-            with st.spinner("⚙️ Executing code..."):
+            with st.spinner("Checking execution policy..."):
                 result = st.session_state.security.safe_execute(code_input, st.session_state.user_id)
                 
                 if "🔒" in result:
@@ -473,30 +475,28 @@ print("Random choice:", random.choice(['A', 'B', 'C']))"""
                     st.warning(result)
                 else:
                     st.code(result, language="text")
-                    st.success("✅ Execution completed")
+                    st.info("Execution is unavailable until the isolated runner is deployed.")
         
         # Safety information
         st.markdown("---")
-        st.markdown("### 🔒 Safety Features")
+        st.markdown("### 🔒 Execution policy")
         
         safety_col1, safety_col2 = st.columns(2)
         
         with safety_col1:
             st.markdown("""
-            **Restrictions:**
-            - File system access blocked
-            - Network operations blocked
-            - System commands blocked
-            - Subprocess operations blocked
+            **Enforced state:**
+            - User and model-generated code is not executed
+            - No host subprocess or shell is launched
+            - Code is returned as review-only text
             """)
         
         with safety_col2:
             st.markdown("""
-            **Limits:**
-            - Execution timeout: 30 seconds
-            - Rate limit: 5 executions per 5 minutes
-            - Maximum code length: 10,000 characters
-            - Output limited to 2,000 characters
+            **Release requirement:**
+            - A separate isolated runner is required
+            - Resource limits and default-deny egress must be verified
+            - Tenant authentication and authorization are still required
             """)
 
     # Footer
